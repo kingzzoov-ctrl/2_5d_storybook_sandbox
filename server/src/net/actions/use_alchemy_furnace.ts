@@ -139,18 +139,23 @@ export interface NativeStoneAxeAlchemyOverflowReadPort {
 export interface NativeLegacyBottleAlchemyOverflowReadPort {
   readExactNativeLegacyBottleAlchemyDoubleOverflow(host: WorldSaveHost): boolean;
 }
+type OriginalColdFurnaceSeenAt = (state: ActionContext['state'], actorId: string, key: string) => number | null;
 const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
   readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
   readonly blocked: (state: ActionContext['state']) => boolean;
+  readonly coldSeenAt?: OriginalColdFurnaceSeenAt;
 }>();
 
 /** Bind only the ordinary native assembly's read of the exact fixed-furnace ledger gate. */
 export function bindOrdinaryV1FixedAlchemyLedgerHold(
   host: WorldSaveHost,
   blocked: (state: ActionContext['state']) => boolean,
+  coldSeenAt?: OriginalColdFurnaceSeenAt,
 ): void {
   const brew = host.brewAtFurnace;
-  if (typeof brew === 'function') ordinaryV1FixedAlchemyLedgerHolds.set(host, { brew, blocked });
+  if (typeof brew === 'function') ordinaryV1FixedAlchemyLedgerHolds.set(host, {
+    brew, blocked, ...(coldSeenAt === undefined ? {} : { coldSeenAt }),
+  });
 }
 // Display provenance only. An explicitly in-memory ordinary room has no file ledger hold.
 const explicitMemoryBrickGallerySources = new WeakMap<WorldSaveHost, {
@@ -500,6 +505,31 @@ function brewTemplateProduct(
       (ctx as ActionContext & Partial<NativeLegacyBottleAlchemyOverflowReadPort>).readExactNativeLegacyBottleAlchemyDoubleOverflow?.(host) === true &&
       originalNativeLabStillHere(host,ctx.actorId) === true) {
     return { ok: false, kind: 'INVALID', reason: '背包暂时放不下陶瓷空药水瓶，请先腾出空间；这次未扣琉璃石英砂。' };
+  }
+  // Only the already recovered same original explicit #201 order can
+  // avoid the old spend/gain/late-replay rollback. V4 proves a room-wide
+  // settlement key and its at, not the historical craft's actor or item.
+  // Keep the old hot and corrupt/refusal priority and bounded ledger.
+  if (explicitMaterialTemplate && itemId === 201 && orderId !== null && def.station === 502 &&
+      def.recipeAnyTag === undefined && (def.output ?? 1) === 1 &&
+      spendOps.length === 2 && spendOps[0]?.itemId === 101 && spendOps[0]?.delta === -2 &&
+      spendOps[1]?.itemId === 106 && spendOps[1]?.delta === -2 &&
+      FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && boundOriginalNativeFurnace(host) &&
+      ledgerHold?.coldSeenAt !== undefined && originalNativeLabStillHere(host, ctx.actorId) === true) {
+    try {
+      const at = ledgerHold.coldSeenAt(ctx.state, ctx.actorId, claimKey);
+      if (typeof at === 'number' && Number.isSafeInteger(at) && at >= 0 &&
+          host.exportRoomSystemsSnapshot === WorldSim.prototype.exportRoomSystemsSnapshot &&
+          host.roomSystemsReplayBlocked === WorldSim.prototype.roomSystemsReplayBlocked &&
+          !WorldSim.prototype.roomSystemsReplayBlocked.call(host).blocked) {
+        const current = WorldSim.prototype.exportRoomSystemsSnapshot.call(host).keys.filter(e => e.key === claimKey);
+        if (current.length === 1 && current[0]?.at === at &&
+            originalNativeLabStillHere(host, ctx.actorId) === true) {
+          return { ok: false, kind: 'INVALID',
+            reason: `订单 ${claimKey} 已在 ${at} 结算过(重放) ⇒ 未消耗任何材料、未产出任何东西` };
+        }
+      }
+    } catch { /* No new refusal without the exact old positive source. */ }
   }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {
