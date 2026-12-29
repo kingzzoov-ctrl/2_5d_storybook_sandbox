@@ -61,8 +61,9 @@ function startSelectedDocument(d:Document){
       if(!e.isTrusted||e.currentTarget!==socket||live!==state)return;
       if((state.west==='observation-pending'||state.west==='observation-held'||state.west==='observation-known')&&
           socket.readyState===w.WebSocket.OPEN){notice.textContent='旧连接暂有异常，原观察仍待核，只核对原号。';return;}
-      if((state.west==='pending'||state.west==='held')&&socket.readyState===w.WebSocket.OPEN){
-        notice.textContent='旧连接暂有异常，这次原门仍待核，不重走。';return;
+      if((state.west==='pending'||state.west==='held'||state.west==='not-crossed')&&socket.readyState===w.WebSocket.OPEN){
+        notice.textContent=state.west==='not-crossed'?'原门已知未通过，旧连接暂有异常，只核对原号和本访次画面。':
+          '旧连接暂有异常，这次原门仍待核，不重走。';return;
       }
       stop(state);
     });
@@ -87,6 +88,7 @@ function startSelectedDocument(d:Document){
         }else if(status==='crossed')notice.textContent='原门提交已确认，等旧连接实际关闭后，重新进入核对真实访次。';
         else if(status==='held')notice.textContent='原门结果待核；当前旧连接只可核对这一次原请求。';
         else if(status==='pending')notice.textContent='正在核对原门，不自动重做。';
+        else if(status==='not-crossed')notice.textContent='原门已知未通过，等待本访次实际画面；只核对原号。';
         else if(status==='observation-pending')notice.textContent='正在核对本人原观察，不自动重做。';
         else if(status==='observation-held')notice.textContent='本人原观察待核；当前旧连接只可核对原请求。';
         else if(status==='observation-known')notice.textContent='本人原观察已有原回执，等待本访次实际画面。';
@@ -107,6 +109,9 @@ function startSelectedDocument(d:Document){
         else if(seat.state==='cleared'&&viewEpoch===seat.viewEpoch){
           if((state.west==='observation-pending'||state.west==='observation-held'||state.west==='observation-known')&&
               socket.readyState===w.WebSocket.OPEN){notice.textContent='本人原观察和当前席位待核，保留旧连接，只核对原号。';return;}
+          if(state.west==='not-crossed'&&socket.readyState===w.WebSocket.OPEN){
+            notice.textContent='原门已知未通过，当前席位画面待核，保留旧连接，只核对原号。';return;
+          }
           stop(state);
         }
         return;

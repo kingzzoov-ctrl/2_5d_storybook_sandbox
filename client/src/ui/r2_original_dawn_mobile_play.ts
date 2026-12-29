@@ -4,7 +4,7 @@ import { mountOriginalFirstChapterCardOnSocket } from './r2_original_first_chapt
 import { readOriginalFirstChapterSeatState,type OriginalCreekView } from '../../../shared/types/r2_original_first_chapter_view.ts';
 import {
   ORIGINAL_WEST_INPUT,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,ORIGINAL_CREEK_FIRST_OBSERVATIONS,ORIGINAL_WEST_OBSERVATION_RESULT,
-  readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,readOriginalWestObservationResult,
+  readOriginalWestRoundTripInput,readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,readOriginalWestObservationResult,
   type OriginalWestRoundTripScene,type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
   type OriginalWestObservationMark,type OriginalWestObservationStatus,
 } from '../../../shared/types/r2_original_west_round_trip.ts';
@@ -180,6 +180,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   let westMode=false,westRetired=false,westAwaitFresh=false,westFrame:OriginalWestRoundTripFrame|null=null;
   let westPlace:OriginalWestRoundTripLocation|null=null,westSeq=0,westInputSeq=0;
   let westWaiting:WestPending|null=null,westLateCross:WestPending|null=null,westTimedOut=false,westHeld:Readonly<{priorRef:string;from:OriginalWestRoundTripLocation}>|null=null;
+  // A known negative terminal and delivery of the next actual same-visit
+  // scene are separate. Keep the original ref while only that scene waits.
+  let westKnownNoCross:Readonly<{priorRef:string;from:OriginalWestRoundTripLocation}>|null=null;
   let westReference:OriginalWestRoundTripFrame|null=null,westTimer:number|undefined,westReferenceTimer:number|undefined;
   type ObservationPending=Readonly<{ref:string;seq:number;mark:OriginalWestObservationMark;op:'observe'|'observe-readback'}>;
   let observationPrior:ObservationPending|null=null,observationWaiting:ObservationPending|null=null,
@@ -207,7 +210,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function refreshWestReference(f:OriginalWestRoundTripFrame|null){
     clearWestReference();
-    if(!f?.current.canMove||westWaiting||westHeld||observationPrior||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
+    if(!f?.current.canMove||westWaiting||westHeld||westKnownNoCross||observationPrior||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
         socket.readyState!==w.WebSocket.OPEN)return;
     westReference=f;
     westReferenceTimer=w.setTimeout(()=>{
@@ -216,11 +219,11 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function clearWest(){
     clearWestTimer();clearWestReference();westMode=false;westAwaitFresh=false;westFrame=null;westPlace=null;
-    westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;clearObservation();
+    westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;westKnownNoCross=null;clearObservation();
   }
   function canCurrentMove(){
     if(!westMode)return !!latest?.canAct;
-    return !westRetired&&!westAwaitFresh&&!westHeld&&!westWaiting&&!observationPrior&&westFrame?.current.canMove===true&&
+    return !westRetired&&!westAwaitFresh&&!westHeld&&!westKnownNoCross&&!westWaiting&&!observationPrior&&westFrame?.current.canMove===true&&
       (westPlace?.visit!==0||latest?.canAct===true);
   }
   function canCurrentExit(){return westMode?canCurrentMove():!!latest?.canAct;}
@@ -287,11 +290,12 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     }
     const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld&&!observationPrior:!!scene?.canAct;
     for(const button of walk.values())button.disabled=leaving||!movementVisible;
-    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||observationPrior!==null||westRetired;
+    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||westKnownNoCross!==null||observationPrior!==null||westRetired;
     westCross.textContent=westPlace?.visit===1?'请求沿原门返镇':'请求从原门去溪湾';
     westCross.disabled=leaving||waiting!==null||!active||westFrame?.current.atWest!==true;
-    const timedReadback=westTimedOut&&westWaiting?.op==='cross';
-    westReview.hidden=!westMode||(westHeld===null&&!timedReadback)||observationPrior!==null||westRetired;
+    const timedReadback=westTimedOut&&(westWaiting?.op==='cross'||westWaiting?.op==='reconcile');
+    const knownSceneReadback=westKnownNoCross!==null&&westTimedOut;
+    westReview.hidden=!westMode||(westHeld===null&&!timedReadback&&!knownSceneReadback)||observationPrior!==null||westRetired;
     westReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||(westWaiting!==null&&!timedReadback);
     const marks=creekObservationTargets(westFrame);
     for(const [mark,b] of [['downstream',observeDown],['intake',observeInlet]] as const){
@@ -312,7 +316,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(!s){
       paint.clearRect(0,0,map.width,map.height);title.textContent='当前正式访次待核';
       foot.textContent=observationPrior?'本人观察原请求或当前画面待核，不重做；只可核对原号。':
-        westHeld?'仅可核对这一次原门结果，不要重做。':'当前本人位置尚待实际原帧核实。';
+        westHeld?'仅可核对这一次原门结果，不要重做。':westKnownNoCross?
+          '已知这次未过门，仍等原访次实际画面；只可核对原号。':'当前本人位置尚待实际原帧核实。';
       renderControls();return;
     }
     if(map.width!==s.width*tile||map.height!==s.height*tile){map.width=s.width*tile;map.height=s.height*tile;}
@@ -455,13 +460,40 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     // never replayed and needs that peer's real close before an explicit retry.
     if(notifyPeer)try{onTerminal?.();}catch{/* Already locally invalidated. */}
   }
+  /** Validate and serialize before reserving a native turn. Only an
+   * observable rejection before calling the actual WebSocket.send is
+   * definitely not queued; a throw once called remains unknown. */
+  function prepareWestNativeText(input:OriginalWestRoundTripInput,priorSeq:number):string|null{
+    const ready=()=>!dead&&!!epoch&&epoch===input.viewEpoch&&westInputSeq===priorSeq&&
+      input.seq===priorSeq+1&&socket.readyState===w.WebSocket.OPEN&&socket.bufferedAmount<=16384&&
+      !d.hidden&&d.hasFocus();
+    if(!ready())return null;
+    try{
+      const text=JSON.stringify(input),parsed=readOriginalWestRoundTripInput(text);
+      return parsed&&parsed.ref===input.ref&&parsed.seq===input.seq&&parsed.op===input.op&&
+        parsed.viewEpoch===input.viewEpoch&&ready()?text:null;
+    }catch{return null;}
+  }
+  function definiteWestNotQueued(){
+    info.textContent='这次消息尚未发送；仍以原画面和已有待核请求为准。';
+    draw();
+  }
+  function waitKnownWestScene(text:string){
+    if(!westKnownNoCross)return;
+    westFrame=null;westAwaitFresh=true;westTimedOut=true;clearWestReference();cancelHold();
+    reportWest('not-crossed');info.textContent=text;draw();
+  }
   function sendWest(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:'cross'}|{op:'reconcile'}>){
     const reconcile=intent.op==='reconcile';
     const late=reconcile&&westTimedOut&&westWaiting?.op==='cross'?westWaiting:null;
+    const retry=reconcile&&westTimedOut&&westWaiting?.op==='reconcile';
     if(dead||!westMode||westRetired||observationPrior!==null||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
-        waiting!==null||(westWaiting!==null&&!late)||socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
-    const from=reconcile?(westHeld?.from??late?.from):westPlace,priorRef=westHeld?.priorRef??late?.ref;
-    if(!from)return;
+        waiting!==null||(westWaiting!==null&&!late&&!retry)||socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
+    // A second explicit pure readback is still for the first crossing ref,
+    // not for the first readback's own display/sequence ref.
+    const from=reconcile?(westHeld?.from??westKnownNoCross?.from??late?.from??(retry?westLateCross?.from:undefined)):westPlace;
+    const priorRef=westHeld?.priorRef??westKnownNoCross?.priorRef??late?.ref??(retry?westLateCross?.ref:undefined);
+    if(!from||reconcile&&westKnownNoCross!==null&&!westTimedOut)return;
     if(reconcile?!priorRef:(!canCurrentMove()||westHeld!==null||
        (intent.op==='cross'?(from.visit===2||westFrame?.current.atWest!==true):from.visit===0)))return;
     if(westInputSeq>=Number.MAX_SAFE_INTEGER){
@@ -470,28 +502,36 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       return;
     }
     const ref=westRef();if(!ref)return;
-    const seq=++westInputSeq,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
+    const oldSeq=westInputSeq,seq=oldSeq+1,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
     const input:OriginalWestRoundTripInput=intent.op==='reconcile'?{...base,op:'reconcile',priorRef:priorRef!}:{...base,...intent};
+    const text=prepareWestNativeText(input,oldSeq);
+    if(text===null){definiteWestNotQueued();return;}
+    // No user/parent callback, render, or pending timer runs between this
+    // original pre-enqueue check and the real attempted native send.
+    westInputSeq=seq;
     if(late)westLateCross=late;
-    westTimedOut=false;westWaiting=Object.freeze({ref,seq,op:intent.op,from});clearWestReference();westAwaitFresh=true;
+    westTimedOut=false;westWaiting=Object.freeze({ref,seq,op:intent.op,from});
+    let possiblyFailed=false;
+    try{w.WebSocket.prototype.send.call(socket,text);}catch{possiblyFailed=true;}
+    clearWestReference();westAwaitFresh=true;
     if(intent.op!=='move'){
       cancelHold();westFrame=null;reportWest('pending');info.textContent='正在核对本次原门；不会自动重做。';
     }
-    try{w.WebSocket.prototype.send.call(socket,JSON.stringify(input));}
-    catch{
-      if(intent.op==='move'||socket.readyState!==w.WebSocket.OPEN){stop('未确认送达，请重新进入核对。不自动重做。',true);return;}
-      clearWestTimer();
-      if(intent.op==='cross')westTimedOut=true;
-      info.textContent='未确认原门消息送达，保留旧连接，不重走。';draw();return;
-    }
+    if(dead)return;
     clearWestTimer();
+    if(possiblyFailed){
+      if(intent.op==='move'||socket.readyState!==w.WebSocket.OPEN){stop('未确认送达，请重新进入核对。不自动重做。',true);return;}
+      westTimedOut=true;
+      info.textContent='未确认原门消息送达，保留旧连接，只核对同一原号，不重走。';draw();return;
+    }
     westTimer=w.setTimeout(()=>{
       westTimer=undefined;
       if(westWaiting?.ref!==ref)return;
       if(intent.op==='move')stop('未确认移动，请重新进入核对。',true);
       else {
-        if(intent.op==='cross')westTimedOut=true;
-        info.textContent=intent.op==='cross'?'未收到原门结果；可仅核对同一原请求，不重走。':'未收到本次核对结果，仍等待旧连接回执。';
+        westTimedOut=true;
+        info.textContent=intent.op==='cross'?'未收到原门结果；可仅核对同一原请求，不重走。':
+          '未收到本次核对结果；可再次只核对最初原号，不重走。';
         draw();
       }
     },5000);
@@ -500,7 +540,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function sendCreekObservation(mark:OriginalWestObservationMark|null){
     const readback=mark===null,prior=observationPrior;
     if(dead||!westMode||westRetired||westPlace?.region!=='creek-bay'||westPlace.visit!==1||!epoch||
-        d.hidden||!d.hasFocus()||exitPending!==null||waiting!==null||westWaiting!==null||westHeld!==null||
+        d.hidden||!d.hasFocus()||exitPending!==null||waiting!==null||westWaiting!==null||westHeld!==null||westKnownNoCross!==null||
         socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
     if(readback){
       if(!prior||(!observationTimedOut&&(observationWaiting!==null||observationKnown!==null)))return;
@@ -514,17 +554,23 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       return;
     }
     const ref=westRef();if(!ref)return;
-    const seq=++westInputSeq,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
+    const oldSeq=westInputSeq,seq=oldSeq+1,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
     const selectedMark=readback?prior!.mark:mark!;
     const input:OriginalWestRoundTripInput=readback?{...base,op:'observe-readback',mark:selectedMark,priorRef:prior!.ref}:
       {...base,op:'observe',mark:selectedMark};
+    const text=prepareWestNativeText(input,oldSeq);
+    if(text===null){definiteWestNotQueued();return;}
     const pending:ObservationPending=Object.freeze({ref,seq,op:readback?'observe-readback':'observe',mark:selectedMark});
+    westInputSeq=seq;
     if(!readback){observationPrior=pending;observationKnown=null;observationDefinite=null;}
-    observationWaiting=pending;observationTimedOut=false;westAwaitFresh=true;westFrame=null;
+    observationWaiting=pending;observationTimedOut=false;
+    let possiblyFailed=false;
+    try{w.WebSocket.prototype.send.call(socket,text);}catch{possiblyFailed=true;}
+    westAwaitFresh=true;westFrame=null;
     clearWestReference();cancelHold();clearWestTimer();reportWest('observation-pending');
     info.textContent=readback?'只核对上次本人原观察，不重做。':'正在核对本次本人原观察；不会自动重做。';
-    try{w.WebSocket.prototype.send.call(socket,JSON.stringify(input));}
-    catch{
+    if(dead)return;
+    if(possiblyFailed){
       if(socket.readyState!==w.WebSocket.OPEN){stop('旧连接已断开，原观察结果待核，不重做。');return;}
       observationTimedOut=true;reportWest('observation-held');
       info.textContent='未确认原观察消息送达，保留旧连接，只核对原号。';draw();return;
@@ -636,6 +682,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     }
     const state=readOriginalFirstChapterSeatState(event.data);
     if(state){
+      if(westKnownNoCross!==null&&epoch!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
+          (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
+        waitKnownWestScene('原门已知未通过，当前席位画面仍待核，只核对原号。');return;
+      }
       if(observationPrior!==null&&epoch!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
           (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
         // A contradictory seat envelope on the still-live old physical C
@@ -715,10 +765,15 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         westHeld=westHeld??Object.freeze({priorRef:late.ref,from:late.from});westLateCross=null;westTimedOut=false;
         reportWest('held');info.textContent='原请求待核；正在核对这一次原请求，不重走。';draw();return;
       }
-      const heldRef=westHeld?.priorRef??(pending.op==='reconcile'?westLateCross?.ref:pending.ref);
-      if(westResult.status==='held'&&!heldRef)return;
+      const heldRef=westHeld?.priorRef??westKnownNoCross?.priorRef??(pending.op==='reconcile'?westLateCross?.ref:pending.ref);
+      if((westResult.status==='held'||westResult.status==='not-crossed')&&!heldRef)return;
       clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;
       westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+      if(westKnownNoCross!==null&&westResult.status!=='not-crossed'){
+        // Never reinterpret an already established negative as a different
+        // outcome or use a contradictory readback as permission to move.
+        waitKnownWestScene('原门已知未通过，新的核对回执不一致；只核对原号。');return;
+      }
       if(westResult.status==='held'){
         westHeld=westHeld??Object.freeze({priorRef:heldRef!,from:pending.from});
         reportWest('held');info.textContent='本次原门待核。只可核对原请求，不重走。';
@@ -728,8 +783,15 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         // This receipt does not grant a destination body or new connection.
         westTimer=w.setTimeout(()=>stop('旧连接需关闭，请重新进入核对真实访次。',true),5000);
       }else{
-        westHeld=null;reportWest('not-crossed');info.textContent='本次没有过门。等原访次新的实际画面再操作。';
-        westTimer=w.setTimeout(()=>stop('未收到原访次的新画面，请重新进入核对。',true),5000);
+        westHeld=null;
+        westKnownNoCross=westKnownNoCross??Object.freeze({priorRef:heldRef!,from:pending.from});
+        const known=westKnownNoCross;
+        reportWest('not-crossed');info.textContent='本次没有过门。等原访次新的实际画面再操作。';
+        westTimer=w.setTimeout(()=>{
+          westTimer=undefined;
+          if(westKnownNoCross!==known)return;
+          waitKnownWestScene('未收到原访次实际画面；可核对同一原号，不重走。');
+        },5000);
       }
       draw();return;
     }
@@ -760,7 +822,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       if(pending?.op==='reconcile')return;
       if(pending?.op==='cross'&&(!candidate.ack||candidate.ack.ref!==pending.ref||candidate.ack.seq!==pending.seq||
           (candidate.ack.outcome!=='denied'&&candidate.ack.outcome!=='not-ready'&&candidate.ack.outcome!=='unavailable')))return;
-      const place=westLocation(candidate.current);
+      const place=westLocation(candidate.current),known=westKnownNoCross;
+      if(known&&(!place||!sameWest(known.from,place)||candidate.ack!==null)){
+        waitKnownWestScene('原门已知未通过，实际原访次画面未对齐；只核对原号。');return;
+      }
       if(!place||westPlace&&!sameWest(westPlace,place)){
         if(pending?.op==='cross'){info.textContent='原门回复位置不符，仍待核，不要重走。';draw();}
         else stop('当前原门画面与本次连接不符，请重新进入核对。',true);
@@ -768,6 +833,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       }
       if(place.visit===0&&(!latest||latest.stage!=='original-bookmark-recorded'||
           latest.tick!==candidate.current.tick||latest.x!==candidate.current.x||latest.y!==candidate.current.y)){
+        if(known){waitKnownWestScene('原门已知未通过，仍等实际原晨曦脚位与原画面对齐；只核对原号。');return;}
         if(pending?.op==='cross'){info.textContent='原晨曦脚位与原门回执不同步，仍待核。';draw();}
         else stop('原晨曦脚位与原门图面不同步，请重新进入核对。',true);
         return;
@@ -778,7 +844,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       }
       if(!westMode){cancelHold();clearReference();westMode=true;}
       westPlace=place;westSeq=candidate.seq;westFrame=candidate;westAwaitFresh=false;
-      clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;
+      clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;westKnownNoCross=null;
+      if(known)info.textContent='本次没有过门，实际原访次画面已核对。';
       if(completesObservation){
         const confirmed=observationKnown;clearObservation();
         info.textContent=confirmed==='recorded'?'本人这处原观察已记下。':confirmed==='already-recorded'?
@@ -805,12 +872,24 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
           westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
           if(observationPrior){observationTimedOut=true;reportWest('observation-held');
             info.textContent='本人原观察或当前画面暂待核，只核对原号，不重做。';draw();return;}
+          if(westKnownNoCross){
+            waitKnownWestScene('原门已知未通过，当前画面暂未核实，只核对原号。');return;
+          }
           if(!westHeld&&!westWaiting){stop('原门画面暂未核实，请重新进入核对。',true);return;}
           info.textContent='原门状态暂未核实，不要重复操作。';draw();return;
         }
       }catch{/* Not an identified current envelope. */}
     }
     const frame=readOriginalDawnFrame(event.data);
+    if(westMode&&westKnownNoCross?.from.visit===0&&!westRetired){
+      // Keep the exact known original until the next WEST scene matches this
+      // genuine Dawn snapshot. A Dawn frame by itself cannot release input.
+      if(epoch&&frame?.viewEpoch===epoch&&frame.seq>sceneSeq&&frame.ack===null&&
+          frame.current?.stage==='original-bookmark-recorded'){
+        sceneSeq=frame.seq;latest=frame.current;
+      }
+      return;
+    }
     if(westMode&&westPlace?.visit===0&&!westRetired&&!westHeld&&waiting===null&&
         (westWaiting?.op==='cross'||westLateCross!==null)){
       // A fresh CROSS denial may bring an exact old pure Dawn scene first.
@@ -856,6 +935,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&observationPrior!==null){
       observationTimedOut=true;clearWestReference();reportWest('observation-held');
       info.textContent='旧连接暂有异常，原观察仍待核，只核对原号。';draw();return;
+    }
+    if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&westKnownNoCross!==null){
+      waitKnownWestScene('原门已知未通过，旧连接暂有异常；只核对原号和本访次画面。');return;
     }
     if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&
         (westHeld!==null||westLateCross!==null||(westWaiting!==null&&westWaiting.op!=='move'))){
