@@ -2,6 +2,8 @@
 import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
 import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_MILL_RACES, ORCHARD_NODES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT } from '../../../shared/types/r2_original_orchard_private_play.ts';
+import { R2_REGION_CONTENT_REVISION } from '../world/r2_region_content_registry.ts';
+import { bindOrchardOwnLocalWorkRoot,type OrchardOwnLocalWorkSelection } from '../net/r2_orchard_own_local_work_root.ts';
 
 export const ORCHARD_PERSONAL_FIRST_CHAPTER='orchard-valley-personal-first-chapter@1';
 export const ORCHARD_PERSONAL_FIRST_MILESTONES=Object.freeze([
@@ -70,9 +72,7 @@ export type OrchardOwnLocalArrival=Readonly<{
 }>;
 /** The private runtime supplies this from the selected original native file
  * and the actual committed personal G landing. Not a browser/session input. */
-export type OrchardOwnLocalChapterSelection<S>=Readonly<{
-  edition:typeof ORCHARD_OWN_LOCAL_EDITION;ownerId:string;
-  current(phase:Phase):boolean;
+export type OrchardOwnLocalChapterSelection<S>=OrchardOwnLocalWorkSelection&Readonly<{
   origin(s:S,root:OrchardChapterRoot,step:Step):OrchardOwnLocalArrival|null;
 }>;
 export type OrchardOwnLocalChapterColdProof=Readonly<{
@@ -157,9 +157,11 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
 export function bindOrchardOwnLocalFirstChapter<S>(source:LocalSource<S>,choice:OrchardOwnLocalChapterSelection<S>){
   if(choice?.edition!==ORCHARD_OWN_LOCAL_EDITION||!valid(choice.ownerId)||
      typeof choice.current!=='function'||typeof choice.origin!=='function'||
-     typeof source.ownsLocalKReadRoot!=='function'||!hasOriginalNodeSqliteAdapter(source.db))
+     typeof source.ownsLocalKReadRoot!=='function'||source.scope.contentRevision!==R2_REGION_CONTENT_REVISION)
     throw Error('No selected original own local Orchard chapter source');
-  const local=Object.freeze({...choice});
+  const {scope,db}=source;
+  const selected=bindOrchardOwnLocalWorkRoot(db,scope.installation,scope.roomId,choice,scope);
+  const local=Object.freeze({...choice,current:selected.current});
   const {original,reopened}=bindChapter(source,null,local);
   return Object.freeze({...original,...reopened});
 }
@@ -210,7 +212,9 @@ function bindChapter<S>(source:ChapterSource<S>,oldOrigin:Source<S>['origin']|nu
        p.ownerId!==local.ownerId||!hasOriginalNodeSqliteAdapter(db))return false;
     busy=true;
     try{
-      const current=()=>phase('idle')&&p.current()===true&&ownNative(false);
+      const proof=bindOrchardOwnLocalWorkRoot(db,scope.installation,scope.roomId,local,scope);
+      const current=()=>phase('idle')&&proof.cold({db,installation:scope.installation,room:scope.roomId,
+        ownerId:local.ownerId,current:p.current.bind(p)})&&ownNative(false);
       if(!current()||db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive')return false;
       const mounted=db.all('PRAGMA database_list',[]);
       if(mounted.some(r=>r.name!=='main'&&r.name!=='temp')||
