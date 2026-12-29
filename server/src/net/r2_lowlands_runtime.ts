@@ -4535,6 +4535,20 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
       top:Math.min(start.y,finish.y)-PAD_HALF,bottom:Math.max(start.y,finish.y)+PAD_HALF});
   });
   const rank=(p:Pose)=>Math.max(0,stand.y-p.y)+Math.max(0,p.x-stand.x);
+  /** Revoked bamboo permission permits only retreat on the same authored run.
+   * The combined rank alone lets a lateral adjustment cancel an outward
+   * longitudinal step. Keep that old conservative guard, and reject a
+   * definite outward step on one original run. Where both runs overlap at
+   * the bend, keep the old gate so legitimate foot alignment is unchanged. */
+  function retreatsAlongOriginalRun(start:Pose,finish:Pose){
+    const vertical=windows[0]!,horizontal=windows[1]!;
+    const onVertical=inside(start,vertical)&&inside(finish,vertical),
+      onHorizontal=inside(start,horizontal)&&inside(finish,horizontal);
+    if(!onVertical&&!onHorizontal)return false;
+    if(onVertical&&!onHorizontal&&finish.y<start.y-1e-9)return false;
+    if(onHorizontal&&!onVertical&&finish.x>start.x+1e-9)return false;
+    return rank(finish)<=rank(start)+1e-9;
+  }
   let trace:Trace|null=null,running=false,permanentFrameHold=false;
   function nativeBoundary(){
     return !permanentFrameHold&&room.status===RoomStatus.OPEN&&room.worldSaveHost===world&&room.id===world.roomId&&
@@ -4704,7 +4718,7 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         const state=begin(s,true);
         if(!state)return unavailable;
         const a=state.view,next=Object.freeze({x,y,z:0}),advance=state.walk;
-        if(!swept(a.pos,next,a.b)||(!advance&&(!needsOriginalRetreat(a)||rank(next)>rank(a.pos)+1e-9)))return refused;
+        if(!swept(a.pos,next,a.b)||(!advance&&(!needsOriginalRetreat(a)||!retreatsAlongOriginalRun(a.pos,next))))return refused;
         if(advance)optedIn=a;
         if(!matches(a,trace))trace=at(a.pos,stand)?proof(a,a.pos,false):null;
         const original=trace;
@@ -4715,7 +4729,7 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         const r=room.applyMove(a.a.actorId,{x,y,z:0,tick,speedMul:1});
         const b=locate(a.a);
         if(!b||!a.mark()||!sameBinding(a,b)||b.frame!==a.frame||
-            (!same(a.pos,b.pos)&&(!r.allowed||!swept(a.pos,b.pos,a.b)||(!advance&&rank(b.pos)>rank(a.pos)+1e-9)))){
+            (!same(a.pos,b.pos)&&(!r.allowed||!swept(a.pos,b.pos,a.b)||(!advance&&!retreatsAlongOriginalRun(a.pos,b.pos)))){
           trace=null;return unconfirmed;
         }
         if(!r.allowed)return Object.freeze({status:'windpass-original-walk-refused' as const,position:b.pos});
