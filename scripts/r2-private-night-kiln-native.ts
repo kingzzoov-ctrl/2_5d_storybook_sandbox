@@ -510,10 +510,71 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         if(!same(last)||busy||trial!==saved||!same(nativeActor(a.seat))||
            JSON.stringify(retreatReading())!==JSON.stringify(retreat)||stamp()!==before||
            !nativeOpen()||trial!==saved||stamp()!==before)return unavailable();
+        // The old combined read remains historical. This additional
+        // observation reads the actually present local game fields only
+        // from the original presently occupied settled service foot.
+        // It cannot run another heat/vent stroke or prove live heat flow.
+        const currentLocalThermalPlant=(()=>{
+          try{
+            const state=room.state,physics=world.physics,graphTick=code.tickCount;
+            const sameCurrent=()=>room.state===state&&world.physics===physics&&
+              trial===saved&&world.frame===a.frame&&code.tickCount===graphTick&&
+              stamp()===before&&same(nativeActor(a.seat))&&jointSettledWorkFoot(a);
+            if(!Number.isSafeInteger(graphTick)||graphTick<0||!sameCurrent())return null;
+            const observe=()=>{
+              const heatFoot=at(a,k.heatFoot),ventFoot=at(a,k.ventFoot);
+              if(heatFoot===ventFoot||!fixed()||!off())return null;
+              // Original native packed/FLV capsule and its actual
+              // isolated enclosure, not a rendered or historical amount.
+              const cells=[k.molten,k.contact,...k.housing,k.heater,k.heatFoot,k.piston,k.lever,k.ventFoot,...duct];
+              if(!cells.every(([x,y])=>{
+                const i=fluid.index(x,y),t=grid.fieldsAt(x,y),want=beforeCell([x,y]);
+                return fluid.inBounds(x,y)&&i===y*scene.engineSize+x&&
+                  packTile(t)===packTile(want)&&fluid.elev[i]===t.elev&&fluid.base[i]===t.base&&
+                  fluid.solid[i]===Number(grid.isSolidAt(x,y));
+              })||!k.housing.every(c=>fluid.solid[fluid.index(...c)]===1&&fluid.amountAt(...c)===0)||
+                  fluid.solid[fluid.index(...k.molten)]!==0||fluid.solid[fluid.index(...k.contact)]!==0)return null;
+              const actual=molten(),ductState=gas,strokes=piston.state.strokes;
+              if(!actual||actual.source<=0||actual.contact<=0||
+                  actual.source!==fluid.amount[fluid.index(...k.molten)]||
+                  actual.contact!==fluid.amount[fluid.index(...k.contact)]||
+                  actual.source!==h.moltenAfter||actual.contact!==h.contactAfter||
+                  !Number.isSafeInteger(strokes)||strokes<0||
+                  !Object.isFrozen(ductState)||
+                  ![ductState.inletAir,ductState.outletAir,ductState.inletHeat,ductState.outletHeat]
+                    .every(n=>Number.isSafeInteger(n)&&n>=0)||
+                  ductState.inletAir+ductState.outletAir!==gasAtRest.inletAir+gasAtRest.outletAir||
+                  ductState.inletHeat+ductState.outletHeat!==h.heatAdded||
+                  (saved.state==='heated'?(ductState!==h.gas||strokes!==0||graphTick!==0):
+                    (ductState!==saved.vent.after||strokes!==saved.vent.actualRetract||
+                      graphTick!==saved.vent.machineTickAfter)))return null;
+              return {station:heatFoot?'K3' as const:'K4' as const,source:actual.source,contact:actual.contact,ductState,strokes};
+            };
+            const first=observe();
+            if(first===null||!sameCurrent())return null;
+            const second=observe();
+            if(second===null||second.station!==first.station||second.source!==first.source||
+                second.contact!==first.contact||second.ductState!==first.ductState||second.strokes!==first.strokes||
+                !sameCurrent())return null;
+            // The prior receipt is only a contradiction check above.
+            // Return the actual current native amounts and abstract game
+            // duct state, never temperatures or measured real-world gas.
+            return Object.freeze({kind:'current-original-joint-kiln-local-thermal-plant' as const,
+              station:second.station,visit:a.seat.visit,frame:a.frame,roomTick:state.meta.tick,graphTick,
+              molten:Object.freeze({cell:k.molten,kilnGameUnits:second.source}),
+              contact:Object.freeze({cell:k.contact,kilnGameUnits:second.contact}),
+              gameDuct:Object.freeze({inletAir:second.ductState.inletAir,outletAir:second.ductState.outletAir,
+                inletHeat:second.ductState.inletHeat,outletHeat:second.ductState.outletHeat}),
+              units:'kiln-game-units' as const,pistonStrokes:second.strokes,controlAtRest:true as const,
+              ongoingHeatOrFlowProved:false as const,actionAuthorityProved:false as const,
+              materialOutputProved:false as const,durable:false as const});
+          }catch{return null;}
+        })();
         return Object.freeze({status:'own-joint-thermal-evidence' as const,visit:a.seat.visit,frame:a.frame,
           heat,vent,recordScope:'original-same-visit-work-history-only' as const,
           currentRetreat:retreat,currentRetreatRead:retreat===null?'unknown' as const:'read-available' as const,
           retreatScope:'original-local-prefix-read-only' as const,
+          currentLocalThermalPlant,
           currentHeatProved:false as const,currentStockProved:false as const,newGoodsProved:false as const,
           actionAuthorityProved:false as const,durable:false as const,publicEntry:false as const,transportProved:false as const});
       }catch{return unavailable();}
