@@ -383,8 +383,67 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     return g.homes>=330&&g.nursery>=330&&g.split>=340&&f.kindAt(...w.split.at)===FluidKind.WATER&&
       w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
   }
+  /** Selected first WEST return only. Prove the original postal custody
+   * image without requiring a working station, accepting a new parcel,
+   * completing a chapter, or treating unavailable custody as empty. The
+   * same read can be rechecked inside the original native handoff root. */
+  function pinOriginalD2DepartureMail(a:string) {
+    try {
+      if(!newD2||!selected||selected.file.ownerId!==a||!id(a))return null;
+      const physics=world.physics,body=physics.bodies.get(a),position=world.playerPosition(a),frame=world.frame;
+      if(!body||body.id!==a||world.playerCount!==1||!position||
+          ![position.x,position.y,position.z].every(Number.isFinite)||!Number.isSafeInteger(frame)||frame<0)return null;
+      const pose=Object.freeze({x:position.x,y:position.y,z:position.z});
+      const sameBody=()=>{
+        const p=world.playerPosition(a);
+        return world.physics===physics&&world.playerCount===1&&world.frame===frame&&physics.bodies.get(a)===body&&
+          body.id===a&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+          p?.x===pose.x&&p.y===pose.y&&p.z===pose.z;
+      };
+      const counters=()=>[db.get('SELECT total_changes() AS n',[])?.n,
+        db.get('PRAGMA main.schema_version',[])?.schema_version,db.get('PRAGMA main.data_version',[])?.data_version];
+      const source=(inside:boolean)=>sameBody()&&selectedFile(inside)&&matches()&&hasOriginalFormalCreekPostSchema(db)&&
+        selectedFile(inside)&&sameBody();
+      const read=(inside:boolean)=>{
+        if(!source(inside))return null;
+        const stamp=counters();
+        if(!stamp.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0))return null;
+        const installation=db.all('SELECT world_save,save_epoch,content_rev,map,station_pack FROM main.r2_creek_post_installation LIMIT 2',[]),
+          mark=installation[0];
+        if(installation.length!==1||!mark||mark.world_save!==prefix[0]||mark.save_epoch!==prefix[1]||
+            mark.content_rev!==prefix[2]||mark.map!==scope.mapVersion||mark.station_pack!==CREEK_POST_STATIONS_VERSION)return null;
+        // This new selected file has one original owner, and never authorizes
+        // reclaim. Read its whole original postal image, not a missing row
+        // from a possibly foreign, incomplete or changed installation.
+        const rows=db.all('SELECT seq,world_save,save_epoch,content_rev,actor,phase FROM main.r2_creek_post_consignment ORDER BY seq',[]);
+        if(db.get('SELECT seq FROM main.r2_creek_post_reclaim LIMIT 1',[])!==undefined)return null;
+        let prior=0,live:Exclude<Phase,'returned'>|null=null;
+        for(const row of rows){
+          if(typeof row.seq!=='number'||!Number.isSafeInteger(row.seq)||row.seq<=prior||
+              row.world_save!==prefix[0]||row.save_epoch!==prefix[1]||row.content_rev!==prefix[2]||row.actor!==a||
+              (row.phase!=='sealed'&&row.phase!=='stamped'&&row.phase!=='received'&&row.phase!=='returned')||
+              live!==null)return null;
+          prior=row.seq;
+          if(row.phase!=='returned')live=row.phase;
+        }
+        if(!source(inside)||!counters().every((n,i)=>n===stamp[i]))return null;
+        // World/player saves may legitimately change total_changes across
+        // rechecks. They may not change the original postal image or schema.
+        return Object.freeze({kind:live==='sealed'||live==='stamped'?'held' as const:'free' as const,
+          word:JSON.stringify([installation,rows,stamp[1],stamp[2]])});
+      };
+      const initial=read(false);
+      if(!initial)return null;
+      const current=(inside:boolean)=>{
+        try{const now=read(inside);return !!now&&now.kind===initial.kind&&now.word===initial.word;}
+        catch{return false;}
+      };
+      return current(false)?Object.freeze({kind:initial.kind,current}):null;
+    }catch{return null;}
+  }
   return Object.freeze({
     active,
+    ...(newD2?{pinOriginalD2DepartureMail}:{}),
     allowsWork:()=>active()&&host.installationApproved(),
     actions:Object.freeze({
       read(s:S){try{const a=actor(s);return a?state(a):no('no-active-courier');}catch{return no('post-store-unavailable');}},

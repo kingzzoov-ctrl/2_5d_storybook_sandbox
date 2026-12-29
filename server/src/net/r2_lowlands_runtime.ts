@@ -2022,7 +2022,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   // only published actor until both the visit AND the new native join commit.
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
-    sourceBody:DynamicBody;westSourceCurrent?:()=>boolean;westHistoryBeforeTransfer?:()=>boolean;release?:()=>boolean;restore?:()=>boolean;
+    sourceBody:DynamicBody;westSourceCurrent?:()=>boolean;westHistoryBeforeTransfer?:()=>boolean;
+    westD2MailCurrent?:(inside:boolean)=>boolean;release?:()=>boolean;restore?:()=>boolean;
     wasSleeping?:boolean;discard?:()=>boolean;targetBody?:DynamicBody;targetReady?:(committedRead?:boolean)=>boolean;
   };
   let pending:Passage|null=null;
@@ -2171,11 +2172,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       throw Error('Missing character at handoff');
     const westPassage=transferring.passage;
     if(westPassage?.westSourceCurrent!==undefined&&(!atFreshSource(westPassage)||!westPassage.westHistoryBeforeTransfer?.()))throw Error('Unsettled first WEST source');
+    if(westPassage?.westD2MailCurrent!==undefined&&!westPassage.westD2MailCurrent(true))
+      throw Error('Unconfirmed original D2 postal custody before WEST transfer');
     releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
     if(region!==to) {
       const p=transferring.passage;
       if(!p||!transferring.stillCurrent?.()||!atFreshSource(p)||
-          (p.westSourceCurrent!==undefined&&!p.westHistoryBeforeTransfer?.()))throw Error('Lost source before transfer');
+          (p.westSourceCurrent!==undefined&&!p.westHistoryBeforeTransfer?.())||
+          (p.westD2MailCurrent!==undefined&&!p.westD2MailCurrent(true)))throw Error('Lost source before transfer');
       p.release=releaseSource;
     }
     writers.move(actor,region,visit,to);
@@ -3924,13 +3928,21 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         return deny('need-actual-threshold');
       if(firstWest&&((target.area!==dawn&&target.area!==creek)||!westRealDryCell(target.area,target.crossing[0],target.crossing[1])))
         return deny('need-dry-first-west-target');
-      if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
+      // This original return rule is about the postal custody, not a
+      // completed chapter. On the newly selected D2 file, absent/unknown
+      // native authority cannot be mistaken for a free consignment.
+      const d2Mail=selectedD2&&a.region===creek?post?.pinOriginalD2DepartureMail?.(a.actorId):null;
+      if(selectedD2&&a.region===creek){
+        if(!d2Mail||!d2Mail.current(false))return deny('store-unavailable');
+        if(d2Mail.kind==='held')return deny('return-or-receive-your-sealed-mail');
+      }else if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
       // Both Room instances use the bridge's actual SQL connection. Do not run
       // the source save inside an unrelated transaction and treat its return as a commit.
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
       const original=bodies.get(a.actorId);
       if(!original)return deny('missing-source-body');
-      const passage:Passage={actor:a.actorId,region:a.region,visit:a.visit,to:target.area,request,sourceBody:original.body};
+      const passage:Passage={actor:a.actorId,region:a.region,visit:a.visit,to:target.area,request,sourceBody:original.body,
+        ...(d2Mail?{westD2MailCurrent:d2Mail.current}:{})};
       if(!atSource(passage))return deny('need-living-source-member');
       if(firstWest){
         const current=pinFreshWestFoot(passage);
@@ -3947,8 +3959,10 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
         const current=seat(s);
         if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit||
-            (current.region===creek&&post?.holdsMail(current.actorId)))
+            (current.region===creek&&!selectedD2&&post?.holdsMail(current.actorId)))
           return deny('changed-crossing-seat');
+        if(selectedD2&&current.region===creek&&(!passage.westD2MailCurrent||!passage.westD2MailCurrent(false)))
+          return deny('store-unavailable');
         if(firstWest&&(!atFreshSource(passage)||!westHistory?.()))return deny('changed-first-west-source');
         const result=bridge.crossOwn(s,request,orchardEntryHold(passage));
         if(result.status==='crossing-commit-unconfirmed'){
