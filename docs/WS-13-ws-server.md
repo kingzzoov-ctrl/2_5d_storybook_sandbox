@@ -191,6 +191,12 @@ step(prev) 的语义是「相对 prev 的差量」。
 **握手 URL**:`ws://host:port/ws?userId=<稳定 id>` ——`userId` 是可选 query,
 但它**决定这条连接有没有重连能力**(见 §7)。
 
+**账号会话(G106,`opts.accounts`)**:装了账号口时,`hello` 帧要带 `session` 字段(账号接口发的会话令牌),
+令牌解出的 userId 要等于声明的 userId(先取 `hello.userId`,再取 URL 的 `?userId=`)。对不上就回
+`reject` / `AUTH_REQUIRED` 并关连接。核对放在 `room.join` 之前:被拒的连接不占席位,也踢不掉在线的本人。
+字段名不用 `token`,因为房间会把 `token` 当进房令牌校验。不装 `accounts` 时不做这项核对。
+`play.ts` 默认装账号口,它同时接账号的 HTTP 请求(`handleHttp`)。判据:`WS-FND-920`。
+
 ---
 
 ## 6. 性能
@@ -221,12 +227,12 @@ step(prev) 的语义是「相对 prev 的差量」。
      (补发会改变协议语义:客户端会把"无差量"当成"有内容")
 
 ② ★★★ **userId 必须跨连接稳定**(§12.2)
-   实证:`input.token` 被读 **0 次**;真判据是 `members.get(input.userId)`。
-   ★ 又实测:**客户端 hello 里没有 userId**(session.ts:260-264 只有
-     `{t, protocolVersion, contentClaim}`)。
-   ⇒ 稳定的 id 只能由**握手 URL 的 query** 携带。
-   ⇒ 本服务端**不随机生成**:URL 优先,退回连接序(带 `c` 前缀),
-     并在日志里把"拿不到稳定 id"**显式说出来**。
+   早先实证:`input.token` 被读 **0 次**(这半句已过时);认人靠 `members.get(input.userId)`。
+   现状:`room.join` 在要求凭证或带了 `token` 时会调 `verifyJoinToken`。
+   ★ **客户端 hello 里没有 userId**(`client/src/net/session.ts` 的 `HelloFrame`)
+   ⇒ 浏览器的稳定 id 由**握手 URL 的 query** 携带。
+   ⇒ 本服务端**不随机生成、也不用连接序顶替**:先取 `hello.userId`,再取 URL 的 `?userId=`,
+     两处都没有就回 `reject` / `NO_IDENTITY` 并关连接。
    ⇒ 若每连接随机:重连走全新加入、旧席位留 30s ⇒ **同一玩家出现两个**,不报错。
 
 ③ ★ **断开必须用 `disconnect`,不是 `leave`**

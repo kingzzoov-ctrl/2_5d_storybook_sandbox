@@ -1,6 +1,8 @@
 /**
  * WS-FND-920:试玩服账号(G106)。身份由服务端发;超额用邀请码、换请求头绕限流、别的网页代发都不行。
  * 走真实的 HTTP 处理和临时库文件,不替身 better-auth。
+ * 冒名那几条另走真实的联机握手(生产装配 + `startWsServer` + 客户端会话),配置照 `play.ts`:
+ * 不强制进房令牌,这时账号会话是唯一挡冒名的一道。
  */
 import { createServer, request } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,6 +11,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { openPlayAccounts } from '../server/src/auth/play_accounts.ts';
+import { createSession } from '../client/src/net/session.ts';
+import { ClientStateStore } from '../client/src/net/state_store.ts';
+import { assemble } from '../server/src/index.ts';
+import { startWsServer } from '../server/src/net/ws_server.ts';
+import { fixedClock } from '../server/src/net/anticheat.ts';
 
 type Reply = {
   status: number;
@@ -129,6 +136,53 @@ clock -= 31 * 24 * 3600 * 1000;
 accounts.close();
 accounts = await openPlayAccounts(path, () => clock);
 const afterRestart = accounts.resolve(bobSession);
+
+/* 冒名:真实握手,配置照 `play.ts`。 */
+const game = assemble({
+  overworld: true, memory: true, db: null, archiveSink: null, mobs: false, ownerId: 'u_host',
+  clock: fixedClock(1_700_000_000_000).clock,
+});
+const srv = await startWsServer({
+  port: 0, room: game.runtime as never, frameMs: 20, requireToken: false, accounts,
+});
+const pause = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
+/** 自报 `claimed`、带 `token`(可不带)连一次,等到第一个结果:进了房还是被拒。 */
+const connect = async (claimed: string, token: string | null) => {
+  const seat = { outcome: '', state: '', close: (): void => {} };
+  const session = createSession({
+    url: `ws://127.0.0.1:${srv.port}/ws?userId=${claimed}`,
+    store: new ClientStateStore(),
+    accountSession: () => token,
+    events: {
+      onFrame: () => {},
+      onState: (s) => { seat.state = s; },
+      onWelcome: (w) => { seat.outcome ||= `welcome:${w.playerId}`; },
+      onReject: (r) => { seat.outcome ||= `reject:${r.code}`; },
+    },
+  });
+  seat.close = () => session.close();
+  for (let i = 0; i < 400 && seat.outcome === ''; i += 1) await pause(25);
+  return seat;
+};
+const aliceId = String(alice.body.userId);
+const aliceToken = String(unbannedLogin.body.session);
+const bobToken = String(bobSession);
+/* 先在原主不在线时冒名:这时没有「该用户已在线」替账号核对挡着。 */
+const attempts: string[] = [];
+for (const [claimed, token] of [[aliceId, null], [aliceId, bobToken], ['u_host', null], ['u_host', bobToken]] as const) {
+  const seat = await connect(claimed, token);
+  attempts.push(seat.outcome);
+  seat.close();
+  await pause(100);
+}
+const owner = await connect(aliceId, aliceToken);
+const intruder = await connect(aliceId, null);
+intruder.close();
+await pause(200);
+const ownerStateAfter = owner.state;
+owner.close();
+await srv.close();
+
 accounts.close();
 server.closeAllConnections();
 await new Promise<void>((r) => { server.close(() => r()); });
@@ -211,6 +265,16 @@ test('FND920-12 ★ 重置口令:旧口令和旧令牌都失效,新口令进原�
   eq(newPasswordLogin.body.userId, gina.body.userId, '还是原来的角色');
   eq(bobAfterReset, bob.body.userId, '别人的令牌还在');
   eq(resetMissing, null, '没这个人');
+});
+
+test('FND920-13 ★ 原主不在线时冒名:不带令牌或拿别人的令牌,自报别人的 id 或房主 id 都进不了房', () => {
+  eq(attempts, Array(4).fill('reject:AUTH_REQUIRED'), '四种冒法全拒');
+});
+
+test('FND920-14 ★ 本人带自己的令牌进得了房;在线时被人冒名,冒名方被拒、本人不掉线', () => {
+  eq(owner.outcome, `welcome:${aliceId}`, '本人进房');
+  eq(intruder.outcome, 'reject:AUTH_REQUIRED', '冒名方被拒');
+  eq(ownerStateAfter, 'live', '本人的连接还在');
 });
 
 report('WS-FND-920');
