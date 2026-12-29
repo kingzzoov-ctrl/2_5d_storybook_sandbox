@@ -1,8 +1,10 @@
 // Crop-only capsule for the separately selected native Orchard owner file.
 // The outer file lifecycle owns the transaction, seal, retirement and admission.
-// This module does not select the edition, create a file or write an SQL row.
+// This module does not select the edition, create a file, mint a terrain
+// capability or write an SQL row. Net leaves additionally check File A's actual root.
 import { createHash } from 'node:crypto';
-import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, readOriginalNodeSqliteNativeTransactionActive, SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { isOriginalOrchardPrivateNativeRaw, R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, readOriginalNodeSqliteNativeTransactionActive, SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import type { OriginalOrchardPrivateFile } from '../db/r2_original_orchard_private_file.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { RoomRuntime } from './room.ts';
 
@@ -10,6 +12,7 @@ export const PRIVATE_ORCHARD_COLD_CROP_EDITION='orchard-valley-own-local-cold@1'
 export type OrchardPrivateCropPhase='capture'|'resume';
 export type OrchardPrivateColdCropBinding=Readonly<{
   edition:typeof PRIVATE_ORCHARD_COLD_CROP_EDITION;
+  file:OriginalOrchardPrivateFile;
   actorId:string;
   visit:2;
   owns(root:object,phase:OrchardPrivateCropPhase):boolean;
@@ -29,7 +32,7 @@ function privateOrchardFileBoundary(src:PrivateCropTerrain,phase:OrchardPrivateC
        !Object.isFrozen(binding)||!privateCropKey(installation)||!privateCropInt(frame)||world.sizeCells!==48||world.worldSeed!==743||
        !world.terrainCollision||world.roomId!==room.id||!/^r2:orchard:[A-Za-z0-9._-]{1,88}$/.test(room.id)||
        room.ownerId!==binding.actorId||room.worldSaveHost!==world||!(adapter instanceof SqliteDb)||
-       SqliteDb.prototype.connection.call(adapter)!==db||
+       SqliteDb.prototype.connection.call(adapter)!==db||!isOriginalOrchardPrivateNativeRaw(db)||
        readOriginalNodeSqliteNativeTransactionActive(db)!==active||db.isTransactionActive?.()!==active||
        db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined||
        db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive'||
@@ -40,7 +43,7 @@ function privateOrchardFileBoundary(src:PrivateCropTerrain,phase:OrchardPrivateC
     if(databases.filter(r=>r.name==='main'&&typeof r.file==='string'&&r.file!=='').length!==1||
        databases.some(r=>r.name!=='main'&&r.name!=='temp'))return false;
     const marker=db.get('SELECT map_version FROM main.'+R2_PRIVATE_REGIONAL_WORKSHOP_MARKER+' WHERE singleton=1',[]);
-    const owner=db.get('SELECT edition,installation,owner_id,room_id,state,frame FROM main.r2_original_orchard_own_local_file_v1 WHERE slot=1',[]);
+    const owner=db.get('SELECT edition,installation,owner_id,room_id,state,frame FROM main.'+R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER+' WHERE slot=1',[]);
     if(marker?.map_version!==binding.edition||owner?.edition!==binding.edition||owner.installation!==installation||
        owner.owner_id!==binding.actorId||owner.room_id!==room.id||owner.state!==(phase==='resume'?'terminal':'live')||
        (phase==='resume'&&owner.frame!==frame))return false;
@@ -146,23 +149,5 @@ export function readPrivateOrchardCropImage(raw:unknown):OrchardCropColdImage|nu
   }catch{return null;}
 }
 
-export const projectOriginalOrchardColdCrops=Symbol('private confirmed Orchard crop world restore');
-const preparedCropWorlds=new WeakMap<object,Readonly<{
-  src:PrivateCropTerrain;root:object;frame:number;cells:readonly OrchardCropColdCell[];
-}>>();
-export function takeOriginalOrchardColdCropPlan(world:WorldSim,token:object):readonly OrchardCropColdCell[]|null {
-  const pending=preparedCropWorlds.get(token);
-  preparedCropWorlds.delete(token);
-  return pending?.src.world===world&&pending.frame===world.frame&&
-    ownsPrivateOrchardCropRoot(pending.src,pending.root,'resume')?pending.cells:null;
-}
-
-// Called by the already verified crop journal only; the WorldSim primitive
-// receives an in-process single-use token, not a record from the wire.
-export function restoreOriginalOrchardColdCropWorld(src:PrivateCropTerrain,root:object,cells:readonly OrchardCropColdCell[]){
-  if(!ownsPrivateOrchardCropRoot(src,root,'resume'))return null;
-  const token=Object.freeze({});
-  preparedCropWorlds.set(token,Object.freeze({src,root,frame:src.world.frame,cells}));
-  try{return src.world[projectOriginalOrchardColdCrops](token);}
-  finally{preparedCropWorlds.delete(token);}
-}
+// Physical reconstruction is owned only by File A's actual selected birth
+// controller. This codec and structural boundary cannot mint that authority.
