@@ -7,10 +7,11 @@ import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,originalOrchardPhoneR
   from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { openOriginalOrchardPrivateNativeRoot,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER as marker,
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,SqliteDb,type SqlConnection } from './driver.sqlite.ts';
-import { checksumOf,createUser,MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,readSchemaSql,type Row } from './repo.ts';
+import { checksumOf,createUser,MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,observePlayerLedger,readSchemaSql,type Row } from './repo.ts';
 import { WorldSim,type OriginalOrchardPersonalFullClock } from '../sim/world_sim.ts';
 import { isOriginalOrchardPersonalFullWorld } from '../world/r2_orchard_personal_full_geometry.ts';
 import { RoomRuntime } from '../net/room.ts';
+import { readPrivateOrchardCropImage } from '../net/r2_orchard_private_crop_checkpoint.ts';
 
 type Phase='idle'|'active';
 type State='installing'|'live'|'terminal';
@@ -33,7 +34,8 @@ const issuedWorlds=new WeakMap<WorldSim,OriginalOrchardPrivateFile>();
 type BornWorld=ReturnType<typeof WorldSim.createOriginalOrchardPersonalFullWorld>;
 export const ORIGINAL_ORCHARD_PRIVATE_TERRAIN_SECTION='orchard-personal-full-native-terrain@1';
 const activeWorldRoots=new WeakMap<object,Readonly<{world:WorldSim;raw:SqlConnection;operation:Act;current():boolean;
-  born:BornWorld;terrain:string|null}>>();
+  born:BornWorld;terrain:string|null;crops:string|null;installation:string;ownerId:string;
+  ownerBody():Readonly<{body:object;native():boolean}>|null;ownerBag():string|null}>>();
 /** Observes one selected active native cut only. It cannot mint a cut or
  * turn a restored world into an active seat. */
 export function ownsOriginalOrchardPrivateWorldRoot(token:object,operation:Act,world:WorldSim,raw?:SqlConnection):boolean {
@@ -64,6 +66,29 @@ export function restoreOriginalOrchardPrivateClockRoot(token:object,world:WorldS
     return ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw)&&r.born.restoreSelected(saved)&&
       ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw);
   }catch{return false;}
+}
+
+/** The genuine still-terminal file, the exact original native body and
+ * the unchanged full crop section are mandatory. Never accept caller-made
+ * cells or mint a projection token on another existing World. */
+export function restoreOriginalOrchardPrivateCropRoot(token:object,world:WorldSim,raw:SqlConnection,section:unknown) {
+  try{
+    const r=activeWorldRoots.get(token);
+    if(!r||r.born.world!==world||typeof section!=='string'||section!==r.crops||
+       !ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw)||!r.born.restored()||r.born.cropsRestored())
+      return null;
+    const image=readPrivateOrchardCropImage(section),owner=r.ownerBody();
+    if(!image||!owner||image.installation!==r.installation||image.room!==world.roomId||image.actor!==r.ownerId||
+       image.visit!==ORCHARD_OWN_LOCAL_VISIT||image.frame!==world.frame)return null;
+    const current=()=>{
+      return r.ownerBag()===image.bag&&
+        owner.native()&&r.ownerBody()?.body===owner.body&&world.frame===image.frame&&
+        ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw);
+    };
+    if(!current())return null;
+    const result=r.born.restoreCrops(image.crops.cells);
+    return result!==null&&r.born.cropsRestored()&&current()?result:null;
+  }catch{return null;}
 }
 
 export function readOriginalOrchardPrivateFile(file:OriginalOrchardPrivateFile):FileView|null {
@@ -183,6 +208,18 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
     return w.playerCount===1&&body?.id===id.ownerId&&p.length===1&&p[0]?.userId===id.ownerId&&
       native?.()===true?Object.freeze({body,native}):null;
   }
+  // Crop materialization independently checks the native hot/cold whole
+  // owner ledger, not just an equal stored digest or a current body.
+  function ownerBag(w:WorldSim){
+    const room=ownRoom;
+    if(!room||!ownsRoom(room,w)||room.db!==db)return null;
+    const warm=room.exportPlayerLedgers().get(id.ownerId),saved=observePlayerLedger(db,id.ownerId);
+    if(!warm||(saved.kind!=='canonical-empty'&&saved.kind!=='canonical-positive')||
+       warm.total!==saved.ledger.total||warm.counts.size!==saved.ledger.counts.size||
+       [...warm.counts].some(([item,n])=>saved.ledger.counts.get(item)!==n))return null;
+    const inv=raw.get('SELECT inventory_json FROM main.users WHERE id=?',[id.ownerId])?.inventory_json;
+    return typeof inv==='string'?createHash('sha256').update(inv).digest('hex'):null;
+  }
   const installationHeader=Object.freeze({installation:id.installation,boot,state:'installing' as const,
     frame:null,capsule:null,checksum:null});
   const liveHeader=Object.freeze({...installationHeader,state:'live' as const});
@@ -269,12 +306,15 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   function inWorldRoot<T>(before:Header,op:Act,world:WorldSim,run:(token:object)=>T):T {
     const expected=born;
     if(active!==null||expected===null||expected.world!==world||!ownsWorld(world))throw Error('Changed original Orchard WorldSim during owner checkpoint');
-    const terrain=op==='resume'&&before.frame!==null&&before.capsule!==null?
-      terminalCut(before.frame,before.capsule)?.sections.terrain??null:null;
-    if(op==='resume'&&terrain===null)throw Error('Missing selected terminal Orchard terrain cut');
+    const sections=op==='resume'&&before.frame!==null&&before.capsule!==null?
+      terminalCut(before.frame,before.capsule)?.sections??null:null;
+    const terrain=sections?.terrain??null,crops=sections?.crops??null;
+    if(op==='resume'&&(terrain===null||crops===null))throw Error('Missing selected terminal Orchard cut');
     const token=Object.freeze({});
     active=Object.freeze({token,op,before});
-    activeWorldRoots.set(token,Object.freeze({world,raw,operation:op,born:expected,terrain,current:()=>ownsWorld(world)&&ownsRoot(token,op)}));
+    activeWorldRoots.set(token,Object.freeze({world,raw,operation:op,born:expected,terrain,crops,
+      installation:id.installation,ownerId:id.ownerId,ownerBody:()=>ownerBody(world),ownerBag:()=>ownerBag(world),
+      current:()=>ownsWorld(world)&&ownsRoot(token,op)}));
     try{return run(token);}
     finally{activeWorldRoots.delete(token);active=null;}
   }
@@ -374,7 +414,8 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
       const before=currentHeader;
       if(id.mode!=='reopen'||before?.state!=='terminal'||preparedCold!==before||before.frame===null||before.capsule===null||!ownsWorld(world)||world.frame!==before.frame)return false;
       const cut=terminalCut(before.frame,before.capsule);
-      return cut!==null&&transact(before,()=>noWriteRestore(before,cut,world,restore)&&ownerBody(world)!==null?liveHeader:null);
+      return cut!==null&&transact(before,()=>noWriteRestore(before,cut,world,restore)&&
+        born?.cropsRestored()===true&&ownerBody(world)!==null?liveHeader:null);
     },
     /** Stop intake/steps before collecting every original section in one root. */
     captureTerminalInOwnerRoot(world:WorldSim,capture:(token:object)=>OriginalOrchardOwnClosedCut|null) {
