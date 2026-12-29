@@ -10,6 +10,9 @@ import { RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime } from './room.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import type { OriginalOrchardKLocalDeposit,OriginalOrchardKLocalRead } from './r2_orchard_native_k_custody.ts';
+import { parseOriginalOrchardColdAttempts, parseOriginalOrchardColdImage, pinOriginalOrchardOwnLocalCold,
+  type OriginalOrchardOwnColdOperation,type OriginalOrchardOwnColdSection,type OriginalOrchardOwnColdSelection }
+  from './r2_orchard_mill_inventory_scope.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
 export const ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL='orchard-original-k-dry-seal@1';
@@ -24,6 +27,9 @@ type Held<S>=Readonly<{s:S;actor:Seat;root:OriginalKDryRoot;k:string;request:str
 export interface OriginalKDrySealOwner<S>{
   readonly room:RoomRuntime;readonly world:WorldSim;readonly db:SqliteDb;
   readonly scope:Scope;
+  readonly ownLocalCold?:OriginalOrchardOwnColdSelection;
+  /** Cold cut proof from the already confirmed native K writer only. */
+  ownLocalColdDeposit?(root:object,operation:OriginalOrchardOwnColdOperation,request:string):OriginalOrchardKLocalDeposit|null;
   opened(phase:'fresh-install'|'ready'):boolean;
   current(s:S,recovery:boolean):Seat|null;
   /** Read the existing original passed K receipt and its *active local* slot;
@@ -71,12 +77,17 @@ function pack(p:OriginalOrchardKLocalDeposit,scope:Scope){
 export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:typeof ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL){
   const {room,world,db}=host,scope=Object.freeze({...host.scope}),orchardInstallation=scope.installation,sql=db.connection();
   const state=()=>dawnCreekTransactionState(sql),idle=()=>state()==='idle',active=()=>state()==='active';
+  const cold=host.ownLocalCold&&pinOriginalOrchardOwnLocalCold(room,db,orchardInstallation,host.ownLocalCold);
+  const reopen=cold?.mode==='reopen',selectedSeat=(a:Seat|null)=>!cold||cold.accepts(a);
+  type SealProof=Readonly<{k:string;request:string;frame:number;before:string}>;
+  const published=new Map<string,SealProof>();
   const {grid,fluid}=world,cx=Math.floor(tx/CHUNK_W),cy=Math.floor(ty/CHUNK_W);
   const chunk=grid.getChunk(cx,cy),file=sql.all('PRAGMA database_list',[]).find(r=>r.name==='main')?.file;
   if(version!==ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL||!(db instanceof SqliteDb)||!(world instanceof WorldSim)||
      mounts.has(sql)||!idle()||sql.nativeTransactionStatusSupported!==true||typeof file!=='string'||!file||
      !key(orchardInstallation)||scope.roomId!==room.id||world.roomId!==room.id||room.worldSaveHost!==world||
-     room.db!==db||!chunk||obj!==516||grid.objIdAt(tx,ty)!==obj||!host.opened('fresh-install'))
+     room.db!==db||!chunk||obj!==516||grid.objIdAt(tx,ty)!==obj||
+     (reopen?(!host.ownLocalColdDeposit||cold?.current('idle')!==true):!host.opened('fresh-install')))
     throw Error('No fresh original K dry-seal service');
   const fixture=chunk.watchObject(tx%CHUNK_W,ty%CHUNK_W,obj);
   let ready=false,busy=false,pin:string|undefined,staged:Held<S>|undefined,held:Held<S>|undefined;
@@ -91,7 +102,9 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     !sql.get("SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE='r2_orchard_k_paid_freight_exit_v1' LIMIT 1",[])&&
     sql.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
     sql.all('PRAGMA database_list',[]).find(r=>r.name==='main')?.file===file;
-  const owner=()=>host.opened(ready?'ready':'fresh-install')&&localOwner();
+  const owner=()=>!cold?host.opened(ready?'ready':'fresh-install')&&localOwner():
+    localOwner()&&(reopen&&!ready?cold.current('idle'):
+      host.opened(ready?'ready':'fresh-install')&&(active()?cold.current('active'):idle()&&cold.current('idle')));
   if(!owner())throw Error('Changed original K dry owner');
   mounts.add(sql);
   const where='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?',args=[table,table];
@@ -104,13 +117,13 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
       JSON.stringify(rows.map(r=>[r.name,r.rootpage])):null;
   }
   function installInOwnerRoot(){
-    if(ready||pin||!active()||!owner())throw Error('No original K dry installation root');
+    if(reopen||ready||pin||!active()||!owner())throw Error('No original K dry installation root');
     sql.exec(`CREATE TABLE main.${table}${ddl}`);
     pin=identity()??undefined;
     if(!pin||!active()||!owner())throw Error('Unconfirmed K seal storage');
   }
   function bindAfterOwnerReady(){
-    if(ready||!idle()||!pin||identity()!==pin||!host.opened('ready'))throw Error('K seal store unconfirmed');
+    if(reopen||ready||!idle()||!pin||identity()!==pin||!host.opened('ready'))throw Error('K seal store unconfirmed');
     ready=true;
     if(!owner())throw Error('Lost original K seal owner');
   }
@@ -138,7 +151,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     };
   }
   function original(p:OriginalOrchardKLocalDeposit|null,a:Seat,k:string):p is OriginalOrchardKLocalDeposit{
-    return p!==null&&p.kind==='original-orchard-k-local-deposit@1'&&p.roomId===scope.roomId&&
+    return p!==null&&selectedSeat(a)&&p.kind==='original-orchard-k-local-deposit@1'&&p.roomId===scope.roomId&&
       p.actorId===a.actorId&&p.visit===a.visit&&p.installation===orchardInstallation&&p.request===k&&
       key(p.j)&&key(p.west)&&key(p.east)&&p.west!==p.east&&int(p.frame)&&int(p.flour)&&
       typeof p.seed==='string'&&typeof p.westUnits==='string'&&typeof p.eastUnits==='string'&&
@@ -155,6 +168,11 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
   const exact=(r:Record<string,unknown>|undefined,c:Pick<Held<S>,'actor'|'k'|'request'|'before'|'frame'>)=>!!r&&r.installation===orchardInstallation&&r.room===room.id&&
     r.actor===c.actor.actorId&&r.visit===c.actor.visit&&r.k_request===c.k&&r.seal_request===c.request&&
     r.parcel===c.before&&r.frame===c.frame&&r.keeper==='r2-orchard-ferryman'&&r.revision===1;
+  const proved=(c:SealProof)=>{
+    const real=published.get(c.k);
+    return real!==undefined&&real.k===c.k&&real.request===c.request&&real.frame===c.frame&&real.before===c.before;
+  };
+  const note=(c:SealProof)=>{published.set(c.k,Object.freeze({k:c.k,request:c.request,frame:c.frame,before:c.before}));};
   function ownsRoot(s:S,root:OriginalKDryRoot,request:string,phase:'active'|'recovery'){
     const a=phase==='active'?staged:held;
     return !!a&&a.root===root&&a.k===request&&root.connection===sql&&root.kind==='original-k-dry-seal-root'&&
@@ -209,6 +227,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     if(held!==c||!idle()||host.writersPaused()!==true||!recheck(s,c,true))return unknown();
     const result=coldHeldResult(c);
     if(result==='unknown'||!releaseHeld(c))return unknown();
+    if(cold&&result==='committed')note(c);
     return result==='committed'?finished(c):deny('original-k-seal-not-written');
   }
   const attempted=new Set<string>();
@@ -218,7 +237,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     let pending:Held<S>|undefined;
     try{
       const a=host.current(s,false);
-      if(!a||!int(a.visit,2)||!key(a.actorId)||!ownedStore())return deny('no-current-original-k-owner');
+      if(!a||!selectedSeat(a)||!int(a.visit,2)||!key(a.actorId)||!ownedStore())return deny('no-current-original-k-owner');
       const actor=Object.freeze({actorId:a.actorId,visit:a.visit}),nativeFoot=point(actor);
       if(!nativeFoot||!nativeFoot())return deny('not-at-original-dry-k');
       const frame=world.frame,token=JSON.stringify([a.actorId,a.visit,request]);
@@ -238,7 +257,8 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
         if(seen||other){
           if(!int(priorFrame)||priorFrame<=p.frame||priorFrame>frame)return deny('original-k-seal-already-assigned');
           const prior={...c,frame:priorFrame};
-          return exact(seen,prior)&&exact(other,prior)?finished(prior):deny('original-k-seal-already-assigned');
+          return exact(seen,prior)&&exact(other,prior)&&(!cold||proved(prior))?
+            finished(prior):deny('original-k-seal-already-assigned');
         }
         if(attempted.size>=256||attempted.has(token))return deny('original-k-seal-request-unavailable');
         if(!recheck(s,c,false))return deny('changed-original-dry-k-work');
@@ -282,7 +302,11 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
         const p=host.originalLocalDetached(actor,visit,c.root,c.k);
         return original(p,c.actor,c.k)&&pack(p,scope)===c.before&&c.nativeFoot()&&idle();
       };
-      return own()&&coldHeldResult(c)!=='unknown'&&releaseHeld(c);
+      if(!cold)return own()&&coldHeldResult(c)!=='unknown'&&releaseHeld(c);
+      const result=own()?coldHeldResult(c):'unknown';
+      if(result==='unknown'||!releaseHeld(c))return false;
+      if(result==='committed')note(c);
+      return true;
     }catch{stop();return false;}finally{detaching=undefined;busy=false;}
   }
   const trueIdle=()=>idle()&&readOriginalNodeSqliteNativeTransactionActive(sql)===false;
@@ -301,7 +325,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     try{
       if(!trueIdle()||host.writersPaused()!==false||!ownedStore())return unavailable();
       const a=host.current(s,false);
-      if(!a||!key(a.actorId)||!int(a.visit,2))return unavailable();
+      if(!a||!selectedSeat(a)||!key(a.actorId)||!int(a.visit,2))return unavailable();
       const actor=Object.freeze({actorId:a.actorId,visit:a.visit}),foot=point(actor);
       const body=world.physics.bodies.get(actor.actorId);
       const pinBody=room.pinOriginalDetachedLowlandsActor(db,world,actor.actorId);
@@ -333,7 +357,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
           originalK:k,scope:'local-record-only' as const});
         if(!int(at)||at<=p.frame||at>frame||!key(request)||request===k)return null;
         const wanted={actor,k,request,before:parcel,frame:at};
-        return exact(row,wanted)&&exact(byRequest(actor,request),wanted)?
+        return exact(row,wanted)&&exact(byRequest(actor,request),wanted)&&(!cold||proved(wanted))?
           Object.freeze({status:'own-original-k-dry-seal-read' as const,originalK:k,request,frame:at,
             sealedLots:2 as const,scope:'local-record-only' as const}):null;
       };
@@ -349,7 +373,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
   /** Private exact record read. A future carrier must newly prove that the
    * original local slot is still active in its authorized transfer root. */
   function readMatchingSeal(s:S,p:OriginalOrchardKLocalDeposit){
-    if(!ownedStore()||held||busy||(!idle()&&!active()))return null;
+    if(cold||!ownedStore()||held||busy||(!idle()&&!active()))return null;
     const a=host.current(s,false);
     if(!a||!original(p,a,p.request))return null;
     const foot=point(a),r=byK(a,p.request),frame=r?.frame,request=r?.seal_request;
@@ -357,7 +381,64 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
       exact(r,{actor:a,before:pack(p,scope),k:p.request,request,frame})&&same(host.current(s,false),a)&&foot()?
       Object.freeze({status:'own-original-k-dry-seal' as const,originalK:p.request,request,frame}):null;
   }
+  const cutFree=()=>!busy&&!held&&!staged&&!recovery&&!detaching&&!certified&&!reading;
+  function closedSeals(root:object,operation:OriginalOrchardOwnColdOperation,shape:string,frame:number){
+    const reader=host.ownLocalColdDeposit;
+    if(!cold||!reader||identity()!==shape)return null;
+    const actor={actorId:cold.ownerId,visit:cold.visit};
+    const rows=sql.all(`SELECT * FROM main.${table} ORDER BY k_request COLLATE BINARY LIMIT 257`,[]);
+    if(rows.length>256)return null;
+    const history:SealProof[]=[];
+    for(const row of rows){
+      const {k_request:k,seal_request:request,frame:when}=row;
+      if(!key(k)||!key(request)||k===request||!int(when)||when>frame)return null;
+      const deposit=reader.call(host,root,operation,k);
+      if(!original(deposit,actor,k)||when<=deposit.frame)return null;
+      const before=pack(deposit,scope),proof={actor,k,request,before,frame:when};
+      if(!exact(row,proof)||!exact(byRequest(actor,request),proof)||
+         !exact(readByK(actor,k),proof))return null;
+      history.push(Object.freeze({k,request,before,frame:when}));
+    }
+    return Object.freeze(history);
+  }
+  const privateCold:OriginalOrchardOwnColdSection|undefined=cold===undefined?undefined:Object.freeze({
+    captureInOwnerRoot(root:object){
+      try{
+        const shape=pin;
+        if(!shape||!ready||!cutFree()||!ownedStore()||host.writersPaused()!==false)return null;
+        const cut=cold.cut(root,'capture'),rows=cut&&closedSeals(root,'capture',shape,cut.frame);
+        const tries=parseOriginalOrchardColdAttempts([...attempted].sort(),cold.ownerId);
+        if(!cut||!rows||!tries||rows.length!==published.size||
+           rows.some(r=>!proved(r)||!attempted.has(JSON.stringify([cold.ownerId,cold.visit,r.request])))||
+           !cut.same()||JSON.stringify(closedSeals(root,'capture',shape,cut.frame))!==JSON.stringify(rows)||
+           !cut.same()||!cutFree()||!ownedStore()||host.writersPaused()!==false)return null;
+        return JSON.stringify(['orchard-own-k-seal-cut@1',orchardInstallation,room.id,cold.ownerId,cold.visit,
+          cut.frame,cut.digest,shape,tries,rows]);
+      }catch{return null;}
+    },
+    resumeInOwnerRoot(root:object,image:unknown){
+      try{
+        const raw=parseOriginalOrchardColdImage(image,10);
+        if(!reopen||ready||pin!==undefined||!cutFree()||attempted.size||published.size||
+           !raw||raw[0]!=='orchard-own-k-seal-cut@1'||raw[1]!==orchardInstallation||raw[2]!==room.id||
+           raw[3]!==cold.ownerId||raw[4]!==cold.visit||typeof raw[7]!=='string'||
+           !localOwner()||host.writersPaused()!==false)return false;
+        const shape=raw[7],cut=cold.cut(root,'resume'),tries=parseOriginalOrchardColdAttempts(raw[8],cold.ownerId);
+        const rows=cut&&closedSeals(root,'resume',shape,cut.frame);
+        if(!cut||cut.frame!==raw[5]||cut.digest!==raw[6]||!tries||!rows||JSON.stringify(rows)!==JSON.stringify(raw[9]))return false;
+        const numbers=new Set(tries);
+        if(rows.some(r=>!numbers.has(JSON.stringify([cold.ownerId,cold.visit,r.request])))||!cut.same()||
+           JSON.stringify(closedSeals(root,'resume',shape,cut.frame))!==JSON.stringify(rows)||
+           !cut.same()||!cutFree()||!localOwner()||host.writersPaused()!==false)return false;
+        for(const r of rows)note(r);
+        for(const attempt of tries)attempted.add(attempt);
+        pin=shape;ready=true;
+        return true;
+      }catch{return false;}
+    },
+  });
   return Object.freeze({installInOwnerRoot,bindAfterOwnerReady,ownsRoot,ownsAttendanceRoot,ownsDetachedRoot,
+    ...(privateCold===undefined?{}:{privateCold}),
     readyToRelease,ownsHistoryRoot,readMatchingSeal,settleRevoked,
     actions:Object.freeze({sealAtK,reconcile,readOwn})});
 }
