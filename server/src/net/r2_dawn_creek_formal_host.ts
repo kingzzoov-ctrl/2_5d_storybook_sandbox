@@ -1,7 +1,7 @@
 /** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
-import { SqliteDb, assertNotK8T1DryAllocationForOldLowlands,
+import { SqliteDb, assertNotK8T1DryAllocationForOldLowlands,isOriginalFormalD2NativeRaw,readOriginalNodeSqliteNativeTransactionActive,
   mustHoldOriginalFormalLowlandsOutsideService } from '../db/driver.sqlite.ts';
 import { advanceOriginalFormalRoomConstruction,type OriginalFormalVisitConstruction } from './r2_original_formal_install_window.ts';
 import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
@@ -22,7 +22,7 @@ import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
 import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost,
-  type CreekNativeStoryBodyOperation } from '../quests/r2_creek_bay_chapter.ts';
+  type CreekNativeStoryBodyOperation,type CreekOwnD2SelectedPin } from '../quests/r2_creek_bay_chapter.ts';
 import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
   type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
 
@@ -379,6 +379,61 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
             original?.westId===west.westId&&native.current(inside);
         };
         return current(false)?Object.freeze({visit:native.visit,current}):null;
+      },
+    }:{}),
+    ...(host.creek.pinOwnD2Selected?{
+      pinOwnD2Selected(s:S,a:string):CreekOwnD2SelectedPin|null{
+        // A genuine separately selected native file is required before the
+        // optional upstream callback is even observed. No old WEST/host
+        // structural callback can substitute for this private edition.
+        if(hasOrchard||windBoot||southBoot||dawnCreekTransactionState(db)!=='idle'||
+           !isOriginalFormalD2NativeRaw(db)||!joint())return null;
+        const seat=active(s),visit=readVisit(a),west=incoming(a);
+        if(seat?.actor!==a||seat.region!==creek||seat.visit!==1||visit?.region!==creek||visit.visit!==1||
+           visit.mapVersion!==pads.creek.version||!onPad(visit.returnPosition,pads.creek.crossing)||!west||
+           west.from!==town||west.to!==creek||west.actual!==true)return null;
+        // Exactly the same authored original first crossing table and both
+        // unique indexes as the old physical first WEST history reader.
+        function tableKnown(){
+          const name='r2_dawn_creek_physical_crossing',k1='sqlite_autoindex_'+name+'_1',k2='sqlite_autoindex_'+name+'_2';
+          const rows=db.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? OR name COLLATE NOCASE=? OR name COLLATE NOCASE=?',
+            [name,name,k1,k2]),table=rows.find(r=>r.type==='table'&&r.name===name&&r.tbl_name===name);
+          const norm=(text:string)=>text.replace(/\r\n/g,'\n').trim().replace(/;$/,'').replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ');
+          const declared=db.all(`PRAGMA main.table_list('${name}')`,[]),one=declared[0];
+          if(rows.length!==3||declared.length!==1||one?.name!==name||one.schema!=='main'||one.type!=='table'||one.strict!==1||one.wr!==0||
+             typeof table?.sql!=='string'||norm(table.sql)!==norm(physicalCrossingDdl))return false;
+          const indexes=db.all(`PRAGMA main.index_list('${name}')`,[]);
+          return indexes.length===2&&([[k1,'visit'],[k2,'request_id']] as const).every(([key,last])=>{
+            if(!rows.some(r=>r.name===key&&r.tbl_name===name&&r.type==='index'&&r.sql===null)||
+               !indexes.some(r=>r.name===key&&r.unique===1&&r.origin==='u'&&r.partial===0))return false;
+            const cols=db.all(`PRAGMA main.index_info('${key}')`,[]),expected=['world_save','save_epoch','content_rev','actor',last];
+            return cols.length===expected.length&&cols.every((c,i)=>c.seqno===i&&c.name===expected[i]);
+          });
+        }
+        const visitImage=visit,westImage=west;
+        const history=(inside:boolean)=>{
+          try{
+            if(pendingCrossing!==null||attempt!==null||dawnCreekTransactionState(db)!==(inside?'active':'idle')||
+               readOriginalNodeSqliteNativeTransactionActive(db)!==inside||!isOriginalFormalD2NativeRaw(db)||
+               db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined||
+               !exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)||!tableKnown())return null;
+            const rows=db.all('SELECT id,visit,source,destination,old_map,new_map,request_id FROM main.r2_dawn_creek_physical_crossing WHERE '+
+              where+' ORDER BY visit LIMIT 2',self(a)),row=rows[0],now=readVisit(a),arrival=incoming(a);
+            if(rows.length!==1||!row||row.id!==westImage.westId||row.visit!==1||row.source!==town||row.destination!==creek||
+               row.old_map!==pads.town.version||row.new_map!==pads.creek.version||!id(row.request_id)||
+               now?.region!==creek||now.visit!==1||now.mapVersion!==visitImage.mapVersion||
+               now.returnPosition.x!==visitImage.returnPosition.x||now.returnPosition.y!==visitImage.returnPosition.y||
+               arrival?.westId!==westImage.westId||!isOriginalFormalD2NativeRaw(db)||readOriginalNodeSqliteNativeTransactionActive(db)!==inside)return null;
+            return JSON.stringify([row.id,row.visit,row.source,row.destination,row.old_map,row.new_map,row.request_id]);
+          }catch{return null;}
+        };
+        const before=history(false),native=host.creek.pinOwnD2Selected?.(s,a);
+        if(before===null||native?.visit!==1||!native.current(false)||history(false)!==before)return null;
+        const current=(inside:boolean)=>{
+          try{return history(inside)===before&&native.current(inside)&&history(inside)===before;}
+          catch{return false;}
+        };
+        return current(false)?Object.freeze({visit:1 as const,token:native.token,current}):null;
       },
     }:{}),
     ...(host.creek.pinOwnD3JournalRetry?{
