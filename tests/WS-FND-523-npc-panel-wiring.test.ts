@@ -64,8 +64,37 @@ test('FND523-2 搭话成功的回执喂给面板:onTalk 恰好一处,且在 NPC_
   eq(count(main, head), 1, 'NPC_TALK 成功回执分支恰好一处');
   const block = balanced(main, main.indexOf('{', at));
   ok(block.includes('handle.showTalk(said);'), '前提:取到的就是搭话回执那一块(里面有飘字一句)');
-  eq(count(block, 'npcPanel.onTalk(r.effect);'), 1, '分支内恰好一句 onTalk(r.effect)');
+  // #1215 的第二个参数只控制可选的返镇纪要。首参仍必须是同一个成功回执。
+  eq(count(block, 'npcPanel.onTalk(r.effect,ownCurrent()?ownCurrent:undefined);'), 1,
+    '分支内恰好一次原 effect 与本人纪要守卫');
   eq(count(main, 'npcPanel.onTalk('), 1, '全文只有这一处:被拒的回执不许弹面板(那会留下上一句话的任务)');
+
+  const dispatch = new Function('r', 'session', 'handle', 'playerId', 'npcPromptWelcome',
+    'npcPanel', 'firstPick', 'npcTalkTextOf', "let lastNpcTalk = '';\n" + head.slice(0, -1) + block);
+  const store = { localPlayerId: 'p', state: { roomId: 'play' } };
+  const session = { store, epoch: 2, state: 'live', ordinaryActionViewReady: true };
+  let welcome: object | null = {};
+  const effect = { npcId: 'npc_painter' };
+  const rows: { value: unknown; current?: (() => boolean) | undefined }[] = [];
+  const panel = { onTalk(value: unknown, current?: () => boolean) { rows.push({ value, current }); } };
+  const send = (ok: boolean, action = 'NPC_TALK') => dispatch(
+    { action, ok, kind: ok ? 'OK' : 'INVALID', effect }, session, { store, showTalk() {} }, 'p',
+    () => welcome, panel, { observeTurnIn() {} }, () => '收到');
+  send(false);
+  send(true, 'GATHER');
+  eq(rows.length, 0, '拒绝和无关动作均不弹面板');
+  send(true);
+  eq(rows.length, 1, '成功只分派一次');
+  ok(rows[0]?.value === effect && rows[0]?.current?.() === true, '同一回执和本人当前视图');
+  welcome = {};
+  eq(rows[0]?.current?.(), false, '同人新入席也要撤去旧纪要');
+  send(true);
+  store.state.roomId = 'other';
+  eq(rows[1]?.current?.(), false, '同连接换房后旧纪要失效');
+  welcome = null;
+  send(true);
+  eq(rows.length, 3, '缺纪要凭据不吞掉普通成功面板');
+  ok(rows[2]?.value === effect && rows[2]?.current === undefined, '缺当前居民帧不能附带纪要');
 });
 
 test('FND523-3 命中并入 pointerConsumedByUi(UI 先于摇杆)', () => {
