@@ -710,6 +710,11 @@ export function createNpcSim(
       roomId: string;
       seatOf(npcId: string): string | null;
       countsOf(npcId: string): ReadonlyMap<number, number> | null;
+      /** undefined = proved original legacy; null = unknown native incumbent. */
+      eatSeatOf?(npcId:string):string|null|undefined;
+      commitEatBite?(npcId:string,seat:string,dueAtMs:number,expected:ReadonlyMap<number,number>,
+        meal:Readonly<{itemId:number;count:number;value:number}>,brain:Readonly<NpcBrainState>,
+        sameBody:()=>boolean):boolean|'unconfirmed';
       commitFinalBite?(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
         meal: Readonly<{ itemId: number; count: number; value: number }>, brain: Readonly<NpcBrainState>,
         sameBody: () => boolean): boolean | 'unconfirmed';
@@ -762,7 +767,10 @@ export function createNpcSim(
   // Known idle but unresolved durable meal belongs to this actual Agent,
   // not another person, a future load, or the old ordinary resident core.
   const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
-  const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined ? null : new WeakSet<Agent>();
+  // Both original native adult meal boundaries use the same existing
+  // per-body stale-brain fence; the old final-bite observer remains valid.
+  const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined &&
+    ordinaryMeal?.commitEatBite === undefined ? null : new WeakSet<Agent>();
   const unconfirmedMarkedApprentices = new WeakSet<Agent>();
   const unconfirmedMarkedJam=new WeakSet<Agent>();
   const originalAdultHeld=(a:Agent)=>unconfirmedAdultFinalBites?.has(a)===true||unconfirmedMarkedApprentices.has(a)||unconfirmedMarkedJam.has(a);
@@ -2078,6 +2086,46 @@ export function createNpcSim(
     return creditMeal(a, meal);
   }
 
+  /** Existing ordinary marked near adult's original EAT bite. The old
+   * dish, count, HP/hunger and subsequent gap are unchanged. Only the
+   * real current incumbent can durably settle its own bag and brain. */
+  function eatOneOriginalAdult(a:Agent,nowMs:number,seat:string):boolean|'unconfirmed'{
+    const commit=ordinaryMeal?.commitEatBite, before=mealCounts(a);
+    if(!commit||before===null||mealSeat(a)!==seat)return false;
+    const live=agents,{x,y,homeX,homeY,hp,hunger,energy,social,
+      target,behaviorSinceMs,waitUntilMs,holdUntilMs,done}=a;
+    const sameBody=()=>ordinaryMeal?.roomId===roomId&&agents===live&&live.includes(a)&&
+      !originalAdultHeld(a)&&!a.gone&&a.hp>0&&a.mode==='NEAR'&&a.stage==='ADULT'&&!tethered(a)&&
+      a.behavior==='EAT'&&a.x===x&&a.y===y&&a.homeX===homeX&&a.homeY===homeY&&
+      a.hp===hp&&a.hunger===hunger&&a.energy===energy&&a.social===social&&
+      hunger>=NPC_FULL_HUNGER&&a.target===target&&a.behaviorSinceMs===behaviorSinceMs&&
+      a.waitUntilMs===waitUntilMs&&a.holdUntilMs===holdUntilMs&&
+      nowMs>=holdUntilMs&&nowMs>=waitUntilMs&&a.done===done&&!done&&originalMeal?.get(a)===undefined;
+    let meal:MealChoice|null;
+    try{
+      if(!sameBody())return false;
+      const positive=store.npcItems(a.npcId),seen=new Set<number>();
+      for(const {itemId,count} of positive){
+        if(seen.has(itemId)||before.get(itemId)!==count)return false;
+        seen.add(itemId);
+      }
+      if(seen.size!==before.size)return false;
+      meal=pickMeal(positive);
+      if(meal===null||mealSeat(a)!==seat||!sameBody())return false;
+    }catch{return false;}
+    const brain=Object.freeze({...brainOf(a),hp:r2(clamp01(hp+meal.value*0.1)),
+      hunger:r2(clamp01(hunger-meal.value))});
+    if(!sameBody())return false;
+    const settled=commit(a.npcId,seat,nowMs,before,meal,brain,sameBody);
+    if(settled==='unconfirmed'){
+      unconfirmedAdultFinalBites?.add(a);
+      return 'unconfirmed';
+    }
+    if(settled!==true)return false;
+    creditMeal(a,meal);
+    return true;
+  }
+
   function actEat(a: Agent, nowMs: number): void {
     const prev = originalMeal?.get(a);
     originalMeal?.delete(a);
@@ -2091,6 +2139,24 @@ export function createNpcSim(
       if (eaten === 0) a.done = true;
       else a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
       return;
+    }
+    // Only the actual native marked incumbent takes the new transaction.
+    // Proved unmarked original adults retain their exact old EAT writer;
+    // an unknown person on this selected native core must not debit it.
+    if(ordinaryMeal?.roomId===roomId&&ordinaryMeal.commitEatBite!==undefined&&
+        ordinaryMeal.eatSeatOf!==undefined&&a.mode==='NEAR'&&a.stage==='ADULT'&&!tethered(a)){
+      let nativeSeat:string|null|undefined;
+      try{nativeSeat=ordinaryMeal.eatSeatOf(a.npcId);}catch{nativeSeat=null;}
+      if(nativeSeat!==undefined){
+        const sameOldTicket=nativeSeat!==null&&(a.waitUntilMs===0||
+          (prev?.seat===nativeSeat&&prev.beganAt===a.behaviorSinceMs&&prev.untilMs===a.waitUntilMs&&nowMs===prev.untilMs));
+        const ate=nativeSeat===null?false:eatOneOriginalAdult(a,nowMs,nativeSeat);
+        if(ate!==true){a.done=true;return;}
+        a.waitUntilMs=nowMs+NPC_EAT_GAP_MS;
+        if(sameOldTicket&&nativeSeat!==null)
+          originalMeal?.set(a,{seat:nativeSeat,beganAt:a.behaviorSinceMs,untilMs:a.waitUntilMs});
+        return;
+      }
     }
     const seat = originalMeal === null ? null : mealSeat(a);
     const before = seat !== null && (a.waitUntilMs === 0 ||
