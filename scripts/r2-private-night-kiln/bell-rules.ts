@@ -38,6 +38,17 @@ type Run = {
   secondPattern: number; latest: Impact | null; warning: LocalCastWarning | null;
 };
 
+// Optional source proof for one existing local bell encounter. All combat
+// state and old public action results remain separate and unchanged.
+type BellExposureFact=Readonly<{sequence:number;impactFrame:number;until:number}>;
+type BellDefeatTrace={
+  challengeFrame:number;lastHp:number;lastHitFrame:number;positiveHits:number;
+  exposure:BellExposureFact|null;usedExposures:Set<number>;
+};
+type BellDefeatRead=Readonly<{id:string;visit:number;challengeFrame:number;defeatFrame:number;
+  initialHp:number;finalHp:0;positiveHits:number;deliveredExposureCount:number;
+  scope:'confirmed-original-local-bell-defeat';durable:false;fixedChapter:false;rewardGranted:false;
+  transportProved:false;publicEntry:false}>;
 const boundWorlds = new WeakSet<WorldSim>();
 const center = ([x, y]: readonly [number, number]) => Object.freeze({ x: x + .5, y: y + .5, z: 0 });
 const bell = center(NIGHT_KILN_BELL_ANCHOR), station = center(NIGHT_KILN_BELL_CROSSING);
@@ -80,6 +91,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
   const random = mulberry32(NIGHT_KILN_PRIVATE_JOINT_SEED ^ 0x77657374);
   let closed = false, seenFrame = roomFrameAtBind, nextAttack = 0, serial = 0;
   let active: Run | null = null;
+  const defeatTraces=new WeakMap<Run,BellDefeatTrace>(),defeatReads=new WeakMap<Run,BellDefeatRead>();
   const isInside = (x: number, y: number) => x >= 0 && y >= 0 && x < 96 && y < 64;
   const dry = (x: number, y: number) =>
     isInside(Math.floor(x), Math.floor(y)) && nightKilnDryFloor(grid.fieldsAt(Math.floor(x), Math.floor(y))) &&
@@ -124,6 +136,73 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       [p.x, p.y, p.z].every(Number.isFinite) && isInside(Math.floor(p.x), Math.floor(p.y)) ? p : null;
   }
   function live() { return !health.downed && Number.isFinite(health.hp) && health.hp > 0; }
+
+  /** In-process historical read of what the existing original guardian
+   * actually did. Lost auxiliary evidence must never change a combat turn. */
+  function observeOwnChallenge(s:S,run:Run,p:Position){
+    try{
+      const now=position(s),frame=world.frame;
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!bellFoot(now)||!live()||
+         run!==active||frame!==seenFrame||!Number.isSafeInteger(frame)||frame<0||
+         run.stage!=='waiting'||run.hp!==NIGHT_KILN_BELL_GUARD.maxHp)return;
+      defeatTraces.set(run,{challengeFrame:frame,lastHp:run.hp,lastHitFrame:frame,
+        positiveHits:0,exposure:null,usedExposures:new Set<number>()});
+    }catch{/* The old challenge remains the old challenge. */}
+  }
+  function observeDeliveredExposure(run:Run,warning:LocalCastWarning,frame:number){
+    const proof=defeatTraces.get(run);
+    if(!proof)return;
+    try{
+      if(run!==active||run.stage!=='exposed'||frame!==world.frame||frame!==seenFrame||
+         frame!==warning.impactFrame||warning.issuedFrame<proof.challengeFrame||
+         !Number.isSafeInteger(warning.sequence)||warning.sequence<=0||
+         !Number.isSafeInteger(run.exposedUntil)||run.exposedUntil<=frame||
+         (proof.exposure!==null&&warning.sequence<=proof.exposure.sequence)){
+        defeatTraces.delete(run);return;
+      }
+      // Called only from the original clock's delivered strike branch.
+      // An undelivered warning never creates this exposure fact.
+      proof.exposure=Object.freeze({sequence:warning.sequence,impactFrame:frame,until:run.exposedUntil});
+    }catch{defeatTraces.delete(run);}
+  }
+  function observeOwnAcceptedHit(s:S,run:Run,p:Position,before:number,defeated:boolean){
+    const proof=defeatTraces.get(run);
+    if(!proof)return;
+    try{
+      const exposure=proof.exposure,frame=world.frame,now=position(s),after=run.hp;
+      if(run!==active||!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!bellFoot(now)||!live()||
+         frame!==seenFrame||!Number.isSafeInteger(frame)||!exposure||
+         frame<exposure.impactFrame||frame>=exposure.until||run.exposedUntil!==exposure.until||
+         !Number.isFinite(before)||!Number.isFinite(after)||before!==proof.lastHp||
+         before<=0||after<0||after>before||defeated!==(after===0)||
+         run.stage!==(defeated?'won':'exposed')){
+        defeatTraces.delete(run);return;
+      }
+      if(after===before)return; // A valid whiff is not positive combat evidence.
+      if(frame<=proof.lastHitFrame||!Number.isSafeInteger(proof.positiveHits+1)||proof.positiveHits>=4096){
+        defeatTraces.delete(run);return;
+      }
+      proof.lastHitFrame=frame;
+      proof.lastHp=after;
+      proof.positiveHits++;
+      proof.usedExposures.add(exposure.sequence);
+      if(!defeated)return;
+      if(proof.positiveHits<=0||proof.usedExposures.size<=0||after!==0)return;
+      defeatReads.set(run,Object.freeze({id:run.id,visit,challengeFrame:proof.challengeFrame,
+        defeatFrame:frame,initialHp:NIGHT_KILN_BELL_GUARD.maxHp,finalHp:0,positiveHits:proof.positiveHits,
+        deliveredExposureCount:proof.usedExposures.size,scope:'confirmed-original-local-bell-defeat',
+        durable:false,fixedChapter:false,rewardGranted:false,transportProved:false,publicEntry:false}));
+    }catch{defeatTraces.delete(run);}
+  }
+  function readOwnDefeat(s:S,run:Run):BellDefeatRead|null{
+    try{
+      const result=defeatReads.get(run),proof=defeatTraces.get(run),p=position(s);
+      return result&&proof&&p&&run===active&&run.stage==='won'&&run.hp===0&&proof.lastHp===0&&
+        result.id===run.id&&result.visit===visit&&result.defeatFrame===proof.lastHitFrame&&
+        result.challengeFrame===proof.challengeFrame&&result.positiveHits===proof.positiveHits&&
+        result.deliveredExposureCount===proof.usedExposures.size&&world.frame>=result.defeatFrame?result:null;
+    }catch{return null;}
+  }
   function finish(run: Run, cause: 'retreated' | 'downed' | 'lost' | 'won') {
     clock.cancel();
     run.warning = null;
@@ -174,6 +253,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       run.stage = 'exposed';
       run.exposedUntil = frame + frames(phase(run.hp) === 1 ? 2.5 : 2);
       run.nextAt = run.exposedUntil + roundGap;
+      observeDeliveredExposure(run,impact.warning,frame);
       return;
     }
     if (run.stage === 'exposed' && frame >= run.exposedUntil) run.stage = 'waiting';
@@ -201,7 +281,8 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
         frame: world.frame, position: p, hp: health.hp, maxHp: health.maxHp, downed: health.downed,
         bell: run === null ? null : Object.freeze({ id: run.id, title: NIGHT_KILN_BELL_GUARD.name, position: bell,
           hp: run.hp, maxHp: NIGHT_KILN_BELL_GUARD.maxHp, phase: phase(run.hp), stage: run.stage,
-          warning, hitSlack: MOB_HIT_RADIUS_SLACK, lastImpact: run.latest }),
+          warning, hitSlack: MOB_HIT_RADIUS_SLACK, lastImpact: run.latest,
+          ...(run.stage==='won'?{ownDefeatProof:readOwnDefeat(s,run)}:{}) }),
         challengeFoot: inArena(p) ? station : null, hint: NIGHT_KILN_BELL_GUARD.hint,
       });
     },
@@ -217,6 +298,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       active = { id: 'r2-night-kiln-bell:' + ++serial, hp: NIGHT_KILN_BELL_GUARD.maxHp,
         stage: 'waiting', nextAt: world.frame + roundGap, exposedUntil: 0, secondPattern: 0,
         latest: null, warning: null };
+      observeOwnChallenge(s,active,p);
       return { ok: true as const, id: active.id };
     },
     attackBell(s: S, targetId: string) {
@@ -244,6 +326,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       run.hp = applyDamage(target, result).target.hp;
       const defeated = run.hp === 0 && before > 0;
       if (defeated) finish(run, 'won');
+      observeOwnAcceptedHit(s,run,p,before,defeated);
       return { ok: true as const, kind: 'bell' as const, outOfReach: result.outOfReach, hpLoss: before - run.hp, defeated };
     },
     // Only the trusted local publisher may call after an actual delivery of the exact immutable object.
