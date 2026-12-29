@@ -717,6 +717,11 @@ export interface MaterialApi {
 }
 
 
+/** Exact native frame, original day phase and weather of a selected Orchard. */
+export type OriginalOrchardPersonalFullClock = Readonly<{
+  frame: number; hour: number; dayIndex: number; dayFraction: number; weather: Weather;
+}>;
+
 /** 单个模拟实例的构造参数。 */
 export interface WorldSimOptions {
   /** 世界边长(格)。默认 64 —— 够放 4×4 个 Chunk,便于调试与测试。 */
@@ -9707,6 +9712,51 @@ export class WorldSim {
    * corrupt(库里有行但读不懂)⇒ **不猜成空台账**:applied:false + reason 如实返回,
    * 由调用方记录/断言 —— 重放窗口在这种情形下是开的,这件事必须看得见。
    */
+
+  /** Internal constructor of the new selected private terrain only. The
+   * clock controls are born with this one new World, never obtained for an
+   * existing or ordinary World. The selecting native file retains them
+   * and supplies no raw clock setter on the World or player interface. */
+  static createOriginalOrchardPersonalFullWorld(roomId: string) {
+    if (!/^r2:orchard:[A-Za-z0-9._-]{1,88}$/.test(roomId)) throw Error('Invalid original Orchard native room');
+    const inside = (x: number, y: number) => x >= 0 && x < 48 && y >= 0 && y < 30;
+    const world = new WorldSim({
+      sizeCells: 48, roomId, seed: 743, collision: true, mobs: false, wiring: false,
+      camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
+      biomeAt: (x, y) => inside(x, y) ? 'VALLEY' : null, allowFluidAdvance: () => false,
+    });
+    let restored = false;
+    const read = (): OriginalOrchardPersonalFullClock | null => {
+      if (world.roomId !== roomId || world.sizeCells !== 48 || world.worldSeed !== 743 || !world.terrainCollision) return null;
+      const frame = world.frameCount, hour = world.hourOfDay(), dayIndex = world.roomDayIndex;
+      const dayFraction = world.dayFraction, weather = world.weatherNow;
+      if (!Number.isSafeInteger(frame) || frame < 0 || !Number.isSafeInteger(dayIndex) || dayIndex < 0 ||
+          !Number.isFinite(hour) || hour < 0 || hour >= 24 ||
+          !Number.isFinite(dayFraction) || dayFraction < 0 || dayFraction >= 1 || Object.is(dayFraction, -0) ||
+          (weather !== 'CLEAR' && weather !== 'RAIN' && weather !== 'STORM')) return null;
+      return Object.freeze({ frame, hour, dayIndex, dayFraction, weather });
+    };
+    return Object.freeze({
+      world, read, restored: () => restored,
+      // Native v5 and v4 must already have restored the exact real frame
+      // and day. This does not tick, assign a day, or grant any other work.
+      restoreSelected:(saved: OriginalOrchardPersonalFullClock) => {
+        const found = read();
+        if (restored || !found || world.playerCount !== 0 || world.physics.bodies.size !== 0 ||
+            found.dayFraction !== 0 || saved.frame !== found.frame || saved.hour !== found.hour ||
+            saved.dayIndex !== found.dayIndex ||
+            (saved.weather !== 'CLEAR' && saved.weather !== 'RAIN' && saved.weather !== 'STORM') ||
+            !Number.isFinite(saved.dayFraction) || saved.dayFraction < 0 || saved.dayFraction >= 1 ||
+            Object.is(saved.dayFraction, -0)) return false;
+        // Republish only the two values in the genuine selected terminal
+        // section. Neither a weather action nor offline growth is invoked.
+        world.dayFraction = saved.dayFraction;
+        world.weatherNow = saved.weather;
+        restored = true;
+        return true;
+      },
+    });
+  }
 
   /** 导出房间系统台账快照(落库形状;saveToDb 用它,判据也可以直接读它)。 */
   exportRoomSystemsSnapshot(): RoomSystemsSnapshot {
