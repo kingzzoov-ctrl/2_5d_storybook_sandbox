@@ -74,21 +74,29 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
     }
   }
   for (let k = 0; k < queue.length; ++k) {
-    const i = queue[k]!, here = center(i);
+    const i = queue[k]!, here = cells[i]!;
     for (const j of [i - 1, i + 1, i - width, i + width]) {
-      if (next[j] !== -1) continue;
-      const there = center(j);
-      if (Math.abs(here.x - there.x) > 1 || !bothWays(here, there, read)) continue;
+      if (next[j] !== -1 || Math.abs(i % width - j % width) > 1) continue;
+      const there = read(left + j % width, top + Math.floor(j / width));
+      if (!dry(there) || !canEnter(here, there, groundZOf(here)) ||
+          !canEnter(there, here, groundZOf(there))) continue;
       next[j] = i;
       queue.push(j);
     }
   }
+  // Sweep the actual candidate chain before issuing any arrow, rather
+  // than sweeping every off-route cell on each terrain change. Reuse only
+  // checked centre-to-centre edges, never the player's off-centre motion.
+  const verified = new Uint8Array(next.length);
   const leg = (me: Foot): AltarLeg | null => {
     const x = Math.floor(me.x), y = Math.floor(me.y);
-    const tile = read(x, y);
-    if (!dry(tile) || groundZOf(tile) !== me.z) return null;
     const start = index(x, y), first = next[start]!;
-    if (first < 0) return null;
+    if (first < 0 || groundZOf(cells[start]!) !== me.z) return null;
+    for (let i = start; next[i] !== i; i = next[i]!) {
+      if (verified[i]) continue;
+      if (!bothWays(center(i), center(next[i]!), read)) return null;
+      verified[i] = 1;
+    }
     // Quantizing the vector from an off-centre body to the next cell
     // centre could send the actual stick straight into a corner. Use one
     // map axis at a time (exact screen diagonals for this camera).
