@@ -442,6 +442,74 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     }catch{return denyReturn();}finally{originalReturnInFlight=false;}
   }
   const freshSurveyResults=new WeakMap<object,string>();
+  /** An original same-frame fresh survey may mirror only personal C1
+   * preparation. No authority callback enters the returned native check. */
+  function pinOriginalC1Survey(session:S,a:string,token:string) {
+    try {
+      if(db.isTransactionActive?.()!==false||!/^d3:[a-f0-9]{64}$/.test(token)||actor(session)!==a||
+         !hasOriginalD3C1Schema(db))return null;
+      const r=room(),p=world.playerPosition(a),adult=physicalAdult();
+      if(!r||!p||!adult||!ownStand(a,H)||!near(adult,HOME,.25))return null;
+      const {grid,fluid,mobHost,physics,frame}=world,pos=Object.freeze({...p});
+      const {publicRevision,terrainRevision,minimumSupply}=r;
+      const query='SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=?';
+      const saved=db.get(query,[...key,a,token]),j=read(saved);
+      if(!j||j.stage!=='surveyed'||j.parked||j.boardEvent!==null||j.pickFrame!==null||j.doneFrame!==null||
+         j.surveyFrame!==frame||j.waterRevision!==publicRevision||j.terrainRevision!==terrainRevision||
+         (minimumSupply?!id(j.maintenanceAgainst):j.maintenanceAgainst!==null)||typeof saved?.detail!=='string')return null;
+      const detail=saved.detail;
+      const current=(inside:boolean)=>{
+        try{
+          if(db.isTransactionActive?.()!==inside||!hasOriginalD3C1Schema(db)||world.grid!==grid||
+             world.fluid!==fluid||world.mobHost!==mobHost||world.physics!==physics||world.frame!==frame||
+             r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||r.minimumSupply!==minimumSupply||
+             physicalAdult()!==adult||!near(adult,HOME,.25)||!ownStand(a,H))return false;
+          const now=world.playerPosition(a),levels=pool(),vital=world.vitalsOf(a);
+          if(now?.x!==pos.x||now.y!==pos.y||now.z!==pos.z||!vital||vital.downed||
+             !Number.isFinite(vital.hp)||vital.hp<=0||!levels||
+             !surveyBank(levels,grid.fieldsAt(...RACK))||!levels.every((n,i)=>n===j.levels[i]))return false;
+          const row=db.get(query,[...key,a,token]);
+          return row?.actor===a&&row.token===token&&row.stage==='surveyed'&&row.detail===detail&&
+            db.isTransactionActive?.()===inside;
+        }catch{return false;}
+      };
+      return current(false)?current:null;
+    }catch{return null;}
+  }
+
+  /** Extra authority applies only to the same actual successful native
+   * survey, while the original body, trusted session and frame are alive.
+   * A raw survey row or a matching numeric frame cannot mint this fact. */
+  type OriginalHotSurvey=Readonly<{session:S;actor:string;token:string;frame:number;
+    foot(inside:boolean):boolean;original(inside:boolean):boolean}>;
+  const hotOwnSurvey=new WeakMap<object,OriginalHotSurvey>();
+  const realSurveyPhase=(inside:boolean)=>hasOriginalNodeSqliteAdapter(db)&&
+    readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.isTransactionActive?.()===inside;
+  function rememberFreshOriginalSurvey(session:S,a:string,result:object,foot:((inside:boolean)=>boolean)|null){
+    try{
+      const token=freshSurveyResults.get(result),frame=world.frame,body=world.physics.bodies.get(a),r=room();
+      if(!formalSettledWork||!token||!body||!foot||r?.minimumSupply!==false||r.publicRevision!==0||
+         !realSurveyPhase(false)||!foot(false))return;
+      const native=pinOriginalC1Survey(session,a,token);
+      if(!native||!native(false)||!foot(false)||world.frame!==frame||world.physics.bodies.get(a)!==body||
+         !realSurveyPhase(false))return;
+      hotOwnSurvey.set(body,Object.freeze({session,actor:a,token,frame,foot,original:native}));
+    }catch{/* Unavailable extra retry proof does not rewrite the original survey outcome. */}
+  }
+  function pinSameFrameOriginalC1Survey(session:S,a:string,token:string) {
+    try{
+      const body=world.physics.bodies.get(a),saved=body?hotOwnSurvey.get(body):undefined;
+      if(!formalSettledWork||!body||!saved||saved.session!==session||saved.actor!==a||saved.token!==token||
+         saved.frame!==world.frame||!realSurveyPhase(false)||!saved.foot(false)||!saved.original(false))return null;
+      // Reuse the existing pure raw/current original survey proof inside
+      // the original chapter root; account/seat checks only run while idle.
+      const current=(inside:boolean)=>realSurveyPhase(inside)&&hotOwnSurvey.get(body)===saved&&
+        world.physics.bodies.get(a)===body&&world.frame===saved.frame&&(inside||saved.foot(false))&&
+        saved.original(inside)&&hotOwnSurvey.get(body)===saved&&world.physics.bodies.get(a)===body&&
+        world.frame===saved.frame&&realSurveyPhase(inside);
+      return current(false)?current:null;
+    }catch{return null;}
+  }
   return Object.freeze({
     reconcile,
     /** The weak server-side mark exists only on the original successful
@@ -452,7 +520,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready(levels)||!adult||!near(adult,HOME,.25)||!levels||
         !ownStand(a,H))return deny('observe-living-adult-from-own-safe-bank');
       const foot=pinFormalWorkFoot(session,a,r,H);
-      try{return db.transaction(()=>{
+      try{const result=db.transaction(()=>{
         const j=own(a),existing=verifiedPublic(r);
         if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
         if(j&&j.stage!=='withdrawn'){
@@ -469,42 +537,13 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         const result={status:'own-bank-survey' as const};
         freshSurveyResults.set(result,token);
         return result;
-      });}catch(error){if(error===lostWorkFoot)return lostOriginalWorkFoot();throw error;}
+      });
+      rememberFreshOriginalSurvey(session,a,result,foot);
+      return result;
+      }catch(error){if(error===lostWorkFoot)return lostOriginalWorkFoot();throw error;}
     },
-    /** An original same-frame fresh survey may mirror only personal C1
-     * preparation. No authority callback enters the returned native check. */
-    pinOriginalC1Survey(session:S,a:string,token:string) {
-      try {
-        if(db.isTransactionActive?.()!==false||!/^d3:[a-f0-9]{64}$/.test(token)||actor(session)!==a||
-           !hasOriginalD3C1Schema(db))return null;
-        const r=room(),p=world.playerPosition(a),adult=physicalAdult();
-        if(!r||!p||!adult||!ownStand(a,H)||!near(adult,HOME,.25))return null;
-        const {grid,fluid,mobHost,physics,frame}=world,pos=Object.freeze({...p});
-        const {publicRevision,terrainRevision,minimumSupply}=r;
-        const query='SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=?';
-        const saved=db.get(query,[...key,a,token]),j=read(saved);
-        if(!j||j.stage!=='surveyed'||j.parked||j.boardEvent!==null||j.pickFrame!==null||j.doneFrame!==null||
-           j.surveyFrame!==frame||j.waterRevision!==publicRevision||j.terrainRevision!==terrainRevision||
-           (minimumSupply?!id(j.maintenanceAgainst):j.maintenanceAgainst!==null)||typeof saved?.detail!=='string')return null;
-        const detail=saved.detail;
-        const current=(inside:boolean)=>{
-          try{
-            if(db.isTransactionActive?.()!==inside||!hasOriginalD3C1Schema(db)||world.grid!==grid||
-               world.fluid!==fluid||world.mobHost!==mobHost||world.physics!==physics||world.frame!==frame||
-               r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||r.minimumSupply!==minimumSupply||
-               physicalAdult()!==adult||!near(adult,HOME,.25)||!ownStand(a,H))return false;
-            const now=world.playerPosition(a),levels=pool(),vital=world.vitalsOf(a);
-            if(now?.x!==pos.x||now.y!==pos.y||now.z!==pos.z||!vital||vital.downed||
-               !Number.isFinite(vital.hp)||vital.hp<=0||!levels||
-               !surveyBank(levels,grid.fieldsAt(...RACK))||!levels.every((n,i)=>n===j.levels[i]))return false;
-            const row=db.get(query,[...key,a,token]);
-            return row?.actor===a&&row.token===token&&row.stage==='surveyed'&&row.detail===detail&&
-              db.isTransactionActive?.()===inside;
-          }catch{return false;}
-        };
-        return current(false)?current:null;
-      }catch{return null;}
-    },
+    pinOriginalC1Survey,
+    pinSameFrameOriginalC1Survey,
     offerRack(session:S){
       if(needsRecovery&&!reconcile())return deny('shore-work-unconfirmed');
       const a=actor(session),r=room();
