@@ -405,9 +405,55 @@ export function bindSaltT4Encounter<S extends object>(
     busy=true;
     try {
       // Native damage, cooldown and death; the exact joint world never settles rewards.
+      // Keep the existing verdict, but read its original Room result only
+      // from this one same owner/member/body native invocation.
+      const basis=(()=>{
+        try{
+          const before=position(s),tick=state.meta.tick,frame=world.frame,prior=room.lastAttackReport;
+          return room.applyAttack===RoomRuntime.prototype.applyAttack&&before!==null&&
+            before.x===p.x&&before.y===p.y&&before.z===p.z&&frame===seenFrame&&
+            Number.isSafeInteger(tick)&&tick>=0?{state,tick,frame,prior}:null;
+        }catch{return null;}
+      })();
       const verdict=room.applyAttack(actorId,0,mob.id,false),after=position(s);
       if(!after||world.frame!==seenFrame){hold(s);return deny('native-annex-wildlife-unconfirmed');}
-      return Object.freeze({ok:true as const,verdict});
+      const ownOriginalAttackOutcome=(()=>{
+        try {
+          if(!basis||room.applyAttack!==RoomRuntime.prototype.applyAttack||
+              room.state!==basis.state||room.state.meta.tick!==basis.tick)return null;
+          const report=room.lastAttackReport,settled=room.lastAttackSettled,rejection=room.lastAttackRejection;
+          if(typeof settled!=='boolean')return null;
+          let read:Readonly<NonNullable<RoomRuntime['lastAttackReport']>>|null=null;
+          if(report===null){
+            // These two original native branches explicitly deny without a
+            // report. Other absent/ambiguous results stay unknown.
+            if(verdict.allowed!==false||settled!==false||
+                !(rejection==='RATE'&&verdict.worldRejected!==true||
+                  rejection==='WORLD_REJECTED'&&verdict.worldRejected===true))return null;
+          }else{
+            if(verdict.allowed!==true||report===basis.prior||report.tick!==basis.tick||
+                report.playerId!==actorId||report.mobId!==mob.id||report.useSkill!==false||
+                !(report.outcome==='OK'||report.outcome==='OUT_OF_AOI')||
+                ![report.hpLoss,report.finalDamage].every(n=>Number.isFinite(n)&&n>=0)||
+                typeof report.hit!=='boolean'||typeof report.outOfReach!=='boolean'||
+                typeof report.dodged!=='boolean'||!(report.rejected===null||typeof report.rejected==='string')||
+                settled!==(report.rejected===null&&report.hit&&!report.outOfReach)||
+                rejection!==(settled?null:report.rejected??(!report.hit?'NO_TARGET_MOB':'OUT_OF_REACH')))return null;
+            read=Object.freeze({tick:report.tick,playerId:report.playerId,mobId:report.mobId,outcome:report.outcome,
+              hpLoss:report.hpLoss,finalDamage:report.finalDamage,hit:report.hit,outOfReach:report.outOfReach,
+              dodged:report.dodged,useSkill:report.useSkill,rejected:report.rejected});
+          }
+          const current=position(s);
+          if(!current||world.frame!==basis.frame||world.frame!==seenFrame||
+              room.applyAttack!==RoomRuntime.prototype.applyAttack||
+              room.state!==basis.state||room.state.meta.tick!==basis.tick||
+              room.lastAttackReport!==report||room.lastAttackSettled!==settled||
+              room.lastAttackRejection!==rejection)return null;
+          return Object.freeze({scope:'original-native-room-attack-result' as const,frame:basis.frame,
+            tick:basis.tick,settled,rejection,report:read,independentHpProof:false as const,defeatProof:false as const});
+        }catch{return null;}
+      })();
+      return Object.freeze({ok:true as const,verdict,ownOriginalAttackOutcome});
     }catch{hold(s);return deny('native-annex-wildlife-unconfirmed');}
     finally{busy=false;}
   }
