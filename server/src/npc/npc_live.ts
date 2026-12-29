@@ -687,7 +687,14 @@ export function createNpcLive(
           return seat === VERIFIED_LEGACY_GATHER_SEAT ? null : seat;
         },
         countsOf: (npcId: string) => readHotCraftCounts?.(npcId) ?? null,
-        ...(originalAdultFinalBiteSource ? { commitFinalBite: commitAdultFinalBite } : {}),
+        ...(originalAdultFinalBiteSource ? {
+          eatSeatOf(npcId:string){
+            const seat=readOrdinaryGatherSeat(npcId);
+            return seat===VERIFIED_LEGACY_GATHER_SEAT?undefined:seat;
+          },
+          commitEatBite:commitAdultEatBite,
+          commitFinalBite:commitAdultFinalBite,
+        } : {}),
       },
     } : {}),
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
@@ -982,9 +989,16 @@ export function createNpcLive(
   /** Only the already selected, one-time #802 supplemental original bite.
    * The actual resident's original highest-value food order and original state codec commit
    * the old one-item decrement and existing warm brain in one native root. */
+  // The concrete native EAT action shares the exact old one-item/full
+  // incumbent brain transaction; it has its own behavior precondition.
+  function commitAdultEatBite(npcId:string,seat:string,dueAtMs:number,expected:ReadonlyMap<number,number>,
+      meal:Readonly<{itemId:number;count:number;value:number}>,
+      brain:Readonly<NpcBrainState>,sameBody:()=>boolean):boolean|'unconfirmed'{
+    return commitAdultFinalBite(npcId,seat,dueAtMs,expected,meal,brain,sameBody,'EAT');
+  }
   function commitAdultFinalBite(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
       meal: Readonly<{ itemId: number; count: number; value: number }>,
-      brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed' {
+      brain: Readonly<NpcBrainState>, sameBody: () => boolean, expectedBehavior:'PATROL'|'EAT'='PATROL'): boolean | 'unconfirmed' {
     if (!originalAdultFinalBiteSource || nativeAdultFinalBiteHeld || nativeChildMealHeld || nativeJamWriteHeld ||
         craftConn === undefined || craftConn !== componentConn || !canFenceOriginalOrdinaryNpcJamConnection(craftConn)) return false;
     const raw = craftConn;
@@ -1038,7 +1052,7 @@ export function createNpcLive(
     let matches = (_active: boolean,_after: boolean): boolean => false;
     let oldStateJson = '', afterStateJson = '';
     try {
-      if (!canWrite(false) || !initialBody || brain.behavior !== 'PATROL' ||
+      if (!canWrite(false) || !initialBody || brain.behavior !== expectedBehavior ||
           !Number.isSafeInteger(dueAtMs) || dueAtMs < 0 || seat === VERIFIED_LEGACY_GATHER_SEAT ||
           !Number.isSafeInteger(meal.itemId) || meal.itemId <= 0 || !Number.isSafeInteger(meal.count) || meal.count <= 0 ||
           !Number.isFinite(meal.value) || meal.value <= 0 ||
