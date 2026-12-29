@@ -4,7 +4,7 @@ import type { SqliteDb } from '../db/driver.sqlite.ts';
 import { createHash } from 'node:crypto';
 import { CROP_MATURE_DAYS } from '../systems/wiring.ts';
 import { mayReadPrivateOrchardCropFile, ownsPrivateOrchardCropRoot, privateCropFraction, privateCropInt, privateOrchardCropSchema,
-  restoreOriginalOrchardColdCropWorld, type OrchardCropColdCell, type OrchardCropColdState,
+  PRIVATE_ORCHARD_COLD_CROP_EDITION, type OrchardCropColdCell, type OrchardCropColdState,
   type OrchardPrivateColdCropBinding, type OrchardPrivateCropPhase } from './r2_orchard_private_crop_checkpoint.ts';
 import { observePlayerLedger } from '../db/repo.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
@@ -13,6 +13,7 @@ import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import type { RoomRuntime } from './room.ts';
 import { bindOrchardJReservation, type JGrain, type JStock } from './r2_orchard_j_reservation.ts';
 import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
+import { ownsOriginalOrchardPrivateWorldRoot, readOriginalOrchardPrivateFile, restoreOriginalOrchardPrivateCropRoot } from '../db/r2_original_orchard_private_file.ts';
 
 type Seat=Readonly<{actorId:string;visit:number}>;
 export type OrchardJHost<S>=Readonly<{
@@ -87,22 +88,58 @@ export function bindOrchardCrops<S>(host:Host<S>){
   let publishedFirstPair:FirstPair|undefined,publishedStock:ExactStock|undefined;
   let currentLots:(()=>boolean)|undefined;
   let nativeWitnessInstalled=false;
-  const reservation=host.grainReservation, chosen=host.privateCold;
+  const reservation=host.grainReservation, chosen=host.privateCold,ownerFile=chosen?.file;
+  const fileView=ownerFile===undefined?null:readOriginalOrchardPrivateFile(ownerFile);
+  const selectedFile=()=>!!chosen&&Object.isFrozen(chosen)&&chosen.edition===PRIVATE_ORCHARD_COLD_CROP_EDITION&&
+    chosen.visit===2&&ownerFile!==undefined&&!!fileView&&chosen.file===ownerFile&&
+    readOriginalOrchardPrivateFile(ownerFile)===fileView&&fileView.raw===db&&fileView.installation===installation&&
+    fileView.roomId===room.id&&fileView.ownerId===chosen.actorId;
+  const installing=(phase:'idle'|'active')=>selectedFile()&&fileView?.installingRoomCurrent(room,w,phase)===true;
+  if(chosen&&(!selectedFile()||!(fileView?.ownsRoom(room,w)===true||installing('idle'))))
+    throw Error('Private Orchard crops require the actual selected native file and original Room');
   const cold=chosen?Object.freeze({db,room,world:w,installation,binding:chosen}):null;
-  const ownCold=(root:object,phase:OrchardPrivateCropPhase)=>cold!==null&&
-    ownsPrivateOrchardCropRoot(cold,root,phase);
+  const ownCold=(root:object,phase:OrchardPrivateCropPhase)=>cold!==null&&fileView!==null&&selectedFile()&&
+    fileView.ownsRoom(room,w)&&ownsOriginalOrchardPrivateWorldRoot(root,phase,w,db)&&
+    ownsPrivateOrchardCropRoot(cold,root,phase)&&selectedFile()&&
+    fileView.ownsRoom(room,w)&&ownsOriginalOrchardPrivateWorldRoot(root,phase,w,db);
+  const ownRead=()=>cold!==null&&fileView!==null&&selectedFile()&&fileView.ownsRoom(room,w)&&
+    fileView.current('idle')&&mayReadPrivateOrchardCropFile(cold)&&selectedFile()&&fileView.current('idle');
+  // Selected native owner business is live only; cold journal proof below
+  // runs on the authentic terminal capture/resume root, not this gate.
+  function liveBusinessPin(){
+    if(!chosen||!fileView||!selectedFile())return null;
+    const nativePhase=dawnCreekTransactionState(db);
+    if(nativePhase!=='idle'&&nativePhase!=='active')return null;
+    const body=room.pinOriginalDetachedLowlandsActor(store,w,chosen.actorId);
+    const current=()=>selectedFile()&&fileView.ownsRoom(room,w)&&fileView.current(nativePhase)&&
+      dawnCreekTransactionState(db)===nativePhase&&body?.()===true;
+    return current()?current:null;
+  }
+  function businessSeat(s:S,recovery:boolean){
+    if(!chosen)return host.seat(s,recovery);
+    const current=liveBusinessPin();
+    if(!current)return null;
+    const a=host.seat(s,recovery);
+    return a?.actorId===chosen.actorId&&a.visit===2&&current()?a:null;
+  }
+  function businessRevoked(actor:string,visit:number){
+    if(!chosen)return host.revoked(actor,visit);
+    const current=liveBusinessPin();
+    return actor===chosen.actorId&&visit===2&&current!==null&&host.revoked(actor,visit)&&current();
+  }
   let coldReopened=false;
   const j=reservation===undefined?null:bindOrchardJReservation<S>({
-    db,room:room.id,installation,current:(s,recovery)=>host.seat(s,recovery),frame:()=>w.frame,stock:readStockAtJ,
+    db,room:room.id,installation,current:(s,recovery)=>businessSeat(s,recovery),frame:()=>w.frame,stock:readStockAtJ,
     atJ:(s,a)=>reservation.atJ(s,a),keeper:(s,root)=>reservation.keeper(s,root),
     cropBusy:()=>busy||held!==undefined,pause:value=>host.pause(value),
-    ...(chosen?{privateCold:Object.freeze({actorId:chosen.actorId,visit:chosen.visit,owns:ownCold,
-      mayRead:()=>cold!==null&&mayReadPrivateOrchardCropFile(cold)})}:{}),
+    ...(chosen?{privateCold:Object.freeze({file:chosen.file,room,world:w,actorId:chosen.actorId,visit:chosen.visit,
+      owns:ownCold,mayRead:ownRead})}:{}),
   });
   function install(){
-    if(!active())throw Error('No crop installation transaction');
+    if(!active()||(chosen&&!installing('active')))throw Error('No crop installation transaction');
     db.exec(cropDdl);
     j?.install();
+    if(chosen&&!installing('active'))throw Error('Changed selected original Orchard crop installation');
     nativeWitnessInstalled=true;
   }
   function read(request?:string){
@@ -341,7 +378,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return Object.freeze({firstPickupRequest:stock.first.pickup.request,through:head.seq,digest:head.after,units:stock.free});
   }
   function current(s:S,row:Seat,recovery=false){
-    const seat=host.seat(s,recovery),source=host.source();
+    const seat=businessSeat(s,recovery),source=host.source();
     return !!seat&&seat.actorId===row.actorId&&seat.visit===row.visit&&source?.actorId===row.actorId&&
       (!last||last.actorId===row.actorId&&last.source===source.after);
   }
@@ -418,7 +455,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     busy=true;
     const attempt:{pending?:Attempt}={};
     try{
-      const a=host.seat(s,false),source=host.source();
+      const a=businessSeat(s,false),source=host.source();
       if(!a||!source||source.request===request||!current(s,a)||!idle())return deny('no-own-wheat');
       const {actorId,visit}=a;
       const out=db.transaction(()=>{
@@ -485,7 +522,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(busy||held||j?.busy()||j?.held()||!idle())return deny('crop-unavailable');
     busy=true;
     try{
-      const a=host.seat(s,false);
+      const a=businessSeat(s,false);
       if(!a||!current(s,a)||!same(read(),last))return deny('no-own-wheat');
       if(request!==undefined){
         const r=valid(request)?read(request):undefined;
@@ -506,18 +543,18 @@ export function bindOrchardCrops<S>(host:Host<S>){
   // No client session or request is minted. Only the internal attempt
   // already held for this exact, explicitly revoked visit may be completed.
   function settleRevoked(actor:string,visit:number){
-    if(j?.held())return j.settleRevoked(actor,visit,()=>host.revoked(actor,visit));
+    if(j?.held())return j.settleRevoked(actor,visit,()=>businessRevoked(actor,visit));
     const c=held;
     if(!c||busy||c.row.actorId!==actor||c.row.visit!==visit)return false;
     busy=true;
     try{
-      finish(c,()=>host.revoked(actor,visit));
+      finish(c,()=>businessRevoked(actor,visit));
       return !held;
     }catch{return false;}finally{busy=false;}
   }
   function readJForNativeMill(s:S,root:object,request:string,side:'west'|'east'){
     if(!j||busy||held||j.held()||!active()||host.ownsNativeMillRoot?.(s,root,side)!==true)return null;
-    const a=host.seat(s,false);
+    const a=businessSeat(s,false);
     if(!a||!current(s,a))return null;
     const original=host.source()?.sameSingletonBody;
     if(!original?.()||!currentLots?.())return null;
@@ -526,7 +563,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   }
   function readJForChapter(s:S,root:OrchardChapterRoot,step:3|4,request?:string){
     if(!j||busy||held||j.held()||!active()||host.ownsStoryJRoot?.(s,root,step)!==true)return null;
-    const a=host.seat(s,false);
+    const a=businessSeat(s,false);
     if(!a||!current(s,a)||host.ownsStoryJRoot?.(s,root,step,a)!==true)return null;
     const result=j.readForOwnedChapter(a,request);
     return active()&&current(s,a)&&host.ownsStoryJRoot?.(s,root,step,a)===true?result:null;
@@ -666,7 +703,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
       stock:keepStock,j:jProof.key,cells}):null;
   }
 
-  function resumePrivateCold(root:object,origin:Origin|null,saved:OrchardCropColdState,sameBody:()=>boolean){
+  function resumePrivateCold(root:object,origin:Origin|null,saved:OrchardCropColdState,sameBody:()=>boolean,section:string){
     if(!cold||coldReopened||nativeWitnessInstalled||last||plots.size!==0||currentLots||
        publishedStock||publishedFirstPair||!sameBody())return false;
     const l=readColdCropLedger(root,'resume',origin);
@@ -682,7 +719,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(record?.key!==saved.j||(saved.stock&&!stock)||((saved.stock||saved.pair)&&!replay.first)||
        !sameBody()||!ownCold(root,'resume'))return false;
     coldReopened=true;
-    const world=restoreOriginalOrchardColdCropWorld(cold,root,saved.cells);
+    const world=restoreOriginalOrchardPrivateCropRoot(root,w,db,section);
     if(!world||world.size!==l.open.size||!sameBody()||
        !j?.privateCold?.reopen(root,saved.j,checkJ)||!ownCold(root,'resume'))return false;
     for(const [plot,p] of l.open){
@@ -712,7 +749,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   function readPrivateOwnCurrentJ(s:S){
     if(!chosen||!cold||busy||held||!idle()||!mayReadPrivateOrchardCropFile(cold))return null;
     try{
-      const a=host.seat(s,false);
+      const a=businessSeat(s,false);
       if(a?.actorId!==chosen.actorId||a.visit!==chosen.visit||!current(s,a))return null;
       const r=j?.privateCold?.current(s);
       return r&&current(s,a)&&idle()&&mayReadPrivateOrchardCropFile(cold)?r:null;
