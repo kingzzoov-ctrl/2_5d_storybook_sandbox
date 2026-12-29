@@ -14,6 +14,8 @@ import { mapToStick } from '../client/src/stage/assembly_math.ts';
 import { overworld, SPAWN_POINT } from '../shared/world/overworld.ts';
 import { planCamps, CAMP_WAKE_DIST, CAMP_RADIUS, CAMP_SPAWN_MIN_PLAYER_DIST } from '../server/src/mobs/camps.ts';
 import { FIRST_HUNT_CAMPS, planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
+import { ALTAR_PLACES, ALTAR_USE_RANGE } from '../client/src/stage/altar_offering.ts';
+import { ORDINARY_MEADOW_BOBO_P1 } from '../shared/content/ordinary_meadow_bobo_first_ring.ts';
 import { InputSource } from '../client/src/net/input.ts';
 import { AnalogStick } from '../client/src/net/joystick.ts';
 import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
@@ -200,6 +202,60 @@ test('FND844-9 原接线仅在普通岛本次已同步且无活目标时显示�
   selected=null;welcome=null;eq(read(),null,'旧居民帧不算');
   welcome={};state.roomId='other';eq(read(),null,'别的房间不套用营地');
   state.roomId='play';session.mainlineFrames=3;eq(read(),null,'等待本人本次主线');
+});
+
+test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中提示只看当前证据', () => {
+  const main = readFileSync(new URL('../client/src/main.ts', import.meta.url), 'utf8');
+  const start = main.indexOf('mainlineLine.setLocalObjective(');
+  const source = main.slice(start, main.indexOf('\n  });', start) + 6);
+  const step = { step: 6, stepId: 'boss', done: false, progress: 5 / 6 };
+  const court = ORDINARY_MEADOW_BOBO_P1;
+  const altar = ALTAR_PLACES.find(p => p.bossId === court.boss)!;
+  const id = 'boss:' + court.boss;
+  const me = { id: 'p', stateFlag: 0, hp: 10, x: altar.x + 30, y: altar.y };
+  const state = { players: [me], bosses: [] as { id: string; bossId: string }[] };
+  const current = { state: 'live', serverContentClaim: 'v1-unverified', mainlineFrames: 2 };
+  const welcome = {}, bag = [{ id: court.item, count: 1 }];
+  const prep = { welcome, bagFrame: {} as object | null, have: { '734': 1 } };
+  const card = { bag, prompt: { owner: welcome, action: { kind: 'offer', place: altar } } };
+  const stands: { bossId: string }[] = [];
+  let live = false, selected: string | null = null;
+  let pick: { hud: { text: string } } | null = null;
+  const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','session','stepsAtWelcome',
+    'jellyAltar','BOBO_FIRST_COURT','readOriginalBoboPrep','handle','playerId','STATE_FLAG_NAMES','BOSS_TARGET_PREFIX',
+    'bossList','planMainlineHud','npcPromptWelcome','npcList','currentBossHudSource','selectedMob','ALTAR_USE_RANGE',
+    'mapToStick','jellyOfferPaint','bag','sameAltar','return ' + source);
+  const read = (paint: typeof card | null = null, touch = true) => load(
+    { setLocalObjective: (fn: () => unknown) => fn }, step, touch, () => pick, current, 1, altar, court, () => prep,
+    { store: { state } }, 'p', ['NORMAL'], 'boss:', stands, planMainlineHud, () => welcome,
+    [{ id: 'npc_carpenter', quest: { id: 'quest_first_pick' } }],
+    (target: string) => live && target === id ? { place: altar } : null,
+    () => selected, ALTAR_USE_RANGE, mapToStick, paint, bag, (a: object, b: object) => a === b)();
+  ok(read().text.includes('↗ 直线约30格'), '祭坛在玩家地图正西，不能仍从镇子指右');
+  eq(read(null, false), null, '键盘沿用原文');
+  pick = { hud: { text: '差事' } };
+  eq(read(), pick.hud, '已接差事先行');
+  pick = null;
+  current.mainlineFrames = 1; eq(read(), null, '本次主线未到');
+  current.mainlineFrames = 2; current.serverContentClaim = 'other'; eq(read(), null, '其它地图');
+  current.serverContentClaim = 'v1-unverified'; prep.bagFrame = null; eq(read(), null, '无本人本次整包');
+  prep.bagFrame = {}; me.hp = 0; eq(read(), null, '倒地');
+  me.hp = 10; me.x = altar.x + ALTAR_USE_RANGE + 0.01;
+  ok(read(card).text.includes('直线约'), '按实距判范围，不按取整值');
+  me.x = altar.x + ALTAR_USE_RANGE;
+  ok(read().text.includes('等献祭卡'), '边界停止指路，不能让人点说话或拾取');
+  ok(read({ ...card, bag: [...bag] }).text.includes('等献祭卡'), '同数旧包');
+  ok(read({ ...card, prompt: { ...card.prompt, owner: {} } }).text.includes('等献祭卡'), '上次欢迎');
+  ok(read(card).text.includes('点献祭提示卡'), '当帧原献祭卡');
+  stands.push({ bossId: court.boss });
+  ok(read(card).text.includes('核对'), '只有站位不劝重召或出手');
+  prep.have['734'] = 0; stands.length = 0; state.bosses.push({ id, bossId: court.boss });
+  ok(read().text.includes('核对'), '只有战斗行也不劝再做布丁');
+  stands.push({ bossId: court.boss }); live = true; selected = 'boss:other';
+  ok(read().text.includes('点选果冻国王') && !read().text.includes('「攻」'), '未选对不能直接打');
+  selected = id;
+  ok(read().text.includes('「攻」') && !read().done, '布丁已不在包里，当前选择可提示，不代通关');
+  step.done = true; eq(read(), null, '完成帧优先');
 });
 
 report('WS-FND-844-screen-relative-move');
