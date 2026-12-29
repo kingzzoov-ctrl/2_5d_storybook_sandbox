@@ -4729,7 +4729,7 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         const r=room.applyMove(a.a.actorId,{x,y,z:0,tick,speedMul:1});
         const b=locate(a.a);
         if(!b||!a.mark()||!sameBinding(a,b)||b.frame!==a.frame||
-            (!same(a.pos,b.pos)&&(!r.allowed||!swept(a.pos,b.pos,a.b)||(!advance&&!retreatsAlongOriginalRun(a.pos,b.pos)))){
+            (!same(a.pos,b.pos)&&(!r.allowed||!swept(a.pos,b.pos,a.b)||(!advance&&!retreatsAlongOriginalRun(a.pos,b.pos))))){
           trace=null;return unconfirmed;
         }
         if(!r.allowed)return Object.freeze({status:'windpass-original-walk-refused' as const,position:b.pos});
