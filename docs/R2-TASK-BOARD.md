@@ -83,6 +83,15 @@
 
 ## 当前六路认领
 
+**12-29 13:08（UTC+8）｜源码基线 `5b7bf681`（#1221）：** [#1220](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1220) 经用户明确批准，原已标记近景成年居民原正常 EAT 一次食物扣除与原饥饿/血量脑状态同原生事务保存；儿童、远景、原已证旧档、河原及原终末 PATROL 不变。 [#1221](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1221) 原 #835 W0 竹棚路撤权后保原退路和旧 rank 门，拒明确沿原段向外、横调抵消的原缺陷；不增加通行权。均实际合入、独立源码复核，未运行或测试。13:03 用户已批准夜窑本人原白砖首件，仅原 #503 工位用本人原 #106×2 制作 #306×1、实际原收条，不加材料、奖励、冷续权、运输或公开；正在施工、尚未合入。溪湾 D2 完整个人邮路仍待用户选择。普通 R2 0/9，两整包仍暂停。
+
+- [R2-INT-03](R2-STEPS-HOST.md#r2-int-03)｜执行中：`sol_host_1229`｜正在查 #1200 原新专档冷开失败时已证实未发生写入、未发布的原 EXCLUSIVE 句柄释放，未知保隔离；真实手机退出入口须完整前置，继续 HOLD。
+- [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05)｜执行中：`sol_world_1229`｜已合 #1221 原 W0 撤权退回方向保护；K0 旧地图和原脚未发现可明确纠错。转独立复核夜窑 #503 首件的真实原路、脚位与物料。
+- [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06)｜当轮认领：`sol_quest_1229`｜已合 #1206 D3 原准备与 #1216 夜窑本人历史热风退回分段。下一 C1 D2 仅原首访个人邮路、原独立水作业和真本人见证，须另批，尚未实现。 正在审原回页两份证据及个人终章因果作业原动作，不冒充中央原件。
+- [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)｜执行中：`sol_combat_1229`｜普通原战斗热路径已核；未拾取地面掉物冷恢复另待选择。当前独立复核已批准夜窑原白砖原真实物料/同身体实动作，不引入战斗收益。
+- [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)｜执行中：`sol_economy_1229`｜13:03 用户已批准夜窑本人原白砖首件。仅 #503 原工位原 #106×2→#306×1，真实同人热风原工作、返 K3 实脚、原物原收条；施工中尚未合；V1 原候选先留审。
+- [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02)｜执行中：`sol_life_1229`｜13:03 用户窄批 EAT 后 #1220 已实合，原已标记普通当前近景成人同原一次食物扣发与原脑同根事务；继续原选晨曦四成人真工作/日常 AI 原缺口，不新增角色。
+
 **12-29 13:00（UTC+8）｜实际主干 `e5ed328b`（#1218）：** [#1204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1204) 夜窑本人原铃守卫真实终结原证，[#1205](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1205) 潮盐本人原干岸退路，[#1206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1206) 溪湾 D3 已有真当拍原准备；[#1207](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1207) 河原新选房原真实班岗和时钟，[#1208](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1208) 潮盐原守卫本人真实终结，[#1209](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1209) C1 原两观察同连接同号明确否定回读；[#1210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1210) 潮盐原 T3 当前出水，[#1211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1211) 夜窑原本人攻击事实，[#1212](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1212) 潮盐原本地 Wildlife 攻击事实；[#1213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1213) 河原原同号班岗面板失鲜不留旧投影，[#1214](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1214) 夜窑原热设备当前真实状态，[#1215](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1215) 本人原终章返镇纪要与原独立画匠任务并列原读，[#1216](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1216) 夜窑原本人历史热/风/实际退回分阶段读，不是当前安全或正式章完成。[#1217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1217) 河原原新 J 分签成功后同帧真实在岗禾子原句（仅原已授权现场，不历史重放）；[#1218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1218) #513 首次仓储仅原同物理连接真实迟到明确未写拒绝放开待核，原含糊/异常仍冻结。以上实际合入、独立源码复核；#1200 河原新私档闭合纵切已合，不等于已安装、测试、运行或上线。普通 R2 入口 0/9；两整包继续暂停。
 
 - [R2-INT-03](R2-STEPS-HOST.md#r2-int-03)｜当轮认领：`sol_host_1229`｜已合 #1209 C1 同连接同号原否定回读、#1215 本人原返镇纪要、#1218 #513 原首次仓储仅真实延迟明确未写拒绝保护。未选版不借身份、无新增服务或箱权。 正在查 #1200 原真终存→退出→冷续作实路径及旧首趟恢复；仅原规则纠错。
