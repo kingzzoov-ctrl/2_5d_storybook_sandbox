@@ -17,7 +17,9 @@ const labels:Record<OrchardOwnWork['op'],string>={
 const phases:Record<OrchardOwnPhoneView['stage'],string>={
   unknown:'当前工序待核',arrival:'G 到岸签到',survey:'H/F 读水阶，M/N 试制动',
   grow:'在原五田播收，实拾五粒麦',reserve:'到农仓 J 分签并登记',
-  mill:'分别去 M、N 实磨，登记两单',handoff:'到 K 本地交托', 'dry-seal':'后续真 K 当班时干封',
+  mill:'分别去 M、N 实磨，登记两单',
+  'mill-stopped':'此单已撤。已磨不退，本访不能再续首磨。可用原余粮继续种收。',
+  handoff:'到 K 本地交托', 'dry-seal':'后续真 K 当班时干封',
   sealed:'本人原干封已记录',
 };
 const fieldText={unknown:'待核',empty:'无作物',growing:'生长中',ripe:'已成熟',cut:'已割，待拾'} as const;
@@ -154,7 +156,9 @@ function mount(root:HTMLElement){
         links.push(button('查本站保留原号 · '+labels[held.op],()=>check(held)));
       links.push(button('处理原待核回执 · 不重做',()=>check(held,true)));
     }else if(view&&!outstanding)for(const work of view.offers){
-      links.push(button(labels[work.op]+('plot' in work?'第 '+work.plot+' 田':''),()=>act(work)));
+      const label=work.op==='cancel-j'&&view.stage==='mill'?'撤签（若已磨，不退且本访不能续磨）':
+        work.op==='cancel-j'&&view.stage==='dry-seal'?'释放原留种（不退已磨）':labels[work.op];
+      links.push(button(label+('plot' in work?'第 '+work.plot+' 田':''),()=>act(work)));
     }
     for(const b of links)b.disabled=operationWaiting||checked!==null||epoch===null;
     actions.replaceChildren(...links);
