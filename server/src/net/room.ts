@@ -56,6 +56,7 @@ import {
   AntiCheatRoom,
   InventoryReject,
   ItemSourcePurpose,
+  mintItemSourceToken,
   SPEED_WINDOW_TICKS,
   type Clock,
   type InventoryOp,
@@ -159,6 +160,7 @@ import { lookupActionHandler } from './actions/action_table.ts';
 import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orchardMillLedgerHash,
   type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
+import { claimOriginalNightWhiteBrickInventory,originalNightWhiteBrickRecipe } from './r2_night_own_white_brick_scope.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
   hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb } from '../db/driver.sqlite.ts';
 import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile,type OriginalOrchardPrivateFile }
@@ -5078,6 +5080,98 @@ export class RoomRuntime {
       this.applyItemTotalDelta(userId,ops);
       return this.inventoryTotals.get(userId)===total&&[...source].every(([id,n])=>n===(counts.get(id)??0))&&
         [...counts].every(([id,n])=>source.get(id)===n);
+    }};
+  }
+
+  /** Only the separately selected original Night one-piece paid work.
+   * The real host owns the once-only active root and native K3 evidence.
+   * No ordinary CRAFT dispatch, client payload or new inventory grant. */
+  stageVisitOriginalNightWhiteBrick(db:SqliteDb,userId:string,root:object){
+    const fail=(reason:string)=>({ok:false as const,reason});
+    const scope=claimOriginalNightWhiteBrickInventory(this,db,userId,root);
+    const session=this.visitLedgers.get(userId),source=this.itemCounts.get(userId),host=this.worldSaveHost;
+    if(!scope||db!==this.db||this.status!==RoomStatus.OPEN||!session?.connected||
+       this.members.get(userId)!==session||!source||!host||!scope.beforeWrite()||
+       Object.getPrototypeOf(this)!==RoomRuntime.prototype||Object.getPrototypeOf(this.ac)!==AntiCheatRoom.prototype||
+       this.ac.inventory!==AntiCheatRoom.prototype.inventory||this.ac.readInventoryBounds!==AntiCheatRoom.prototype.readInventoryBounds||
+       this.authorize!==RoomRuntime.prototype.authorize||this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||
+       this.authoritativeItemTotal!==RoomRuntime.prototype.authoritativeItemTotal||
+       this.exportPlayerLedgers!==RoomRuntime.prototype.exportPlayerLedgers||
+       this.pinPrivateNativeVisitBody!==RoomRuntime.prototype.pinPrivateNativeVisitBody||
+       this.applyMove!==RoomRuntime.prototype.applyMove||scope.moveMethod!==RoomRuntime.prototype.applyMove||
+       this.step!==RoomRuntime.prototype.step||scope.stepMethod!==RoomRuntime.prototype.step||
+       !lookupActionHandler(RoomAction.CRAFT)||!this.authorize(userId,RoomAction.CRAFT).allowed)return fail('original-night-brick-unavailable');
+    const raw=SqliteDb.prototype.connection.call(db),before=this.exportPlayerLedgers().get(userId),
+      cold=observePlayerLedger(db,userId),initial=raw.get('SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json;
+    if(!before||cold.kind!=='canonical-positive'||typeof initial!=='string'||before.total<2||
+       before.total!==cold.ledger.total||before.counts.size!==cold.ledger.counts.size||
+       [...before.counts].some(([id,n])=>cold.ledger.counts.get(id)!==n)||
+       !originalNightWhiteBrickRecipe(before.counts)||!(host instanceof WorldSim)||Object.getPrototypeOf(host)!==WorldSim.prototype||
+       host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+       this.readCraftBaseline(userId)!==0||
+       this.authoritativeItemTotal(userId)!==before.total||this.inventoryDetailSource(userId).source!=='room')
+      return fail('original-night-brick-bag-unconfirmed');
+    const tick=this.state.meta.tick,capacity=this.carryCapacityOf(userId),total=before.total-1,
+      stones=(before.counts.get(106)??0)-2,bricks=(before.counts.get(306)??0)+1;
+    const current=(active:boolean)=>{
+      try{return this.db===db&&this.worldSaveHost===host&&this.status===RoomStatus.OPEN&&
+        this.visitLedgers.get(userId)===session&&this.members.get(userId)===session&&session.connected&&
+        this.state.meta.tick===tick&&this.itemCounts.get(userId)===source&&this.inventoryTotals.get(userId)===before.total&&
+        this.carryCapacityOf(userId)===capacity&&this.authorize(userId,RoomAction.CRAFT).allowed&&
+        [...source].every(([id,n])=>n===(before.counts.get(id)??0))&&
+        [...before.counts].every(([id,n])=>source.get(id)===n)&&scope.current(active);}
+      catch{return false;}
+    };
+    if(![tick,total,stones,bricks,capacity].every(n=>Number.isSafeInteger(n)&&n>=0)||
+       !current(true)||!scope.beforeWrite()||
+       this.ac.readInventoryBounds(userId,before.total,-2,capacity)?.code!==null||
+       this.ac.readInventoryBounds(userId,before.total-2,1,capacity)?.code!==null||
+       this.ac.readInventoryBounds(userId,before.total,-1,capacity)?.code!==null)
+      return fail('original-night-brick-inventory-bounds');
+    const counts=new Map(before.counts);
+    if(stones===0)counts.delete(106);else counts.set(106,stones);
+    counts.set(306,bricks);
+    if(counts.size>PLAYER_LEDGER_ITEM_MAX||[...counts.values()].reduce((n,v)=>n+v,0)!==total)
+      return fail('original-night-brick-inventory-bounds');
+    const expected=JSON.parse(initial) as Record<string,unknown>;
+    expected.$total=total;if(stones===0)delete expected['106'];else expected['106']=stones;
+    expected['306']=bricks;
+    const expectedRaw=JSON.stringify(expected);
+    if(this.consumeActionBudget(userId,RoomAction.CRAFT)!==null)return fail('original-night-brick-throttled');
+    if(!current(true)||!scope.beforeWrite()||
+       raw.get('SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json!==initial)
+      return fail('original-night-brick-bag-unconfirmed');
+    // Existing AC exactly once on a private draft; trial token never
+    // enters generic Room grants or another action. Any exception is held.
+    const src=mintItemSourceToken({actorId:userId,itemId:306,purpose:ItemSourcePurpose.CRAFT,tick});
+    const ops:readonly InventoryOp[]=Object.freeze([{itemId:106,delta:-2},{itemId:306,delta:1,source:src}]);
+    const verdict=this.ac.inventory(userId,{tick,ops,allowedSources:new Set([src]),
+      beforeTotal:before.total,beforeByItem:new Map(before.counts),capacity});
+    if(verdict.violation)this.pendingViolations.push(verdict.violation);
+    if(!verdict.allowed)return fail('original-night-brick-inventory-refused');
+    const receipt=scope.prepareReceipt(initial,expectedRaw);
+    if(!receipt||!current(true)||!scope.beforeWrite())throw Error('Original Night brick receipt unavailable');
+    // Preserve the full canonical cold preimage, including unrelated
+    // metadata, with this exact single recipe in its actual owner root.
+    const saved=savePlayerLedgers(db,new Map([[userId,{...cold.ledger,counts,total}]]),this.clock.nowMs());
+    const after=observePlayerLedger(db,userId);
+    if(saved.saved!==1||saved.rows!==1||saved.skipped!==0||saved.dropped!==0||
+       raw.get('SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json!==expectedRaw||
+       after.kind!=='canonical-positive'||after.ledger.total!==total||after.ledger.counts.size!==counts.size||
+       [...counts].some(([id,n])=>after.ledger.counts.get(id)!==n)||!current(true)||!scope.beforeWrite())
+      throw Error('Original Night brick native bag write unconfirmed');
+    let published=false;
+    return {ok:true as const,receipt,publish:()=>{
+      if(published||!current(false)||!scope.beforePublish()||
+         raw.get('SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json!==expectedRaw||
+         !current(false))return false;
+      published=true;
+      this.applyItemCountDelta(userId,ops);
+      this.applyItemTotalDelta(userId,ops);
+      const hot=this.exportPlayerLedgers().get(userId);
+      return this.inventoryTotals.get(userId)===total&&!!hot&&hot.total===total&&hot.counts.size===counts.size&&
+        [...counts].every(([id,n])=>source.get(id)===n&&hot.counts.get(id)===n)&&
+        [...source].every(([id,n])=>n===(counts.get(id)??0))&&scope.beforePublish();
     }};
   }
 
