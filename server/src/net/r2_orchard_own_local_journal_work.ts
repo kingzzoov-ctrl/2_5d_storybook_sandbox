@@ -118,7 +118,7 @@ export function bindOrchardOwnLocalJournalWork<S>(host:OrchardOwnLocalJournalHos
     if(attachingCold)return host.mode==='reopen'&&file.ownsRoom(room,world)&&host.coldCurrent(p)&&native(p);
     return published(p);
   }
-  const selection=Object.freeze({edition:ORCHARD_OWN_LOCAL_EDITION,ownerId,current:localCurrent});
+  const selection=Object.freeze({edition:ORCHARD_OWN_LOCAL_EDITION,ownerId,file:host.file,current:localCurrent});
 
   function actorPin(){
     if(room.status!==RoomStatus.OPEN||room.members.size!==1||world.playerCount!==1)return null;
