@@ -34,7 +34,7 @@ export interface OriginalOwnOrchardNativeWork {
   mayBeginNativeAction(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):boolean;
   readOwnStage(handle:OriginalOrchardOwnerHandle):Stage|null;
   readOwnDuty(handle:OriginalOrchardOwnerHandle):OrchardOwnDutyView|null;
-  dispatchOwn(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
+  dispatchOwn(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand,observeFreshJ?:(frame:number)=>void):OrchardOwnOutcome;
   readOwnResult(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
   finishOriginalHeld(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
   captureTerrainInOwnerRoot(token:object):string|null;
@@ -122,9 +122,9 @@ function composeOriginalOrchardPrivatePhone(file:SelectedFile,prepared:PreparedO
     file:file.file,nativeRoom:room,nativeWorld:world,ready,attachOwn:actor.attachOwn,confirmsOwn:actor.confirmsOwn,
     readOwn,observeClosed:actor.observeClosed,
     moveOwn(h,d){if(ready()&&work.mayAdvanceNativeWork())actor.moveOwn(h,d);},
-    dispatchOwn(h,c){
+    dispatchOwn(h,c,observeFreshJ){
       if(!ready()||!actor.current(h,'idle')||actor.readRetained(h)!==null)return 'unconfirmed';
-      return work.mayBeginNativeAction(h,c)?work.dispatchOwn(h,c):'not-run';
+      return work.mayBeginNativeAction(h,c)?work.dispatchOwn(h,c,observeFreshJ):'not-run';
     },
     beginOriginalAttempt(h,b,c){
       return ready()&&work.mayAdvanceNativeWork()&&actor.confirmsOwn(h,b)&&
