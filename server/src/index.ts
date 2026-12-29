@@ -848,6 +848,10 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
     catch(e){try{db.close();}catch{/* preserve original refusal */}throw e;}
   }
   const runtime = new RoomRuntime(rtOpts, db);
+  let coldFurnaceRecovered:Readonly<{
+    terrain:OriginalNativeDepotTerrain; report:NonNullable<RoomRuntime['lastRoomSystemsRestore']>;
+    physics:WorldSim['physics']; state:RoomRuntime['state']; keys:ReadonlyMap<string,number>;
+  }>|undefined;
   if(depotCold!==undefined){
     try{depotCold.finish(runtime);}
     catch(e){
@@ -855,6 +859,26 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       if(db instanceof SqliteDb)try{db.close();}catch{/* preserve original refusal */}
       throw e;
     }
+    // finish() above proved the original canonical V4 row and the actual
+    // restored native snapshot against the same cold terrain/file. Capture
+    // only a positive existing replay ledger, without another restore.
+    try{
+      if(host instanceof WorldSim&&Object.getPrototypeOf(host)===WorldSim.prototype&&
+         db instanceof SqliteDb&&ownConnection!==null&&runtime.worldSaveHost===host&&runtime.db===db&&
+         host.exportRoomSystemsSnapshot===WorldSim.prototype.exportRoomSystemsSnapshot){
+        const terrain=originalDepotTerrainOf.get(host),report=runtime.lastRoomSystemsRestore;
+        if(terrain&&terrain.db===db&&terrain.world===host&&terrain.root.raw===ownConnection&&terrain.root.current()&&
+           host.grid===terrain.grid&&host.fluid===terrain.fluid&&host.frame===terrain.restored.frame&&
+           report?.applied===true&&report.reason==='ok'&&report.dropped===0&&report.added===report.keys&&report.keys>0){
+          const snap=WorldSim.prototype.exportRoomSystemsSnapshot.call(host);
+          const keys=new Map(snap.keys.map(e=>[e.key,e.at] as const));
+          if(snap.keys.length===report.keys&&keys.size===report.keys&&snap.dayIndex===report.dayIndex&&
+             snap.keys.every(e=>typeof e.key==='string'&&e.key!==''&&Number.isSafeInteger(e.at)&&e.at>=0)&&
+             runtime.lastRoomSystemsRestore===report&&terrain.root.current())
+            coldFurnaceRecovered=Object.freeze({terrain,report,physics:host.physics,state:runtime.state,keys});
+        }
+      }
+    }catch{/* The original action remains unchanged without positive cold proof. */}
   }
   // Explicitly selected normal default file play. Designate the genuine
   // Room even if its optional native source is unavailable; an absent or
@@ -943,10 +967,46 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       runtime.id === roomId && host.roomId === roomId && state === runtime.state && state.roomId === roomId);
     const readNativeLedgerBlock = WorldSim.prototype.roomSystemsReplayBlocked;
     if (host.brewAtFurnace === WorldSim.prototype.brewAtFurnace) {
+      const recovered=coldFurnaceRecovered;
       bindOrdinaryV1FixedAlchemyLedgerHold(host, (state) =>
         runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
         host.roomId === roomId && runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
-        host.roomSystemsReplayBlocked === readNativeLedgerBlock && readNativeLedgerBlock.call(host).blocked === true);
+        host.roomSystemsReplayBlocked === readNativeLedgerBlock && readNativeLedgerBlock.call(host).blocked === true,
+        recovered===undefined?undefined:(state,actorId,key)=>{
+          try{
+            const at=recovered.keys.get(key);
+            if(at===undefined)return null;
+            const {terrain,report,physics}=recovered,member=runtime.members.get(actorId),
+              player=runtime.playerState(actorId),body=physics.bodies.get(actorId),
+              frame=host.frame,tick=runtime.state.meta.tick,role=member?.role;
+            if(!body||![body.x,body.y,body.z].every(Number.isFinite)||
+               !Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return null;
+            const pose=Object.freeze({x:body.x,y:body.y,z:body.z});
+            const current=()=>roomId==='play'&&runtime.id===roomId&&host.roomId===roomId&&
+              Object.getPrototypeOf(runtime)===RoomRuntime.prototype&&Object.getPrototypeOf(host)===WorldSim.prototype&&
+              runtime.status===RoomStatus.OPEN&&runtime.db===db&&runtime.worldSaveHost===host&&
+              runtime.state===recovered.state&&state===runtime.state&&state.roomId===roomId&&
+              runtime.lastRoomSystemsRestore===report&&report.applied&&report.reason==='ok'&&report.dropped===0&&
+              terrain.db===db&&terrain.world===host&&terrain.root.raw===ownConnection&&
+              SqliteDb.prototype.connection.call(db)===ownConnection&&terrain.root.current()&&
+              host.grid===terrain.grid&&host.fluid===terrain.fluid&&host.physics===physics&&
+              host.worldSeed===terrain.restored.seed&&host.frame===frame&&runtime.state.meta.tick===tick&&
+              host.brewAtFurnace===WorldSim.prototype.brewAtFurnace&&
+              host.exportRoomSystemsSnapshot===WorldSim.prototype.exportRoomSystemsSnapshot&&
+              host.ordinaryAssetCommitUnknownFor===WorldSim.prototype.ordinaryAssetCommitUnknownFor&&
+              !host.ordinaryAssetCommitUnknownFor(db,roomId)&&
+              member?.connected===true&&member.userId===actorId&&member.role===role&&runtime.members.get(actorId)===member&&
+              runtime.playerState===RoomRuntime.prototype.playerState&&
+              !!player&&player.id===actorId&&runtime.playerState(actorId)===player&&
+              body.id===actorId&&physics.bodies.get(actorId)===body&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+              terrain.root.current();
+            if(!current())return null;
+            const matches=WorldSim.prototype.exportRoomSystemsSnapshot.call(host).keys.filter(e=>e.key===key);
+            // Old FIFO eviction, reset and unknown current state do not
+            // gain a new permanent reservation from the captured key.
+            return matches.length===1&&matches[0]?.at===at&&current()?at:null;
+          }catch{return null;}
+        });
     }
   }
 
