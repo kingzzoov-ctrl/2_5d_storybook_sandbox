@@ -90,7 +90,8 @@ export function bindOrchardOwnLocalJournalWork<S>(host:OrchardOwnLocalJournalHos
   const store=Object.getPrototypeOf(room)===RoomRuntime.prototype&&room.db instanceof SqliteDb?room.db:null;
   if(!selected||!store||room.id!==selected.roomId||room.ownerId!==selected.ownerId||
      SqliteDb.prototype.connection.call(store)!==selected.raw||room.worldSaveHost!==world||!isOriginalOrchardPersonalFullWorld(world)||
-     (host.mode==='create'?!host.installingCurrent('idle'):!selected.ownsRoom(room,world)||!host.coldCurrent('idle')))
+     (host.mode==='create'?(!selected.installingRoomCurrent(room,world,'idle')||!host.installingCurrent('idle')):
+       !selected.ownsRoom(room,world)||!host.coldCurrent('idle')))
     throw Error('No original selected local Orchard journal room');
   // Fresh construction precedes A's one final Room pin. No live reader or
   // writer can use the same room until that real FileView binding exists.
@@ -108,7 +109,8 @@ export function bindOrchardOwnLocalJournalWork<S>(host:OrchardOwnLocalJournalHos
     readOriginalNodeSqliteNativeTransactionActive(db)===(p==='active')&&
     room===host.nativeRoom&&world===host.nativeWorld&&room.db===adapter&&room.worldSaveHost===world&&
     room.id===scope.roomId&&room.ownerId===ownerId&&world.roomId===room.id&&
-    (file.ownsRoom(room,world)||host.mode==='create'&&host.installingCurrent(p)&&isOriginalOrchardPersonalFullWorld(world))&&
+    (file.ownsRoom(room,world)||host.mode==='create'&&file.installingRoomCurrent(room,world,p)&&
+      host.installingCurrent(p)&&file.installingRoomCurrent(room,world,p))&&
     SqliteDb.prototype.connection.call(adapter)===db;
   const published=(p:Phase)=>!failed&&installed&&driveBound&&(host.mode==='create'||resumeChecked)&&
     native(p)&&file.ownsRoom(room,world)&&file.current(p)&&native(p);
@@ -118,7 +120,8 @@ export function bindOrchardOwnLocalJournalWork<S>(host:OrchardOwnLocalJournalHos
     if(attachingCold)return host.mode==='reopen'&&file.ownsRoom(room,world)&&host.coldCurrent(p)&&native(p);
     return published(p);
   }
-  const selection=Object.freeze({edition:ORCHARD_OWN_LOCAL_EDITION,ownerId,file:host.file,current:localCurrent});
+  const selection=Object.freeze({edition:ORCHARD_OWN_LOCAL_EDITION,ownerId,file:host.file,
+    nativeRoom:room,nativeWorld:world,current:localCurrent});
 
   function actorPin(){
     if(room.status!==RoomStatus.OPEN||room.members.size!==1||world.playerCount!==1)return null;
