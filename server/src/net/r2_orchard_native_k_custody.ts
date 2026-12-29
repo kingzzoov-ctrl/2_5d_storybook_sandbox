@@ -232,9 +232,9 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
         if(!duty||duty.personId!=='r2-orchard-ferryman'||duty.revision!==1||!int(duty.frame)||
            !origin||!equal(origin,a)||origin.j!==j||origin.lastFrame>=duty.frame)
           return deny('need-original-k-ferryman-and-cargo');
-        const cold=observePlayerLedger(db,a.actorId),before=digest(a);
-        if(cold.kind!=='canonical-positive'||!hash(before)||origin.before!==before||
-           cold.ledger.counts.get(163)!==origin.flour||!int(origin.flour,2)||cold.ledger.counts.get(123)!==1)
+        const storedBag=observePlayerLedger(db,a.actorId),before=digest(a);
+        if(storedBag.kind!=='canonical-positive'||!hash(before)||origin.before!==before||
+           storedBag.ledger.counts.get(163)!==origin.flour||!int(origin.flour,2)||storedBag.ledger.counts.get(123)!==1)
           return deny('original-k-two-mill-cargo-unconfirmed');
         const load:OriginalOrchardKLoad=Object.freeze({...a,frame:duty.frame,request,
           bagBefore:before,flourBefore:origin.flour,wheatBefore:1});

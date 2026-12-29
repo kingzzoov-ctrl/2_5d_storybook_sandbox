@@ -118,7 +118,7 @@ function composeOriginalOrchardPrivatePhone(file:SelectedFile,prepared:PreparedO
     }
     return actor.current(h,'idle')&&ready()?result:'unconfirmed' as const;
   }
-  const game:OriginalOwnOrchardPhoneNative<OriginalOrchardOwnerHandle>=Object.freeze({
+  const game=Object.freeze<OriginalOwnOrchardPhoneNative<OriginalOrchardOwnerHandle>>({
     file:file.file,nativeRoom:room,nativeWorld:world,ready,attachOwn:actor.attachOwn,confirmsOwn:actor.confirmsOwn,
     readOwn,observeClosed:actor.observeClosed,
     moveOwn(h,d){if(ready()&&work.mayAdvanceNativeWork())actor.moveOwn(h,d);},

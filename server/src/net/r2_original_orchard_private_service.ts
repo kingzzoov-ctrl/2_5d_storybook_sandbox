@@ -352,7 +352,7 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepa
             (req.headersDistinct.origin===undefined||single(req,'origin')===origin.origin);
         }else{
           const session=controller.localPageSession(req,c,pagePath);
-          allowed=!!session&&!!account(session)&&file?.raw.get('SELECT id FROM main.users WHERE id=?',[file.ownerId])?.id===file.ownerId;
+          allowed=!!session&&!!account(session)&&file!==null&&file.raw.get('SELECT id FROM main.users WHERE id=?',[file.ownerId])?.id===file.ownerId;
         }
         allowed=allowed&&req.socket===c&&!c.destroyed&&ready();
       }
