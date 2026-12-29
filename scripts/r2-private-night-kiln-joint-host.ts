@@ -332,8 +332,20 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
          a.member===proof.member&&a.body===proof.body&&a.frame>=proof.receipt.arrivalFrame)
         returned=proof.receipt;
     }catch{/* Keep the old proved thermal history; the new optional fact is unknown. */}
+    // One explicit local history read can now show the remaining original
+    // evidence without treating the thermal trial as a formal Night chapter.
+    // Lack of a returned receipt is unknown, never proof of a failed walk,
+    // current station, safe path, actor ability or permission to operate.
+    const localWorkStage=Object.freeze({
+      kind:history.vent===null?'heat-recorded' as const:returned===null?
+        'heat-vent-recorded-return-unconfirmed' as const:'heat-vent-own-original-return-recorded' as const,
+      scope:'original-own-local-thermal-history-only' as const,fixedChapter:false as const,
+      durable:false as const,actionAuthorityProved:false as const,transportProved:false as const,
+      publicEntry:false as const,
+    });
     return Object.freeze({...history,ownReturnedToK2:returned,
-      returnRead:returned===null?'unknown' as const:'own-original-local-walk-observed' as const});
+      returnRead:returned===null?'unknown' as const:'own-original-local-walk-observed' as const,
+      localWorkStage});
   }
   function ownsPermission(s:S,cap:NightKilnJointCap){
     return approved()&&lease?.session===s&&lease.caps.has(cap);
