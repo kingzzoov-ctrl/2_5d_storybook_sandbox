@@ -32,7 +32,8 @@ export type OrchardOwnPhoneView=Readonly<{
 type Envelope=Readonly<{type:typeof ORCHARD_OWN_PHONE_INPUT;epoch:string;seq:number}>;
 export type OrchardOwnPhoneInput=Readonly<{type:typeof ORCHARD_OWN_PHONE_INPUT;kind:'hello'}|
   (Envelope&({kind:'view'}|{kind:'move';direction:OrchardOwnDirection}|
-    {kind:'act'|'check'|'settle';command:OrchardOwnCommand}))>;
+    {kind:'act'|'settle';command:OrchardOwnCommand}|
+    {kind:'check';command:OrchardOwnCommand;attemptEpoch:string|null}))>;
 export type OrchardOwnPhoneOutput=Readonly<{type:typeof ORCHARD_OWN_PHONE_OUTPUT;epoch:string}&(
   {kind:'view';view:OrchardOwnPhoneView}|{kind:'wait'}|
   {kind:'result';ref:string;op:OrchardOwnOperation;outcome:OrchardOwnOutcome})>;
@@ -96,9 +97,16 @@ export function readOriginalOrchardPhoneInput(raw:unknown):OrchardOwnPhoneInput|
   if(a.kind==='view'&&keys(a,base))return Object.freeze({...envelope,kind:'view'});
   if(a.kind==='move'&&keys(a,[...base,'direction'])&&member(a.direction,dir))
     return Object.freeze({...envelope,kind:'move',direction:a.direction});
-  if((a.kind==='act'||a.kind==='check'||a.kind==='settle')&&keys(a,[...base,'command'])){
+  if((a.kind==='act'||a.kind==='settle')&&keys(a,[...base,'command'])){
     const command=readOriginalOrchardOwnCommand(a.command);
     if(command)return Object.freeze({...envelope,kind:a.kind,command});
+  }
+  // Read-only selector for a server-known denial from the original C.
+  // A null selector allows only the existing native receipt lookup.
+  if(a.kind==='check'&&keys(a,[...base,'command','attemptEpoch'])&&
+     (a.attemptEpoch===null||originalOrchardPhoneRef(a.attemptEpoch))){
+    const command=readOriginalOrchardOwnCommand(a.command);
+    if(command)return Object.freeze({...envelope,kind:'check',command,attemptEpoch:a.attemptEpoch});
   }
   return null;
 }
