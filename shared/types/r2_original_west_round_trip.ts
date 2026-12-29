@@ -3,6 +3,7 @@
  * a room writer, or a transport permission. */
 import { ORIGINAL_FIRST_CHAPTER_VIEW,readOriginalFirstChapterFrame,originalFirstChapterViewEpoch,
   type OriginalFirstChapterView } from './r2_original_first_chapter_view.ts';
+import { readOriginalCreekD2SelectionView,type OriginalCreekD2SelectionView } from './r2_original_creek_own_d2_post.ts';
 
 export const ORIGINAL_WEST_ROUND_TRIP='original-formal-own-west-first-roundtrip@1' as const;
 export const ORIGINAL_WEST_SCENE='original-formal-own-west-scene@1' as const;
@@ -38,6 +39,8 @@ export type OriginalWestRoundTripFrame=Readonly<{
   type:typeof ORIGINAL_WEST_SCENE;viewEpoch:string;seq:number;
   current:OriginalWestRoundTripScene;ownChapter:OriginalFirstChapterView|null;ack:OriginalWestRoundTripAck|null;
   observationEdition?:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS;
+  /** Only a separately selected truthful same-visit D2 projection. */
+  d2Own?:OriginalCreekD2SelectionView;
 }>;
 type Terminal=Readonly<{type:typeof ORIGINAL_WEST_RESULT;viewEpoch:string;seq:number;ref:string;from:OriginalWestRoundTripLocation}>;
 export type OriginalWestRoundTripResult=Terminal&(
@@ -124,7 +127,8 @@ function readAck(v:unknown):OriginalWestRoundTripAck|null{
 export function readOriginalWestRoundTripFrame(raw:unknown):OriginalWestRoundTripFrame|null{
   const v=parse(raw,10000);
   const keys=['type','viewEpoch','seq','current','ownChapter','ack'];
-  if((!exact(v,keys)&&!exact(v,[...keys,'observationEdition']))||v.type!==ORIGINAL_WEST_SCENE||
+  if((!exact(v,keys)&&!exact(v,[...keys,'observationEdition'])&&
+      !exact(v,[...keys,'observationEdition','d2Own']))||v.type!==ORIGINAL_WEST_SCENE||
       !originalFirstChapterViewEpoch(v.viewEpoch)||!seq(v.seq))return null;
   const current=readOriginalWestRoundTripScene(v.current),ack=v.ack===null?null:readAck(v.ack);
   if(!current||(v.ack!==null&&!ack))return null;
@@ -136,8 +140,11 @@ export function readOriginalWestRoundTripFrame(raw:unknown):OriginalWestRoundTri
   const observes=Object.hasOwn(v,'observationEdition');
   if(observes&&(v.observationEdition!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||current.region!=='creek-bay'||
       current.visit!==1||chapter?.region!=='creek-bay'))return null;
+  const selectedD2=Object.hasOwn(v,'d2Own'),d2=selectedD2?readOriginalCreekD2SelectionView(v.d2Own):null;
+  if(selectedD2&&(!observes||!d2||current.region!=='creek-bay'||current.visit!==1||
+      d2.view!==null&&(d2.view.frame!==current.frame||d2.view.tick!==current.tick)))return null;
   return Object.freeze({type:ORIGINAL_WEST_SCENE,viewEpoch:v.viewEpoch,seq:v.seq,current,ownChapter:chapter,ack,
-    ...(observes?{observationEdition:ORIGINAL_CREEK_FIRST_OBSERVATIONS}:{})});
+    ...(observes?{observationEdition:ORIGINAL_CREEK_FIRST_OBSERVATIONS}:{}),...(d2?{d2Own:d2}:{})});
 }
 /** Exact private observation result; never the crossing terminal/close signal. */
 export function readOriginalWestObservationResult(raw:unknown):OriginalWestObservationResult|null{
