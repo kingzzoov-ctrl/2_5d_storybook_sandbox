@@ -2486,25 +2486,33 @@ export function createNpcSim(
       ((current.x === before.x && current.y === before.y) || !socialSpanBlocked(a, current.x, current.y));
   }
 
-  /** Positive stale contact only. No missing-player, path or range policy
-   * is changed for the old tethered grown adult; no cache is overwritten. */
+  /** Positive stale or original intermediate-blocked contact only. No
+   * missing-player, path or range policy is changed for the same hot-grown
+   * adult; this only refuses false relief and never overwrites the cache. */
   function rejectsStaleHotAdultSocialContact(a: Agent, target: Target,
       before: { id: string; x: number; y: number }, nowMs: number): boolean {
     const read = ordinaryBirthStage?.confirmsHotAdultSocialBody;
     if (read === undefined || ordinaryBirthStage?.roomId !== roomId || a.stage !== 'ADULT' ||
         a.mode !== 'NEAR' || !tethered(a) || a.confirmedBirthNpcId !== a.npcId ||
-        a.gone || !(a.hp > 0) || lodAtTick === stats.ticks || target.refId !== before.id) return false;
+        a.gone || !(a.hp > 0) || target.refId !== before.id) return false;
     try {
       const { x, y } = a;
       if (!sanePoint(x, y) || !sanePoint(before.x, before.y) ||
           playerSnap.filter(p => p.id === before.id).length !== 1 ||
           Math.hypot(before.x - x, before.y - y) > NPC_SOCIAL_CONTACT_REACH) return false;
-      const prior = contactPlayers;
-      const snapshot = prior !== null && prior.tick === stats.ticks ? prior.snapshot : port.players();
+      const atLod = lodAtTick === stats.ticks, prior = contactPlayers;
+      const snapshot = atLod ? playerSnap :
+        prior !== null && prior.tick === stats.ticks ? prior.snapshot : port.players();
       const matches = snapshot.filter(p => p.id === before.id), current = matches[0];
-      if (matches.length !== 1 || !current || !sanePoint(current.x, current.y) ||
-          (current.x === before.x && current.y === before.y) ||
-          !(Math.hypot(current.x - x, current.y - y) > NPC_SOCIAL_CONTACT_REACH)) return false;
+      if (matches.length !== 1 || !current || !sanePoint(current.x, current.y)) return false;
+      const distance = Math.hypot(current.x - x, current.y - y);
+      // Preserve the original #1170 stale-range branch, including its
+      // non-LOD requirement. Within the original range, only the same
+      // original intermediate-cell LOS blocker can disprove contact.
+      const knownAway = !atLod && (current.x !== before.x || current.y !== before.y) &&
+        distance > NPC_SOCIAL_CONTACT_REACH;
+      const knownBlocked = distance <= NPC_SOCIAL_CONTACT_REACH && socialSpanBlocked(a,current.x,current.y);
+      if (!knownAway && !knownBlocked) return false;
       const mark = nativeCraftBirth(a), live = agents;
       if (mark === null) return false;
       const player = Object.freeze({ id: before.id, x: current.x, y: current.y });
@@ -2513,7 +2521,11 @@ export function createNpcSim(
         a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0 && a.behavior === 'SOCIAL' &&
         !a.done && a.target === target && target.refId === before.id && target.x === before.x && target.y === before.y &&
         a.x === x && a.y === y && nowMs >= a.holdUntilMs && nowMs >= a.waitUntilMs;
-      return sameBody() && read(a.npcId, mark.bornAtMs, x, y, player, sameBody) && sameBody();
+      if (!sameBody() || !read(a.npcId, mark.bornAtMs, x, y, player, sameBody) || !sameBody()) return false;
+      // The native proof rechecks the actual same player/body. Re-read only
+      // the existing obstruction for the new positive blocked branch; an
+      // unknown or changed wall cannot become a new reason to deny relief.
+      return knownAway || (knownBlocked && socialSpanBlocked(a,player.x,player.y) && sameBody());
     } catch { return false; } // Unknown evidence keeps the original grown-adult path.
   }
 
