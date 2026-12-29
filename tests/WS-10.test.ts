@@ -428,6 +428,17 @@ test('生产接线12:204 爆破镐经 attackMob 真的能一击敲碎晶甲(EXPL
   const fireRt = fire.mobHost.runtimeOf('mob_beetle_crystal')!;
   fire.attackMob('p1', 'mob_beetle_crystal', { level: 10, weaponId: 713 });
   eq(fireRt.mem.shellBroken ?? 0, 0, '反例:713 火巨剑也不碎壳(看的是 kind,不是伤害量)');
+
+  // 在真实 AI 写入碎壳标记的第一步中断。即使抛的不是 Error，外层也要能合并空事件。
+  const broken = attackWorld('mob_beetle_crystal');
+  const target = broken.mobHost.runtimeOf('mob_beetle_crystal')!;
+  const before = target.hp, errors = broken.mobHost.totals.errors;
+  Object.defineProperty(target.mem, 'shellBroken', { set() { throw null; } });
+  const missed = broken.attackMob('p1', 'mob_beetle_crystal', { level: 10, weaponId: 204 })!;
+  eq(broken.mobHost.totals.errors, errors + 1, '确实进入了一次 AI 异常处理');
+  eq(missed.hpLoss, 0, '失败不报命中伤害');
+  eq(target.hp, before, '碎壳前中断，甲虫未掉血');
+  ok(!missed.events.includes('beetle_shell_broken'), '失败不发布碎壳事件');
 });
 
 test('生产接线13:火灵遇水经 attackMob 真的固化为黑曜石(WATER 可达)', () => {
