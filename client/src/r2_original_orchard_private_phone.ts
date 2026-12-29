@@ -16,7 +16,7 @@ const labels:Record<OrchardOwnWork['op'],string>={
 };
 const phases:Record<OrchardOwnPhoneView['stage'],string>={
   unknown:'当前工序待核',arrival:'G 到岸签到',survey:'H/F 读水阶，M/N 试制动',
-  grow:'在原五田播收，实拾五粒麦',reserve:'到农仓 J 分签并登记',
+  grow:'先取三号田的原麦播下。首株拾得两粒后都播下；先拾其中一株，从这一批再播一粒。再拾另一株和新株，凑齐五粒。别先混批再播，J 才能核实。',reserve:'到农仓 J 分签并登记',
   mill:'分别去 M、N 实磨，登记两单',
   'mill-stopped':'此单已撤。已磨不退，本访不能再续首磨。可用原余粮继续种收。',
   handoff:'到 K 本地交托', 'dry-seal':'后续真 K 当班时干封',
