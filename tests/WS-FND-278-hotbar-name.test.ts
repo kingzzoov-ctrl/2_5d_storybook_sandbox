@@ -62,8 +62,9 @@ class El {
   private readonly listeners = new Map<string, ((ev: Ev) => void)[]>();
   readonly ownerDocument: Doc;
   constructor(doc: Doc) { this.ownerDocument = doc; }
-  get textContent(): string { return this.text; }
-  set textContent(v: string) { this.text = v; if (v === '') this.children = []; }
+  /* 与浏览器一致:父元素读到的是自己加后代的文字(文字卡的字装在卡内的一层里,G57)。 */
+  get textContent(): string { return this.text + this.children.map((c) => c.textContent).join(''); }
+  set textContent(v: string) { this.text = v; this.children = []; }
   appendChild(c: El): El { c.parent = this; this.children.push(c); return c; }
   append(...cs: El[]): void { for (const c of cs) this.appendChild(c); }
   setAttribute(): void { /* 不看 aria */ }
