@@ -298,7 +298,7 @@ test('FND844-11 从镇子到普通草甸原坛，用本人当前地块逐段复�
   let climbed = false;
   for (let i = 0; i < 300 && Math.hypot(me.x - court.x, me.y - court.y) > ALTAR_USE_RANGE; ++i) {
     const leg = read(owner, me, me, store, store);
-    ok(leg !== null && leg.steps >= 1, '不直指实心坛或断在台阶前');
+    ok(leg !== null && (leg.dx === 0) !== (leg.dy === 0), '每次只走一轴，不直指实心坛或断在台阶前');
     const from = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
     const x = me.x + leg!.dx, y = me.y + leg!.dy;
     const cell = overworldCell(world, Math.floor(x), Math.floor(y))!;
@@ -360,6 +360,20 @@ test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙�
   eq(step(), null, '水中木阶');
   blocks.set(east, eastBlock); painted.set(east, eastBlock);
   ok(step() !== null, '恢复干阶');
+  // A straight west push hits the northwest corner even though an oblique
+  // line to the next cell centre fits. Require a checked, short correction.
+  const corner = { x: 219.09375, y: 312.33984375, z: 1 };
+  const open = westBlock.tiles.slice();
+  open[7 * S + 219 % S] = word(0, 2);
+  const widened = { ...westBlock, tiles: open };
+  blocks.set(west, widened); painted.set(west, widened);
+  const shift = read(owner, corner, corner, terrain, display);
+  ok(shift !== null && shift.dx === 0 && shift.dy > 0 && shift.steps === 0, '不向西撞墙，先往地图正南挪');
+  const line = planMainlineHud.firstCourt({ ...hunt, step: 6, stepId: 'boss' }, { ...corner, hp: 1 },
+    court, ALTAR_USE_RANGE, 'carry', mapToStick, shift)!;
+  ok(line.text.includes('轻推 ↘') && !line.text.includes('前段约'), '提示实际摇杆方向，不显示未核的长距离');
+  const aligned = { ...corner, y: corner.y + shift!.dy };
+  ok(read(owner, aligned, aligned, terrain, display)!.dx < 0, '偏移已消除才向西');
   painted.set(west, replace(westBlock, 212, word(0, 2)));
   eq(step(), null, '拆掉原坛后旧路线立即失效');
 });

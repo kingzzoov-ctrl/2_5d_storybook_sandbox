@@ -89,16 +89,34 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
     if (!dry(tile) || groundZOf(tile) !== me.z) return null;
     const start = index(x, y), first = next[start]!;
     if (first < 0) return null;
-    const target = center(first);
-    // At the outer rim, a stand's centre may be in range while the actual
-    // position is still outside. Guide only to that centre in this case.
-    if (!bothWays(me, target, read)) return null;
-    const stride = first - start;
-    let steps = 1;
-    if (stride !== 0) {
-      for (let i = first; next[i] === i + stride; i += stride) ++steps;
+    // Quantizing the vector from an off-centre body to the next cell
+    // centre could send the actual stick straight into a corner. Use one
+    // map axis at a time (exact screen diagonals for this camera).
+    const stride = first - start, horizontal = Math.abs(stride) === 1;
+    const align = (alongX: boolean): AltarLeg | null => {
+      const dx = alongX ? x + .5 - me.x : 0, dy = alongX ? 0 : y + .5 - me.y;
+      if ((!dx && !dy) || !bothWays(me, {x: me.x + dx, y: me.y + dy}, read)) return null;
+      return { dx, dy, steps: 0 };
+    };
+    // At the rim a stand's centre may already be in range but the actual
+    // foot may not. Correct one axis inside this cell, without a run count.
+    if (stride === 0) {
+      const preferX = Math.abs(me.x - x - .5) >= Math.abs(me.y - y - .5);
+      return align(preferX) ?? align(!preferX);
     }
-    return { dx: target.x - me.x, dy: target.y - me.y, steps };
+    // Keep the actual lateral offset. Count only the consecutive steps
+    // rechecked at that offset, stopping before a turn or a blocked corner.
+    let here: Point = me, steps = 0;
+    const target = center(first);
+    for (let i = start; steps < 6 && next[i] === i + stride; i += stride) {
+      const c = center(i + stride);
+      const to = horizontal ? {x: c.x, y: me.y} : {x: me.x, y: c.y};
+      if (!bothWays(here, to, read)) break;
+      here = to;
+      ++steps;
+    }
+    if (steps === 0) return align(!horizontal);
+    return { dx: horizontal ? target.x - me.x : 0, dy: horizontal ? 0 : target.y - me.y, steps };
   };
   return { blocks, leg };
 }

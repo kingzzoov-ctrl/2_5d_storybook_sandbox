@@ -335,6 +335,7 @@ function planFirstCourt(
   if (distance > range) {
     if (mode === 'carry' && leg) {
       const arrow = directionOf(leg.dx, leg.dy, mapToStick);
+      if (leg.steps === 0) return { text: lead + '去祭坛 · 轻推 ' + arrow + ' 对准脚下格中央', done: false };
       return { text: lead + '布丁已备，去祭坛 ' + arrow + ' 前段约' + leg.steps + '格', done: false };
     }
     const hint = mode === 'carry' || mode === 'offer' ? '布丁已备，镇右祭坛 · 路段待核' :
