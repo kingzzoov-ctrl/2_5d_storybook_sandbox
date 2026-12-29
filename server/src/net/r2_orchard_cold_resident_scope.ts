@@ -1,8 +1,11 @@
 /** Existing native residents for the explicitly selected, separate own
  * Orchard cold file. This module does not install, migrate or save a row. */
 import { createHash } from 'node:crypto';
-import { readOriginalNodeSqliteNativeTransactionActive,
-  R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,readOriginalNodeSqliteNativeTransactionActive,
+  R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb } from '../db/driver.sqlite.ts';
+import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile,
+  type OriginalOrchardPrivateFile } from '../db/r2_original_orchard_private_file.ts';
+import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import { LIVING_WORLD_DDL, LIVING_WORLD_MIGRATION_NAME } from '../db/livingworld_schema.ts';
 import { checksumOf, LIVING_WORLD_MIGRATION_VERSION } from '../db/repo.ts';
 import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
@@ -15,21 +18,24 @@ import { BaseFluid, Elevation, packTile } from '../../../shared/types/tile.ts';
 import { buildOrchardMillRaces, ORCHARD_CHAPTER, ORCHARD_MAP } from '../world/chapters/orchard_valley_scene.ts';
 import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
 import { readOriginalOrchardAppointmentRows } from './r2_orchard_shifts.ts';
-import type { RoomRuntime } from './room.ts';
+import { RoomRuntime } from './room.ts';
 import { isNight as isNightAtClock } from '../wiring/components.ts';
 
 export const ORIGINAL_ORCHARD_COLD_RESIDENT_EDITION='orchard-valley-own-local-cold@1';
-type ResidentCutIdentity=Readonly<{
-  ownerId:string;
+type ResidentSelectedFile=Readonly<{
+  file:OriginalOrchardPrivateFile; ownerId:string; nativeRoom:RoomRuntime;
+}>;
+type ResidentCutIdentity=ResidentSelectedFile&Readonly<{
   installation:string;
   frame:number;
-  /** Trusted Host's exact selected file/owner/outer root proof, never a wire field. */
+  /** Additional Host phase check; it cannot replace authentic File A. */
   current(phase:'idle'|'active'):boolean;
 }>;
 export type OriginalOrchardColdResidents=ResidentCutIdentity&Readonly<{image:string}>;
+type OriginalOrchardResidentCapture=ResidentCutIdentity&Readonly<{captureRoot:object}>;
 export type OriginalOrchardResidentTerminal=Readonly<{
-  ownerId:string; room:RoomRuntime;
-  /** Host's actual ownsOriginalOrchardPrivateWorldRoot(root,'capture',world). */
+  file:OriginalOrchardPrivateFile; ownerId:string; room:RoomRuntime;
+  /** Additional Host cut check; File A's actual active root is separate. */
   ownsCaptureRoot(root:object):boolean;
 }>;
 
@@ -79,25 +85,73 @@ const validCount=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInte
 const identityOrder=['r2-orchard-ferryman','r2-orchard-hezi','r2-orchard-laojiang'] as const;
 type Def=Readonly<Pick<NpcDef,'id'|'name'|'home'>>;
 
+// Canonical issued ORCHARD_FIRST_ROSTER @1: exact three original adult
+// definitions, homes, original order and lines. No circular eager import
+// of that roster's constructor, and no configurable new role population.
+export const originalOrchardResidentRosterSeal=(seal:string):boolean=>
+  createHash('sha256').update(seal).digest('hex')=== 'ab7acac321ab8a64baababab35c3d54ea410a6a80b0330d389c0e7719898fd31';
+
+function selectedResidentFile<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
+    scope:R2NativeResidentRoomScope,identity:ResidentSelectedFile){
+  const {db,world,room,installation}=host,actual=identity.nativeRoom;
+  const selected=readOriginalOrchardPrivateFile(identity.file);
+  return selected&&selected.raw===db&&selected.installation===installation&&selected.ownerId===identity.ownerId&&
+    selected.roomId===room&&selected.worldSaveId===scope.worldSaveId&&selected.saveEpoch===scope.saveEpoch&&
+    scope.worldNamespace==='storybook-r2'&&scope.contentRevision===R2_REGION_CONTENT_REVISION&&
+    scope.roomId===room&&scope.regionKey===ORCHARD_CHAPTER&&scope.mapVersion===ORCHARD_MAP&&
+    hasOriginalNodeSqliteAdapter(db)&&isOriginalOrchardPrivateNativeRaw(db)&&
+    SqliteDb.prototype.connection.call(adapter)===db&&Object.getPrototypeOf(actual)===RoomRuntime.prototype&&
+    actual.db===adapter&&actual.worldSaveHost===world&&actual.id===room&&actual.state.roomId===room&&
+    actual.ownerId===identity.ownerId&&world.roomId===room?selected:null;
+}
+
+/** Only the real new selected file can use the otherwise legacy roster
+ * installer. Before Room pinning, the authentic installing header is valid
+ * solely for a still unpublished original room at frame zero. */
+export function originalOrchardResidentSelectedPhase<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
+    scope:R2NativeResidentRoomScope,identity:ResidentSelectedFile,phase:'idle'|'active',
+    kind:'installing'|'live'|'live-or-installing'='live'):boolean {
+  try{
+    const selected=selectedResidentFile(host,adapter,scope,identity),w=host.world,room=identity.nativeRoom;
+    const native=()=>readOriginalNodeSqliteNativeTransactionActive(host.db)===(phase==='active')&&
+      host.db.isTransactionActive?.()===(phase==='active');
+    if(!selected||!native())return false;
+    return (kind!=='installing'&&selected.ownsRoom(room,w)&&selected.current(phase)||
+      kind!=='live'&&room.members.size===0&&w.playerCount===0&&w.physics.bodies.size===0&&w.frame===0&&
+      selected.installingRoomCurrent(room,w,phase))&&native();
+  }catch{return false;}
+}
+
 export function pinOriginalOrchardColdResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
     scope:R2NativeResidentRoomScope,defs:readonly Def[],seal:string,cold:OriginalOrchardColdResidents){
   return pinExistingOriginalOrchardResidents(host,adapter,scope,defs,seal,cold,false);
 }
 export function pinOriginalOrchardTerminalResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
-    scope:R2NativeResidentRoomScope,defs:readonly Def[],seal:string,terminal:ResidentCutIdentity){
+    scope:R2NativeResidentRoomScope,defs:readonly Def[],seal:string,terminal:OriginalOrchardResidentCapture){
   return pinExistingOriginalOrchardResidents(host,adapter,scope,defs,seal,terminal,true);
 }
 
 function pinExistingOriginalOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
-    scope:R2NativeResidentRoomScope,defs:readonly Def[],seal:string,identity:ResidentCutIdentity,capture:boolean){
+    scope:R2NativeResidentRoomScope,defs:readonly Def[],seal:string,identity:OriginalOrchardColdResidents|OriginalOrchardResidentCapture,capture:boolean){
   const {db,world,room,installation}=host,{ownerId,frame}=identity;
+  const selected=selectedResidentFile(host,adapter,scope,identity);
+  if(!selected||!Object.isFrozen(identity)||!originalOrchardResidentRosterSeal(seal)||
+     !selected.ownsRoom(identity.nativeRoom,world)||
+     (capture?!('captureRoot' in identity):!('image' in identity)))return null;
+  const branded=selected;
+  function trustedCut(){
+    return branded.ownsRoom(identity.nativeRoom,world)&&
+      (capture?'captureRoot' in identity&&branded.current('active')&&
+        ownsOriginalOrchardPrivateWorldRoot(identity.captureRoot,'capture',world,db):
+        branded.terminalConfirmed());
+  }
   const ids=defs.map(d=>d.id).sort(),{grid,fluid,physics}=world;
   const actualPhase=(active:boolean)=>readOriginalNodeSqliteNativeTransactionActive(db)===active&&db.isTransactionActive?.()===active;
   if(!token(ownerId)||!token(installation)||identity.installation!==installation||!validCount(frame)||
      scope.worldNamespace!=='storybook-r2'||scope.regionKey!==ORCHARD_CHAPTER||scope.mapVersion!==ORCHARD_MAP||
      scope.roomId!==room||ids.length!==identityOrder.length||ids.some((id,i)=>id!==identityOrder[i])||
      world.sizeCells!==48||world.worldSeed!==743||!world.terrainCollision||
-     SqliteDb.prototype.connection.call(adapter)!==db||!actualPhase(capture))return null;
+     SqliteDb.prototype.connection.call(adapter)!==db||!actualPhase(capture)||!trustedCut())return null;
   const databases=()=>db.all('PRAGMA database_list',[]);
   const file=databases().find(r=>r.name==='main')?.file;
   const dataVersion=()=>db.get('PRAGMA main.data_version',[])?.data_version;
@@ -121,13 +175,24 @@ function pinExistingOriginalOrchardResidents<S>(host:OrchardObservationHost<S>,a
       files.every(r=>r.name==='main'||r.name==='temp')&&actualPhase(active);
   }
   function markerAtCut(){
-    const r=db.all('SELECT edition,installation,owner_id,room_id,state,frame FROM main.r2_original_orchard_own_local_file_v1 LIMIT 2',[]);
-    return r.length===1&&r[0]?.edition===ORIGINAL_ORCHARD_COLD_RESIDENT_EDITION&&
-      r[0].installation===installation&&r[0].owner_id===ownerId&&r[0].room_id===room&&
-      r[0].state===(capture?'live':'terminal')&&(capture||r[0].frame===frame);
+    if(!trustedCut())return false;
+    const r=db.all('SELECT slot,edition,installation,owner_id,room_id,world_save,save_epoch,binding_digest,state,frame,capsule '+
+      'FROM main.'+R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER+' LIMIT 2',[]),row=r[0];
+    if(r.length!==1||row?.slot!==1||row.edition!==ORIGINAL_ORCHARD_COLD_RESIDENT_EDITION||
+       row.installation!==installation||row.owner_id!==ownerId||row.room_id!==room||
+       row.world_save!==branded.worldSaveId||row.save_epoch!==branded.saveEpoch||row.binding_digest!==branded.bindingDigest)
+      return false;
+    if(capture)return row.state==='live'&&row.frame===null&&row.capsule===null&&trustedCut();
+    // File A independently verifies the exact committed physical file,
+    // header/checksum and complete terminal capsule. This lower reader must
+    // attach only its resident section, never a caller-minted lookalike.
+    if(!('image' in identity)||row.state!=='terminal'||row.frame!==frame||typeof row.capsule!=='string')return false;
+    const cut:unknown=JSON.parse(row.capsule);
+    return Array.isArray(cut)&&cut.length===8&&cut[0]===frame&&cut[5]===identity.image&&
+      JSON.stringify(cut)===row.capsule&&trustedCut();
   }
   const phase=capture?'active':'idle';
-  if(!identity.current(phase)||!physical(capture)||!markerAtCut())return null;
+  if(!identity.current(phase)||!physical(capture)||!markerAtCut()||!trustedCut())return null;
   const schemaVersion=()=>db.get('PRAGMA main.schema_version',[])?.schema_version;
   let nativeSchemaVersion=schemaVersion();
   const rows=schema(), schemaKey=JSON.stringify(rows);
@@ -150,7 +215,9 @@ function pinExistingOriginalOrchardResidents<S>(host:OrchardObservationHost<S>,a
   }
   function pinned(active:boolean){
     try{
-      if(!physical(active)||!exactCurrentSchema()||JSON.stringify(migration())!==JSON.stringify(migrations))return false;
+      const trusted=()=>branded.ownsRoom(identity.nativeRoom,world)&&
+        (branded.current(active?'active':'idle')||!capture&&!active&&branded.terminalConfirmed());
+      if(!trusted()||!physical(active)||!exactCurrentSchema()||JSON.stringify(migration())!==JSON.stringify(migrations))return false;
       const owner=db.all('SELECT id FROM main.users LIMIT 2',[]);
       const roomRow=db.get('SELECT id,owner_id FROM main.rooms WHERE id=?',[room]);
       const marker=db.all('SELECT singleton,map_version FROM main.'+regional+' LIMIT 2',[]);
@@ -166,7 +233,7 @@ function pinExistingOriginalOrchardResidents<S>(host:OrchardObservationHost<S>,a
         pin[0].content_revision===scope.contentRevision&&pin[0].world_save===scope.worldSaveId&&
         pin[0].save_epoch===scope.saveEpoch&&pin[0].region_key===scope.regionKey&&pin[0].map_version===scope.mapVersion&&
         plans.length===1&&plans[0]?.room_id===room&&plans[0].resident_count===ids.length&&reservations.length===ids.length&&
-        reservations.every((r,i)=>r.npc_id===ids[i]&&r.room_id===room)&&physical(active);
+        reservations.every((r,i)=>r.npc_id===ids[i]&&r.room_id===room)&&physical(active)&&trusted();
     }catch{return false;}
   }
 
