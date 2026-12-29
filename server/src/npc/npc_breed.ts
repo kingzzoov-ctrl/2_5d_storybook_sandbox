@@ -1017,6 +1017,60 @@ function readBornArchive(
   }
 }
 
+/** Positive, settled dual-row conflict for a not-yet-admitted original born resident.
+ * This private ordinary-file roster read must not retire a body, begin a root,
+ * write or release a bed. A mere genealogy row (including a parent's) is not
+ * a current proof, and the old exclusive archive reader keeps its absent-live rule. */
+export function confirmsOrdinaryBornRosterRetiredConflict(
+  store: LivingWorldStore, roomId: string, live: NpcRow,
+): boolean {
+  if (roomId !== 'play' || live.roomId !== roomId) return false;
+  const conn = birthArchiveConnection(store, roomId);
+  if (conn === undefined) return false;
+  const phase = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, roomId, conn, false);
+  try {
+    if (!phase() || Object.hasOwn(live.state, 'life')) return false;
+    const birth = readForwardResidentBirth(live), bed = readBreedState(live.state).bed;
+    if (birth === undefined || bed === undefined || live.homeRoomId !== bed.homeRoomId) return false;
+    const slot = nativeBedSlot(bed);
+    if (slot === null || bed.bedKey !== 'bed@' + slot.x + ',' + slot.y + '#' + slot.slot) return false;
+    const dataVersion = conn.get('PRAGMA main.data_version', [])?.data_version;
+    const schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
+    if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+        typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion) ||
+        originalNativeRetireSchema(store, conn, roomId, false) !== 'current') return false;
+    // One native image must contain the exact original live row, its own
+    // exclusive cold genealogy row and the private committed retirement proof.
+    // No lazy writer, old archive reader or parent's genealogy is consulted.
+    const select = () => conn.get(`SELECT n.npc_id,n.room_id,n.stage,n.name,n.home_room_id,n.state_json,n.parents_json,
+      g.room_id AS cold_room,g.name AS cold_name,g.archived_at AS cold_at,g.parents_json AS cold_parents,
+      a.room_id AS proof_room,a.born_at_ms,a.archived_at_ms,a.exit_kind,
+      a.parent_a_seat,a.parent_a_person,a.parent_b_seat,a.parent_b_person
+      FROM main.npcs n JOIN main.npc_genealogy g ON g.npc_id=n.npc_id
+      JOIN main.${BORN_ARCHIVE} a ON a.birth_npc_id=n.npc_id
+      WHERE n.npc_id=? AND n.room_id=?`, [live.npcId, roomId]);
+    const row = select();
+    if (row === undefined || row.npc_id !== live.npcId || row.room_id !== roomId ||
+        row.stage !== live.stage || row.name !== live.name || row.home_room_id !== bed.homeRoomId ||
+        row.state_json !== encodeOriginalLivingWorldNpcState(live.state) ||
+        row.parents_json !== JSON.stringify(live.parents) ||
+        row.cold_room !== roomId || row.cold_name !== live.name || row.cold_parents !== row.parents_json ||
+        row.proof_room !== roomId || row.born_at_ms !== birth.bornAtMs ||
+        row.exit_kind !== 'retired' || row.cold_at !== row.archived_at_ms ||
+        !mayArchiveBirthAt(birth, row.archived_at_ms, 'retired')) return false;
+    const [a, b] = birth.parents;
+    if (row.parent_a_seat !== a.seatId || row.parent_a_person !== a.personId ||
+        row.parent_b_seat !== b.seatId || row.parent_b_person !== b.personId) return false;
+    const again = select();
+    return again !== undefined && Object.keys(again).length === Object.keys(row).length &&
+      Object.keys(row).every(key => again[key] === row[key]) &&
+      originalNativeRetireSchema(store, conn, roomId, false) === 'current' &&
+      conn.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+      conn.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && phase();
+  } catch { return false; } // An uncertain or other archive is not a positive conflict.
+}
+
 /** Private existing archive only; neither a retirement writer nor a succession proof. */
 export function confirmsCommittedOrdinaryBornRetirement(
   store: LivingWorldStore, roomId: string, npcId: string, bornAtMs: number, atMs: number,
