@@ -1,5 +1,7 @@
 # R2 当前交付路线 · 2026-12-28（UTC+8）
 
+**12-29 11:32（UTC+8）六路恢复：** 实际主干 `dc2590ce`，保留 #1175 后外部 56 个提交（含客户端、原玩法、文档和测试源码；本轮未运行）。12-28 23:42/23:43 用户窄批准仅原三种普通墙的穿山甲原碰撞及新独立河原私档本人本地完整链和原五田冷续作。旧选版不迁移、不改旧规则、不补发粮或奖励；不开放普通入口、运输、测试、美术或部署。R2 正常入口 0/9，任务板仍 9/61。
+
 以实际主干 [#1121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1121) `1f0df6f2` 为本轮清点基线；本轮已合 [#1115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1115) 本人溪湾两处原观察、[#1116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1116) 固定 #513 本人仓储及世代重置保护、[#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 现有规则修复、[#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 河原原里程碑读口，以及 #1121 原 #201 石斧确定双超预拒、30 级实际入账经验回执。源代码已合、原选项存在、实际房间安装/启用、真机验收是四个不同阶段。当前任务板仍 9/61，正常玩家 R2 入口 0/9；这份路线不新增任何授权、不勾卡、不恢复两个已暂停整包，不运行测试、构建或启用，不制作美术资产。
 
 **11:35 续进（实际主干 #1124 `3e033dfb`）：** [#1123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1123) 同一旧受信几何读内补 H→M、J→N、H→F 的三条原站内参考；[#1124](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1124) 已合现有 #1051 私有，本人同一原生访次内部七组站点组合读。只核调用者已有原号、当访章和所披露的 J、两实磨、K 与干封回执；已明确释放的 J 可保原同访历史，不恢复占用。居民是被动位置显示，非当前真实出勤；不证明隐藏 K 付款对照、当前库存、行动许可、通行或运输。现有操作/未知回读保持，未接手机、冷续作、启用或测试。 同版真实手机及冷续作的新选择仍待批准。
