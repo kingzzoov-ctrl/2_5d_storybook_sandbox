@@ -11,7 +11,14 @@ import * as THREE from 'three';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
-import { overworld, SPAWN_POINT } from '../shared/world/overworld.ts';
+import { ClientChunkStore, type StoredChunk } from '../client/src/net/chunk_store.ts';
+import { createFirstAltarTrail } from '../client/src/ui/first_altar_trail.ts';
+import { terrainChunkKey } from '../shared/net/terrain.ts';
+import { CHUNK_SIZE as S, BaseFluid, packTile } from '../shared/types/tile.ts';
+import { Landmark } from '../shared/world/landmarks.ts';
+import { floorSlotOfId } from '../shared/world/design.ts';
+import { STAIR_OBJS, groundZOf } from '../shared/world/passable.ts';
+import { overworld, overworldCell, SPAWN_POINT } from '../shared/world/overworld.ts';
 import { planCamps, CAMP_WAKE_DIST, CAMP_RADIUS, CAMP_SPAWN_MIN_PLAYER_DIST } from '../server/src/mobs/camps.ts';
 import { FIRST_HUNT_CAMPS, planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
 import { ALTAR_PLACES, ALTAR_USE_RANGE } from '../client/src/stage/altar_offering.ts';
@@ -271,6 +278,90 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
   fresh = true;
   ok(read().text.includes('「攻」') && !read().done, '布丁已不在包里，当前选择可提示，不代通关');
   step.done = true; eq(read(), null, '完成帧优先');
+});
+
+test('FND844-11 从镇子到普通草甸原坛，用本人当前地块逐段复核台阶与落脚', () => {
+  const world = overworld(), store = new ClientChunkStore();
+  for (let cy = 15; cy <= 20; cy++) for (let cx = 12; cx <= 16; cx++) {
+    const tiles = new Uint32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const start = (cy * S + y) * world.size + cx * S;
+      tiles.set(world.tiles.subarray(start, start + S), y * S);
+    }
+    store.applyFrame({wireVersion: 1, bytesConsumed: 0, chunks: [{ cx, cy, version: 1, tiles }]});
+  }
+  const court = ORDINARY_MEADOW_BOBO_P1, owner = {};
+  const read = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const me = { ...SPAWN_POINT, z: 0 };
+  eq(read(owner, me, me, store, store), null, '没交画面的地块不能带路');
+  store.clearDirty();
+  let climbed = false;
+  for (let i = 0; i < 300 && Math.hypot(me.x - court.x, me.y - court.y) > ALTAR_USE_RANGE; ++i) {
+    const leg = read(owner, me, me, store, store);
+    ok(leg !== null && leg.steps >= 1, '不直指实心坛或断在台阶前');
+    const from = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
+    const x = me.x + leg!.dx, y = me.y + leg!.dy;
+    const cell = overworldCell(world, Math.floor(x), Math.floor(y))!;
+    const z = groundZOf(cell);
+    if (z > me.z) {
+      ok(STAIR_OBJS.has(from.obj), '升高必须从真阶出发');
+      climbed = true;
+    }
+    Object.assign(me, { x, y, z });
+  }
+  ok(climbed && me.z === court.deckZ && Math.hypot(me.x - court.x, me.y - court.y) <= ALTAR_USE_RANGE,
+    '到达祭坛附近的同层站位');
+  eq(read(owner, me, me, store, store), null, '进入本人原提示卡范围即停');
+});
+
+test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙和拆坛均不得借旧路', () => {
+  const court = ORDINARY_MEADOW_BOBO_P1;
+  const read = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const blocks = new Map<string, StoredChunk>();
+  const owner = {}, me = { x: 225.5, y: 312.5, z: 0 };
+  const word = (obj: number, elev: number, base: number = BaseFluid.GRASS) => packTile({
+    obj, elev, base, floor: floorSlotOfId(302), wire: 0, meta: 0,
+  });
+  for (const cx of [13, 14]) {
+    const key = terrainChunkKey(cx, 19);
+    const tiles = new Uint32Array(S * S).fill(word(351, 1));
+    for (let x = 212; x <= 225; ++x) {
+      if (Math.floor(x / S) !== cx) continue;
+      tiles[8 * S + x % S] = word(x === 212 ? Landmark.ALTAR : x === 224 ? 377 : 0, x < 224 ? 2 : 1);
+    }
+    blocks.set(key, { key, cx, cy: 19, version: 1, tiles });
+  }
+  const west = terrainChunkKey(13, 19), east = terrainChunkKey(14, 19);
+  const westBlock = blocks.get(west)!, eastBlock = blocks.get(east)!;
+  const painted = new Map(blocks);
+  const terrain = { get: (key: string) => blocks.get(key) };
+  const display = { get: (key: string) => painted.get(key), dirty: () => [] as string[] };
+  const step = () => read(owner, me, me, terrain, display);
+  blocks.delete(west);
+  eq(step(), null, '本代西块缺失，不借旧图');
+  blocks.set(west, westBlock);
+  ok(step()?.dx === -1, '补块后从真阶上台');
+  eq(read(owner, me, { ...me, x: 224.5 }, terrain, display), null, '画面脚格不同');
+  me.z = 1; eq(step(), null, '悬空'); me.z = 0;
+  me.x = 225.9; eq(step(), null, '压墙退出豁免不是正向证据'); me.x = 225.5;
+  const replace = (block: StoredChunk, x: number, tile: number) => {
+    const tiles = block.tiles.slice();
+    tiles[8 * S + x % S] = tile;
+    const newer = { ...block, tiles };
+    blocks.set(block.key, newer);
+    return newer;
+  };
+  const identical = replace(eastBlock, 224, word(377, 1));
+  eq(step(), null, '即使内容相同也要等新块交给画面');
+  painted.set(east, identical); ok(step() !== null, '重新核对');
+  painted.set(east, replace(eastBlock, 224, word(0, 1)));
+  eq(step(), null, '只有下台可行，不能倒推上台');
+  painted.set(east, replace(eastBlock, 224, word(377, 1, BaseFluid.SHALLOW_WATER)));
+  eq(step(), null, '水中木阶');
+  blocks.set(east, eastBlock); painted.set(east, eastBlock);
+  ok(step() !== null, '恢复干阶');
+  painted.set(west, replace(westBlock, 212, word(0, 2)));
+  eq(step(), null, '拆掉原坛后旧路线立即失效');
 });
 
 report('WS-FND-844-screen-relative-move');
