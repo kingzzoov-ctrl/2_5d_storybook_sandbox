@@ -1,6 +1,7 @@
 /** Optional first-day appointments. Only physical attendance is reported.
  * Nothing here selects a player's fixed step, moves grain or opens a mill. */
 import { pinOrchardFoot } from './r2_orchard_foot.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { TICK_HZ } from '../../../shared/types/physics.ts';
 import { CHUNK_W } from '../world/chunk.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
@@ -27,6 +28,24 @@ const plans={
 const role=(desk:Desk):R2ResidentRoleKey=>`orchard-valley:${plans[desk].id}`;
 const scales:OrchardCell=[11,8];
 const waiting=(reason:string)=>Object.freeze({status:'waiting' as const,reason});
+
+/** Exact original appointed-role rows, not current physical attendance. */
+export function readOriginalOrchardAppointmentRows(db:SqlConnection,scope:R2NativeResidentRoomScope,frame:number){
+  try{
+    const raw=db.all('SELECT * FROM main.r2_resident_role_journal_v1 ORDER BY role_key COLLATE BINARY LIMIT 5',[]);
+    const clock=Math.floor(frame*1000/TICK_HZ), issued=raw[0]?.issued_at;
+    const known=Number.isSafeInteger(frame)&&frame>=0&&raw.length===desks.length&&typeof issued==='number'&&
+      Number.isSafeInteger(issued)&&Number.isSafeInteger(clock)&&issued>=0&&issued<=clock&&desks.every(d=>{
+      const rows=raw.filter(r=>r.role_key===role(d)), r=rows[0];
+      return rows.length===1&&r?.world_namespace===scope.worldNamespace&&r.content_revision===scope.contentRevision&&
+        r.world_save===scope.worldSaveId&&r.save_epoch===scope.saveEpoch&&r.region_key===ORCHARD_CHAPTER&&
+        r.map_version===ORCHARD_MAP&&r.room_id===scope.roomId&&r.revision===1&&r.issued_at===issued&&
+        r.kind==='appoint'&&r.subject===plans[d].person&&r.holder===plans[d].person&&
+        r.delegate===null&&r.delegate_instance===null&&r.until_ms===null;
+    });
+    return known?raw:null;
+  }catch{return null;}
+}
 
 export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2NativeResidentRoomScope,
     dry:(x:number,y:number)=>boolean,cold?:NonNullable<ReturnType<typeof pinOriginalOrchardColdResidents>>){
@@ -130,20 +149,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
   };
 
   function originalColdAppointments(){
-    if(!cold)return false;
-    try{
-      const raw=db.all('SELECT * FROM main.r2_resident_role_journal_v1 ORDER BY role_key COLLATE BINARY LIMIT 5',[]);
-      const clock=Math.floor(w.frame*1000/TICK_HZ), issued=raw[0]?.issued_at;
-      return raw.length===desks.length&&typeof issued==='number'&&Number.isSafeInteger(issued)&&
-        Number.isSafeInteger(clock)&&issued>=0&&issued<=clock&&desks.every(d=>{
-        const rows=raw.filter(r=>r.role_key===role(d)), r=rows[0];
-        return rows.length===1&&r?.world_namespace===scope.worldNamespace&&r.content_revision===scope.contentRevision&&
-          r.world_save===scope.worldSaveId&&r.save_epoch===scope.saveEpoch&&r.region_key===ORCHARD_CHAPTER&&
-          r.map_version===ORCHARD_MAP&&r.room_id===scope.roomId&&r.revision===1&&r.issued_at===issued&&
-          r.kind==='appoint'&&r.subject===plans[d].person&&r.holder===plans[d].person&&
-          r.delegate===null&&r.delegate_instance===null&&r.until_ms===null;
-      });
-    }catch{return false;}
+    return cold!==undefined&&readOriginalOrchardAppointmentRows(db,scope,w.frame)!==null;
   }
   const committedColdShiftBoot=()=>cold?.boot()===true&&originalColdAppointments()&&cold.boot();
 
