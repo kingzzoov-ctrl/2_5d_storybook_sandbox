@@ -4,7 +4,10 @@ import { bindOrchardCrops, type OrchardJHost } from './r2_orchard_crop_cycle.ts'
 import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { createHash } from 'node:crypto';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
-import { observePlayerLedger } from '../db/repo.ts';
+import { observePlayerLedger, RoomRole, RoomStatus } from '../db/repo.ts';
+import { mayReadPrivateOrchardCropFile, ownsPrivateOrchardCropRoot, privateOrchardCropSchema, readPrivateOrchardCropImage,
+  writePrivateOrchardCropImage, type OrchardPrivateColdCropBinding,
+  type OrchardPrivateCropPhase } from './r2_orchard_private_crop_checkpoint.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { FIRST_WHEAT, ORCHARD_MAP, ORCHARD_FIELDS } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState, type FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -29,8 +32,16 @@ type Context<S> = {
   grainReservation?:OrchardJHost<S>;
   ownsNativeMillRoot?(s:S,root:object,side:'west'|'east'):boolean;
   ownsStoryJRoot?(s:S,root:OrchardChapterRoot,step:3|4,a?:Seat):boolean;
+  privateCold?:OrchardPrivateColdCropBinding;
 };
 const table='r2_orchard_first_wheat_v1';
+const wheatDdl=`CREATE TABLE ${table} (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), installation TEXT NOT NULL, world_save TEXT NOT NULL,
+      save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,room_id TEXT NOT NULL,map TEXT NOT NULL,
+      fields TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,fx INTEGER NOT NULL,fy INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('ready','taken')),actor TEXT,visit INTEGER,request TEXT,
+      before_hash TEXT,after_hash TEXT
+    ) STRICT`;
 const {soil:[x,y],foot:[fx,fy]}=FIRST_WHEAT;
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const unknown=()=>deny('wheat-commit-unconfirmed');
@@ -48,6 +59,9 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
   const scope=columns.map(name=>name+'=?').join(' AND ');
   const args=Object.values(origin);
   let held:Held|null=null,busy=false;
+  const selection=ctx.privateCold;
+  const cold=selection?Object.freeze({db,room,world:w,installation,binding:selection}):null;
+  let privateColdAttempted=false;
   function digest(actor:string){
     const value=store.get('users',{id:actor})?.inventory_json;
     if(typeof value!=='string')throw Error('Missing original wheat ledger');
@@ -76,13 +90,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
   function install(){
     crops.install();
     if(!active())throw Error('No installation transaction');
-    db.exec(`CREATE TABLE ${table} (
-      slot INTEGER PRIMARY KEY CHECK(slot=1), installation TEXT NOT NULL, world_save TEXT NOT NULL,
-      save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,room_id TEXT NOT NULL,map TEXT NOT NULL,
-      fields TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,fx INTEGER NOT NULL,fy INTEGER NOT NULL,
-      state TEXT NOT NULL CHECK(state IN ('ready','taken')),actor TEXT,visit INTEGER,request TEXT,
-      before_hash TEXT,after_hash TEXT
-    ) STRICT`);
+    db.exec(wheatDdl);
     if(db.run(`INSERT INTO ${table}(slot,${columns.join(',')},state)
       VALUES(1,${columns.map(()=>'?').join(',')},'ready')`,args).changes!==1||read()!==null)
       throw Error('Unknown initial wheat state');
@@ -230,7 +238,100 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       return !held;
     }catch{return false;}finally{busy=false;}
   }
+  // The logical owner continuity is granted by the newly selected file's
+  // native terminal checkpoint, never by an equal user ID or item count.
+  function coldBody(root:object,phase:OrchardPrivateCropPhase){
+    if(!cold||!selection||held||busy||!ownsPrivateOrchardCropRoot(cold,root,phase))return null;
+    const actor=selection.actorId,physics=w.physics,member=room.members.get(actor),body=physics.bodies.get(actor),
+      frame=w.frame,tick=room.state.meta.tick,grid=w.grid,fluid=w.fluid;
+    const native=room.pinOriginalDetachedLowlandsActor(store,w,actor);
+    if(!native||!member||!body||member.userId!==actor||member.role!==RoomRole.OWNER||body.id!==actor)return null;
+    const sameBody=()=>room.worldSaveHost===w&&room.status===RoomStatus.OPEN&&room.members.size===1&&
+      room.members.get(actor)===member&&member.connected&&member.role===RoomRole.OWNER&&w.physics===physics&&
+      w.physics.bodies.get(actor)===body&&body.id===actor;
+    const bag=()=>{
+      const r=observePlayerLedger(store,actor);
+      if(r.kind!=='canonical-positive'&&r.kind!=='canonical-empty')return null;
+      const hot=room.exportPlayerLedgers().get(actor),saved=r.ledger;
+      const raw=db.get('SELECT inventory_json FROM main.users WHERE id=?',[actor])?.inventory_json;
+      return hot&&hot.total===saved.total&&hot.counts.size===saved.counts.size&&
+        [...hot.counts].every(([id,n])=>saved.counts.get(id)===n)&&typeof raw==='string'?
+          createHash('sha256').update(raw).digest('hex'):null;
+    };
+    const saved=bag();
+    if(saved===null)return null;
+    const physical=()=>sameBody()&&native()&&w.frame===frame&&room.state.meta.tick===tick&&w.grid===grid&&w.fluid===fluid;
+    const valid=()=>!held&&!busy&&physical()&&ownsPrivateOrchardCropRoot(cold,root,phase)&&bag()===saved&&
+      physical()&&ownsPrivateOrchardCropRoot(cold,root,phase)&&physical();
+    return valid()?{actor,frame,bag:saved,valid,sameBody}:null;
+  }
+  function coldSchema(){
+    const schema=privateOrchardCropSchema(db,table,wheatDdl,0);
+    return schema!==null&&db.get(`SELECT count(*) AS n FROM main.${table}`,[])?.n===1?schema:null;
+  }
+  function captureInOwnerRoot(root:object):string|null{
+    try{
+      const session=coldBody(root,'capture'),schema=session&&coldSchema();
+      if(!session||!schema)return null;
+      const r=read(),sameVisit=r===null||(r.actorId===session.actor&&r.visit===2);
+      if(!sameVisit||(r===null?!original(session.actor):!issued||!matches(r,issued)||plant!==undefined))return null;
+      const current=r&&issued?{...r,sameSingletonBody:issued.sameSingletonBody,initialLots}:null;
+      const single=current?.sameSingletonBody?.()===true,initial=single&&initialLots?.()===true;
+      const crop=crops.privateCold?.capture(root,current);
+      if(!crop||!session.valid()||coldSchema()!==schema)return null;
+      const raw=writePrivateOrchardCropImage({installation,room:room.id,actor:session.actor,visit:2,frame:session.frame,
+        bag:session.bag,schema,natural:r?[r.request,r.before,r.after]:null,single,initialLots:initial,crops:crop});
+      return readPrivateOrchardCropImage(raw)!==null?raw:null;
+    }catch{return null;}
+  }
+  function resumeInOwnerRoot(root:object,image:unknown):boolean{
+    if(privateColdAttempted||plant||issued||initialLots)return false;
+    try{
+      const session=coldBody(root,'resume'),saved=readPrivateOrchardCropImage(image);
+      if(!session||!saved||saved.installation!==installation||saved.room!==room.id||saved.actor!==session.actor||
+         saved.frame!==session.frame||saved.bag!==session.bag||coldSchema()!==saved.schema)return false;
+      const r=read();
+      const exact=r?!!saved.natural&&r.actorId===saved.actor&&r.visit===saved.visit&&
+        r.request===saved.natural[0]&&r.before===saved.natural[1]&&r.after===saved.natural[2]:saved.natural===null;
+      if(!exact||!clear(r?0:123)||!session.valid())return false;
+      privateColdAttempted=true;
+      if(!r){
+        const native=chunk();
+        if(!native)return false;
+        plant=native;
+        version=native.version;
+      }else{
+        issued={...r,sameSingletonBody:saved.single?session.sameBody:undefined};
+        if(saved.initialLots){
+          const pin=room.pinOrchardLots(session.actor);
+          if(!pin())return false;
+          initialLots=pin;
+        }
+      }
+      if(crops.privateCold?.resume(root,issued?{...issued,initialLots}:null,saved.crops,session.sameBody)!==true||
+         !session.valid()||coldSchema()!==saved.schema)return false;
+      const confirmed=read();
+      return r===null?confirmed===null&&original(session.actor):matches(confirmed,r)&&plant===undefined;
+    }catch{return false;}
+  }
+  function readOwnFirstSource(s:S):'verified-ready'|'verified-taken'|null{
+    if(!cold||!selection||held||busy||!idle()||!mayReadPrivateOrchardCropFile(cold))return null;
+    try{
+      const a=ctx.seat(s,false),frame=w.frame;
+      if(a?.actorId!==selection.actorId||a.visit!==selection.visit||coldSchema()===null)return null;
+      const native=room.pinOriginalDetachedLowlandsActor(store,w,a.actorId);
+      if(!native)return null;
+      const r=read(),current=()=>!held&&!busy&&native()&&w.frame===frame&&idle()&&same(ctx.seat(s,false),a)&&
+        mayReadPrivateOrchardCropFile(cold)&&native()&&w.frame===frame;
+      if(!current())return null;
+      if(r===null)return original(a.actorId)&&current()?'verified-ready':null;
+      return same(r,a)&&issued!==undefined&&matches(r,issued)&&plant===undefined&&w.grid.objIdAt(x,y)===0&&
+        w.grid.floorIdAt(x,y)===301&&w.fluid.amountAt(x,y)===0&&current()?'verified-taken':null;
+    }catch{return null;}
+  }
+  const readOwnCurrentJ=(s:S)=>!held&&!busy?crops.privateCold?.currentJ(s)??null:null;
   return {install,mount,settleRevoked,ownsActiveJRoot:crops.ownsActiveJRoot,readJForNativeMill:crops.readJForNativeMill,
+    ...(selection?{privateCold:Object.freeze({captureInOwnerRoot,resumeInOwnerRoot,readOwnFirstSource,readOwnCurrentJ})}:{}),
     readJForChapter:crops.readJForChapter,
     actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
 }
