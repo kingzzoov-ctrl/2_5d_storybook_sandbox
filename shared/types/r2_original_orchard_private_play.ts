@@ -9,7 +9,7 @@ const dir=['north','east','south','west'] as const;
 const plain=['file-g','observe-h','observe-f','brake-m','brake-n','file-survey','take-first-wheat',
   'reserve-j','file-j','file-paid-pair'] as const;
 const useJ=['cancel-j','mill-m','mill-n','handoff-k'] as const;
-const stages=['unknown','arrival','survey','grow','reserve','mill','handoff','dry-seal','sealed'] as const;
+const stages=['unknown','arrival','survey','grow','reserve','mill','mill-stopped','handoff','dry-seal','sealed'] as const;
 const conditions=['unknown','empty','growing','ripe','cut'] as const;
 const statuses=['committed','historical','not-run','unconfirmed'] as const;
 
@@ -136,7 +136,8 @@ export function readOriginalOrchardPhoneView(x:unknown):OrchardOwnPhoneView|null
   }
   const held=a.held===null?null:readOriginalOrchardOwnCommand(a.held);
   if(a.held!==null&&!held)return null;
-  if(held&&(a.move||offers.length!==0)||a.stage==='unknown'&&offers.length!==0)return null;
+  if(held&&(a.move||offers.length!==0)||a.stage==='unknown'&&offers.length!==0||
+     a.stage==='mill-stopped'&&offers.some(work=>work.op!=='sow'&&work.op!=='harvest'&&work.op!=='pickup'))return null;
   return Object.freeze({frame:a.frame,x:a.x,y:a.y,move:a.move,terrain:a.terrain,stage:a.stage,
     fields:Object.freeze(fields),bag,offers:Object.freeze(offers),held});
 }
