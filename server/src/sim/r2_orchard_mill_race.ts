@@ -6,7 +6,7 @@ import { CHUNK_W } from '../world/chunk.ts';
 import { CAP } from '../world/fluid.ts';
 import { MILL_RACES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import type { WorldSim } from './world_sim.ts';
-import { bindOrchardLoadedShaft, type OrchardShaftAuthority } from './r2_orchard_loaded_shaft.ts';
+import { bindOrchardLoadedShaft, type OrchardShaftAuthority, type OrchardShaftColdOperation } from './r2_orchard_loaded_shaft.ts';
 
 export type OrchardWheel = keyof typeof MILL_RACES;
 
@@ -23,6 +23,8 @@ export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void, l
   let advanced = -1;
   const nextFrame = { west: 0, east: 0 };
   let failed = false;
+  const cold=loadedAuthority?.privateCold;
+  let coldReady=cold?.mode!=='reopen';
 
   function pin([x, y]: OrchardCell, obj: number) {
     const cx = Math.floor(x / CHUNK_W), cy = Math.floor(y / CHUNK_W);
@@ -59,7 +61,7 @@ export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void, l
   if (!original.west() || !original.east()) throw Error('Invalid Orchard mill installation');
 
   function stroke(side: OrchardWheel) {
-    if (w.frame <= advanced || w.frame < nextFrame[side] || !original[side]()) return null;
+    if (!coldReady || w.frame <= advanced || w.frame < nextFrame[side] || !original[side]()) return null;
     advanced = w.frame;
     nextFrame[side] = advanced + TICK_HZ;
     const { head, pool } = MILL_RACES[side];
@@ -86,5 +88,45 @@ export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void, l
   }
   // Both paths share this exact world's solver, wet restore and frame budget.
   const loaded=bindOrchardLoadedShaft(loadedAuthority,{current,frame:()=>w.frame,pulse:stroke});
-  return Object.freeze({original:current,stroke:(side:OrchardWheel)=>loaded.blocked()?null:stroke(side),loaded});
+  /** The loaded writer owns the exact sealed cut. Retain the old shared
+   * per-frame budget and each side's actual cooldown, never spend new water. */
+  const shaftCold=loaded.privateCold;
+  const safe=(v:unknown,from=0):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=from;
+  function originalBudget(root:object,operation:OrchardShaftColdOperation,at:unknown,left:unknown,right:unknown){
+    const frame=w.frame,paid=cold?.paid(root,operation);
+    if(!paid||!safe(frame)||frame>Number.MAX_SAFE_INTEGER-TICK_HZ||!safe(at,-1)||!safe(left)||!safe(right)||
+       at>frame||left>frame+TICK_HZ||right>frame+TICK_HZ||!current('west')||!current('east')||loaded.blocked())return null;
+    if(at===-1?(left!==0||right!==0||paid.length!==0):
+        (Math.max(left,right)!==at+TICK_HZ||left===right||
+         (left!==0&&left<TICK_HZ)||(right!==0&&right<TICK_HZ)))return null;
+    if(paid.some(r=>r.frame>at||r.frame+TICK_HZ>(r.side==='west'?left:right)))return null;
+    return {frame,at,left,right,same:()=>w.frame===frame&&current('west')&&current('east')&&
+      !loaded.blocked()&&cold?.paid(root,operation)===paid};
+  }
+  const privateCold=shaftCold===undefined||cold===undefined?undefined:Object.freeze({
+    captureInOwnerRoot(root:object){
+      try{
+        const budget=coldReady?originalBudget(root,'capture',advanced,nextFrame.west,nextFrame.east):null;
+        const shaft=budget&&shaftCold.captureInOwnerRoot(root);
+        return budget&&shaft&&budget.same()&&advanced===budget.at&&nextFrame.west===budget.left&&nextFrame.east===budget.right?
+          JSON.stringify(['orchard-mill-race-cut@1',budget.frame,budget.at,budget.left,budget.right,shaft]):null;
+      }catch{return null;}
+    },
+    resumeInOwnerRoot(root:object,image:unknown){
+      try{
+        if(coldReady||advanced!==-1||nextFrame.west!==0||nextFrame.east!==0||
+           typeof image!=='string'||image.length>524288)return false;
+        const raw:unknown=JSON.parse(image);
+        if(!Array.isArray(raw)||raw.length!==6||raw[0]!=='orchard-mill-race-cut@1'||
+           raw[1]!==w.frame||typeof raw[5]!=='string'||JSON.stringify(raw)!==image)return false;
+        const budget=originalBudget(root,'resume',raw[2],raw[3],raw[4]);
+        if(!budget||!budget.same()||!shaftCold.resumeInOwnerRoot(root,raw[5])||!budget.same())return false;
+        advanced=budget.at;nextFrame.west=budget.left;nextFrame.east=budget.right;
+        coldReady=true;
+        return true;
+      }catch{return false;}
+    },
+  });
+  const product=privateCold===undefined?loaded:Object.freeze({...loaded,privateCold});
+  return Object.freeze({original:current,stroke:(side:OrchardWheel)=>loaded.blocked()?null:stroke(side),loaded:product});
 }
