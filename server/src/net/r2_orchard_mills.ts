@@ -50,7 +50,7 @@ function bindMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,ho
     workWriter:OrchardOwnedMillWork<S>|undefined,terracesForChapter:ReadChapterTerraces<S>|undefined,
     own:OwnWheelSource<S>|null){
   const {db,world:w,installation,room}=host;
-  const local=own===null?null:bindOrchardOwnLocalWorkRoot(db,installation,room,own.sameFile);
+  const local=own===null?null:bindOrchardOwnLocalWorkRoot(db,installation,room,own.sameFile,undefined,w);
   const table=local===null?legacyTable:'r2_orchard_own_local_brake_v1',qualified=local===null?table:'main.'+table;
   function currentSeat(s:S){
     const a=host.current(s);
@@ -110,11 +110,12 @@ function bindMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,ho
     {type:'index',name:`sqlite_autoindex_${table}_2`,table,sql:null},
   ],legacyTable);
   function install(){
-    if(!phase('active')||local!==null&&schemaPin!==null)throw Error('No mill installation transaction');
+    if(local===null?!phase('active'):!local.installing('active')||schemaPin!==null)
+      throw Error('No mill installation transaction');
     db.exec(ddl);
     if(local!==null){
       schemaPin=schema();
-      if(!schemaPin||!active())throw Error('Unconfirmed own local brake schema');
+      if(!schemaPin||!local.installing('active')||schema()!==schemaPin)throw Error('Unconfirmed own local brake schema');
     }
   }
   function same(s:S,a:TrustedDawnCreekSeat){
