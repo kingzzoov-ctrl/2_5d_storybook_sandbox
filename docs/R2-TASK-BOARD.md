@@ -83,6 +83,15 @@
 
 ## 当前六路认领
 
+**12-29 12:35（UTC+8）｜实际主干 `44abf231`：** [#1196](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1196) 新选本人原付磨/K/干封真实 A live 业务与原真实冷切口分开；[#1198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1198) 同样约束原章、H/F 和制动原业务、真实选版域、房帧与旧冷读；[#1199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1199) 原五田/J 冷图仅由本人真 A 原生终存全包/原株图恢复，真 live 原业务，删除先前通用 crop 令牌入口。 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200) 河原已批准的新私档本人本地完整链及冷续作**源码总装**已原子合入：真正既有本机账号本人选择、原生 File/World/Room、G 原本地身体、旧五田/18原动作/个人章/真实班岗/双实磨/K/干封、真实终存与冷续作；配置在选档前预检，原会话确定未走旧动作的原回执只按原 epoch/号核查，原正回执优先，未知不重做，真实住民原脑最后同根写；未安装、未运行或开放普通入口。 [#1201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1201) 夜窑既选联合房原 K4→K2 本人真实旧 MOVE/连续帧退回热态证（原 vent、原35边36格，拒错/外力/未知不记），只加历史读、不改行动。 [#1202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1202) 溪湾旧 D2 已真实本人收件且无首水赢家/历史出工时，仅既有通用准备原单的同根写回重试，原真实 U 水动作独立，不接新水权。均已独立源码复核、合入真实 main。正式 R2 正常入口 0/9；九区其它原玩法、个人主线、资产和验收仍未完整。
+
+- [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)｜执行中：`sol_host_1229`｜河原获批源码总装已合；W0 特选真实手机需另裁身份载体，当前不借 Creek formal 来向。接现已批 C1 手机原两观察和首趟往返同人真回读、原明确拒绝不误重放；不添水/其他路权。
+- [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05)｜执行中：`sol_world_1229`｜夜窑原 K4→K2 已合；接潮盐 #856 原 T3/T4 同一现选房原已许可干面 T2/T1 本人实际退回事实，保既有 mask/战斗和水域；不改移动、软锁或交通。
+- [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03)｜执行中：`sol_quest_1229`｜溪湾 D2 原收件前置准备 #1202 已合；核 D3 原已完成真实同帧观察之原首缺准备重读，先核 #1174 是否已覆盖，不冒充旧访/新增水权或手机动作。
+- [R2-CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01)｜执行中：`sol_combat_1229`｜河原原付磨已合；夜窑原铃守卫真本人原挑战、既有警告实送、原命中及真实 HP0 历史证据候选。#612 同源狸猫旧盲目另留审。无扩大伤害/奖励/通关/入口。
+- [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)｜执行中：`sol_economy_1229`｜夜窑原白砖首次实件（原 #503、原 #106×2→#306）此前不含于联合热风选择，当前待用户窄裁，不实现新产物。并行核其它已批准的实物原消费／生产缺口，不增材料来源、公开或运输。
+- [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04)｜执行中：`sol_life_1229`｜原普通当前近景成人正常 EAT 既有食物耗用和原脑饥饿/血量同根持久原缺陷候审。无新食物/收益/角色、孩子/FAR/河原 move-attend 不改；另核已批准居民实际原玩法缺项。
+
 **12-29 12:21（UTC+8）｜实际主干 `f45d0897`：** [#1193](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1193) 新专档本人本地 G 原生日志、原 H/F、双制动、J/M/N/K 与干封原动作和真本人冷读/原18动作手机路由源码已合；本人原 J 一磨已付撤签后不退款、不再付另一侧，仅原实包留种依旧种收，不补资格或跨区。 [#1194](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1194) 新选版原居民挂载和终存真 File A 原生所有者、原生日志、同档终影和实际发出的捕获根校验、真实新生 World 空档观察，保原三居民四岗及旧分支。 [#1195](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1195) 私人手机原五粒逐批播收的只读提示，按旧作者实批，不改成长/扣料/规则。均独立源码复核已合，未运行。现仍需真实原生 Work 总装/实际私有手机调用、选版付磨/种收/章的真实 A live 前置及确定未发送/旧账查回，已发现候选缺陷留审，不宣称完整可玩、普通入口或上线。
 
 **12-29 12:11（UTC+8）｜实际主干 `31b17a8a`：** [#1188](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1188) 新私档同原生终存根真原三人原脑写回，原四岗不补任用；[#1189](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1189) 仅新选私档禁止旧独立末存，须真实终存才退挂。 [#1190](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1190) 原本人 G 实际本地入场、唯一原生房间和真实身体/同包/完整既有装备冷证源，冷开不跑旧建表，不发新物；原房不变。 [#1191](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1191) 同一原生私档真实九页／原地形、原闭水与原帧、昼夜、日余量和天气的冷载、真实原生旧表和唯一新生 World 工厂，实际 Room 构造同批改接，保原有效出生指针；不迁移、补算离线成长或加新时钟。均完成独立源码复核、实际主干合并，未实际安装或运行。仍须真实章/工序/手机消费者、原生同根终存总装及各叶真选档身份边界，不开普通入口。
