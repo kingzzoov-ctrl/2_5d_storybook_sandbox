@@ -88,7 +88,7 @@
 
 > **12-29 11:56（UTC+8）｜实际 `6aa22681`。** [#1185](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1185) 私档原根/消息、[#1186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1186) 本人真手机来源候选源码已合，仍待实际新选房、实体成员与终存接线。 未运行，未勾卡。
 
-> **12-29 11:32（UTC+8）｜执行中：`sol_host_1229`｜基线 `dc2590ce`。** 原生新选私档身份、真手机专用服务及冷续接；同时关联 INT-04/05。现有 Dawn/Creek 与旧河原接口不改；与 Quest、Economy、Life、World 按真文件接口交接。 仅源码，未勾卡。
+> **12-29 11:32（UTC+8）｜已合源码历史认领：`sol_host_1229`｜基线 `dc2590ce`。** 原生新选私档身份、真手机专用服务及冷续接；同时关联 INT-04/05。现有 Dawn/Creek 与旧河原接口不改；与 Quest、Economy、Life、World 按真文件接口交接。 仅源码，未勾卡。
 
 > **原普通所选主人服务和终存（待裁设计）**｜[真实开房、终存及同档冷续作](R2-SELECTED-ORDINARY-HOST-AND-COLD-LIFECYCLE-PLAN.md)。区分旧 LAN、真实新文件和主人 C、内部自治、周期账与物理断线、独立 World/原写者未决；所选真实终存/退休/冷开另缺。未授权整包、账号、写者、权限或运行，不勾卡。
 
