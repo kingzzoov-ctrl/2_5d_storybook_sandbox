@@ -557,7 +557,8 @@ export class UiOverlay {
           ctx.fillText('◇', r.x + 2, r.y + r.h / 2, Math.max(1, r.w / 2));
         }
         // Very small landscape tiles still get the exact count in the tap detail.
-        if (r.w >= 14 && r.h >= 16) {
+        /* 只有 1 件时不画件数(和快捷栏一样):小格子上一个「1」就盖掉图标一大块(G104);点按详情仍写 ×1。 */
+        if (sl.ownedCount > 1 && r.w >= 14 && r.h >= 16) {
           ctx.textAlign = 'right';
           ctx.textBaseline = 'bottom';
           const qty = String(sl.ownedCount);
