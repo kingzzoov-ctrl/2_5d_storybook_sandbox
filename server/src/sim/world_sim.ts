@@ -46,7 +46,7 @@ import {
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
-import { projectOriginalOrchardColdCrops, takeOriginalOrchardColdCropPlan } from '../net/r2_orchard_private_crop_checkpoint.ts';
+import type { OrchardCropColdCell } from '../net/r2_orchard_private_crop_checkpoint.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
@@ -9725,7 +9725,7 @@ export class WorldSim {
       camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
       biomeAt: (x, y) => inside(x, y) ? 'VALLEY' : null, allowFluidAdvance: () => false,
     });
-    let restored = false;
+    let restored = false, cropsRestored = false;
     const read = (): OriginalOrchardPersonalFullClock | null => {
       if (world.roomId !== roomId || world.sizeCells !== 48 || world.worldSeed !== 743 || !world.terrainCollision) return null;
       const frame = world.frameCount, hour = world.hourOfDay(), dayIndex = world.roomDayIndex;
@@ -9737,7 +9737,16 @@ export class WorldSim {
       return Object.freeze({ frame, hour, dayIndex, dayFraction, weather });
     };
     return Object.freeze({
-      world, read, restored: () => restored,
+      world, read, restored: () => restored, cropsRestored: () => cropsRestored,
+      // Only this birth controller can restore the genuine selected crop cut.
+      // File A holds it privately; no raw token or public World setter.
+      restoreCrops: (cells: readonly OrchardCropColdCell[]) => {
+        if (!restored || cropsRestored || world.playerCount !== 1 || !read()) return null;
+        const result = world.#restoreSelectedOriginalOrchardCrops(cells);
+        if (result === null) return null;
+        cropsRestored = true;
+        return result;
+      },
       // Native v5 and v4 must already have restored the exact real frame
       // and day. This does not tick, assign a day, or grant any other work.
       restoreSelected:(saved: OriginalOrchardPersonalFullClock) => {
@@ -14387,11 +14396,11 @@ export class WorldSim {
   }
 
   private privateCropProjectionUsed=false;
-  // Only the selected native crop checkpoint can prove a cold original.
-  // A generic crop/drops restore or matching stack at a coordinate cannot.
-  [projectOriginalOrchardColdCrops](token:object){
-    const cells=takeOriginalOrchardColdCropPlan(this,token);
-    if(cells===null||this.privateCropProjectionUsed||this.roomSystemsState.crops.size!==0||
+  // Only this newly born private World's File A controller can reach the
+  // exact native crop projection. No generic crop/drops restore or public
+  // symbol can substitute a coordinate or a guessed stack.
+  #restoreSelectedOriginalOrchardCrops(cells:readonly OrchardCropColdCell[]){
+    if(this.privateCropProjectionUsed||this.roomSystemsState.crops.size!==0||
        this.mobGround.length!==0||cropProductIdOf(123)!==123)return null;
     const grid=this.grid,fluid=this.fluid,frame=this.frame;
     for(const [plot] of cells){
