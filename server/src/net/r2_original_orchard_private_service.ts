@@ -27,6 +27,13 @@ export type OriginalOwnOrchardPhoneBinding=Readonly<Actor&{
   // Physical callback for the exact C only; no claim that the login is revoked.
   observedClosed():boolean;
 }>;
+const issuedPhoneBindings=new WeakMap<OriginalOwnOrchardPhoneBinding,OriginalOrchardPrivateFile>();
+/** Read-only proof minted only by this carrier's accepted actual C/S. No
+ * code taking a structural callback can publish another native owner. */
+export function ownsOriginalOrchardPrivatePhoneBinding(binding:OriginalOwnOrchardPhoneBinding,
+    file:OriginalOrchardPrivateFile):boolean {
+  return issuedPhoneBindings.get(binding)===file;
+}
 type Admission<H extends object>=Readonly<{status:'bound';handle:H}|{status:'not-admitted'|'unconfirmed'}>;
 export interface OriginalOwnOrchardPhoneNative<H extends object> {
   readonly file:OriginalOrchardPrivateFile;
@@ -158,6 +165,7 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choic
       bindingDigest:file.bindingDigest,current:(phase:Phase)=>samePeer(l,peer,phase),
       observedClosed:()=>link===l&&l.observedClosed&&l.c.destroyed&&l.binding===b,
     });
+    issuedPhoneBindings.set(b,native.file);
     l.binding=b;
     l.attempted=true;
     const result=native.attachOwn(b);
@@ -244,6 +252,7 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choic
       if(!l||l.c!==c||(l.peer!==null&&l.peer!==peer)||!c.destroyed||l.observedClosed)return false;
       l.observedClosed=true;l.invalid=true;
       if(l.binding!==null&&native.observeClosed(l.binding,l.handle,l.attempted,l.pending)!==true)return false;
+      if(l.binding!==null)issuedPhoneBindings.delete(l.binding);
       link=null;return true;
     },
   }))throw Error('Cannot select the owner-local Orchard transport');
