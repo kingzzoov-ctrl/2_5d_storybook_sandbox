@@ -112,7 +112,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   const purchased=new Map<string,Row>(),restored=new Set<string>();
   let shaftCut:Readonly<{root:object;operation:OriginalOrchardOwnColdOperation;
     paid:readonly OrchardShaftColdPaid[];current():boolean}>|undefined;
-  const admission=()=>!cold||(coldReady&&(act()?cold.current('active'):idle()&&cold.current('idle')));
+  const admission=()=>!cold||(coldReady&&(act()?cold.businessCurrent('active'):idle()&&cold.businessCurrent('idle')));
   const ownSeat=(a:Seat|null)=>admission()&&(!cold||cold.accepts(a));
   const keys=[table,table];
   const relevant='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
@@ -145,11 +145,13 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     if(!admission()||pin===undefined||identity()!==pin)throw Error('Original Orchard mill journal changed');
   }
   function install(){
-    if(!act()||shadow()||(cold&&(cold.mode!=='fresh'||!cold.current('active'))))
+    if(!act()||shadow()||(cold&&!cold.installingCurrent('active')))
       throw Error('No original Orchard installation root');
     sql.exec(`CREATE TABLE main.${table}${body}`);
     pin=identity();
-    schema();
+    if(cold){
+      if(pin===undefined||identity()!==pin||!cold.installingCurrent('active'))throw Error('Original Orchard mill journal changed');
+    }else schema();
   }
   function attachDrive(native:Shaft){
     const selected=cold?.mode==='reopen'&&!coldReady;
