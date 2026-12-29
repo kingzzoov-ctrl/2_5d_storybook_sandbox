@@ -1,6 +1,8 @@
 /** Optional private J reservation. It holds existing units, never adds or removes them. */
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
+import { createHash } from 'node:crypto';
+import type { OrchardPrivateCropPhase } from './r2_orchard_private_crop_checkpoint.ts';
 
 export const ORCHARD_FIRST_GRAIN_RESERVATION='orchard-j-first-grain-reservation@1';
 const actualNewReserveReads=new WeakMap<object,SqlConnection>();
@@ -26,6 +28,7 @@ type Source<S>=Readonly<{
   keeper(s:S,root:object):Keeper|null;
   cropBusy():boolean;
   pause(value:boolean):void;
+  privateCold?:Readonly<{actorId:string;visit:2;mayRead():boolean;owns(root:object,phase:OrchardPrivateCropPhase):boolean}>;
 }>;
 const table='r2_orchard_j_first_grain_reservation_v1';
 const liveIndex='r2_orchard_j_one_current_v1';
@@ -115,7 +118,9 @@ export function bindOrchardJReservation<S>(host:Source<S>){
       request===undefined?[installation,a.actorId,a.visit]:[installation,a.actorId,a.visit,request,request]);
     if(rows.length>1)throw Error('Ambiguous original J history');
     const r=rows[0];
-    if(!r)return null;
+    return r?parseRow(a,r):null;
+  }
+  function parseRow(a:Seat,r:NonNullable<ReturnType<typeof db.get>>):Header{
     const now=host.frame();
     if(r.room!==room||r.keeper!=='r2-orchard-hezi'||r.revision!==1||!key(r.request)||!key(r.first_pickup)||
        !int(r.head,3)||!hash(r.bag_hash)||!int(r.frame)||r.frame>now||
@@ -123,6 +128,45 @@ export function bindOrchardJReservation<S>(host:Source<S>){
          !int(r.release_frame,r.frame)||r.release_frame>now))throw Error('Invalid original J reservation');
     return {...a,request:r.request,firstPickupRequest:r.first_pickup,head:r.head,digest:r.bag_hash,frame:r.frame,
       units:decode(r.units,a.visit,r.head),release:r.release_request as string|null,releaseFrame:r.release_frame as number|null};
+  }
+  // A sealed new-edition capture preserves original J history and its one
+  // active row. Reopening only pins these same rows; no reserve/cancel/reply
+  // or grain reissuance occurs, nor can an old edition reach these methods.
+  function readPrivateCold(root:object,phase:OrchardPrivateCropPhase,verifyCropStock:(j:JStock)=>boolean){
+    const cold=host.privateCold;
+    const known=()=>!!cold&&!busy&&!held&&!rootBusy()&&active()&&cold.owns(root,phase)===true;
+    if(!known()||!cold)return null;
+    const schema=schemaIdentity();
+    if(schema===undefined||(phase==='capture'?schemaPin!==schema:schemaPin!==undefined))return null;
+    const a={actorId:cold.actorId,visit:cold.visit},now=host.frame();
+    if(!int(now))return null;
+    const count=db.get(`SELECT count(*) AS n FROM main.${table}`,[])?.n;
+    if(!int(count))return null;
+    const h=createHash('sha256').update(JSON.stringify([schema,installation,room,a.actorId,a.visit,count])+'\n');
+    let after='',seen=0,live=false;
+    while(seen<count){
+      const page=db.all(`SELECT * FROM main.${table} WHERE request COLLATE BINARY > ? ORDER BY request COLLATE BINARY LIMIT 128`,[after]);
+      if(page.length===0||page.length>count-seen)return null;
+      for(const r of page){
+        if(r.installation!==installation||r.actor!==a.actorId||r.visit!==a.visit)return null;
+        const x=parseRow(a,r);
+        if(x.request<=after||(x.release===null&&live)||!verifyCropStock({firstPickupRequest:x.firstPickupRequest,
+           through:x.head,digest:x.digest,units:x.units}))return null;
+        if(x.release===null)live=true;
+        h.update(JSON.stringify([x.request,x.firstPickupRequest,x.head,x.digest,x.frame,encode(x.units),
+          x.release,x.releaseFrame])+'\n');
+        after=x.request;
+        seen++;
+      }
+    }
+    return host.frame()===now&&schemaIdentity()===schema&&known()?Object.freeze({schema,key:h.digest('hex')}):null;
+  }
+  const rootBusy=()=>root!==undefined;
+  function reopenPrivateCold(root:object,expect:string,verifyCropStock:(j:JStock)=>boolean){
+    const same=readPrivateCold(root,'resume',verifyCropStock);
+    if(!same||same.key!==expect)return false;
+    schemaPin=same.schema;
+    return true;
   }
   function finish(c:Pending,valid:(a:Seat)=>boolean){
     if(held!==c||!idle()||!valid(c.after))return unknown();
@@ -246,6 +290,17 @@ export function bindOrchardJReservation<S>(host:Source<S>){
         ?reply(r):deny('no-own-orchard-j-reservation');
     }catch{return deny('orchard-j-unavailable');}finally{busy=false;}
   }
+  function readPrivateOwnCurrent(s:S){
+    const selected=host.privateCold;
+    if(!selected||busy||held||host.cropBusy()||!idle()||!selected.mayRead())return null;
+    busy=true;
+    try{
+      const a=host.current(s,false);
+      if(a?.actorId!==selected.actorId||a.visit!==selected.visit)return null;
+      const r=read(a);
+      return r&&r.release===null&&sameSeat(host.current(s,false),a)&&idle()&&selected.mayRead()?reply(r):null;
+    }catch{return null;}finally{busy=false;}
+  }
   function reconcile(s:S,request:unknown){
     const c=held;
     if(!c||busy||request!==c.request)return deny('no-held-orchard-j-reservation');
@@ -260,6 +315,7 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     try{finish(c,verified);return !held;}catch{return false;}finally{busy=false;}
   }
   return {install,ownsActiveRoot,readInOwnedMillRoot,readForOwnedChapter,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
+    ...(host.privateCold?{privateCold:Object.freeze({read:readPrivateCold,reopen:reopenPrivateCold,current:readPrivateOwnCurrent})}:{}),
     busy:()=>busy,held:()=>held!==undefined,reconcile,settleRevoked,
     actions:Object.freeze({reserve:(s:S,request:string)=>mutate(s,request,false),
       cancel:(s:S,reservationRequest:string,request:string)=>mutate(s,request,true,reservationRequest),lookup})};

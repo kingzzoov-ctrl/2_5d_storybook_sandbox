@@ -1,6 +1,11 @@
 /** One fresh Orchard installation. The SQL journal owns each transition.
  * Live references identify the exact plant and the exact two-grain drop. */
 import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { createHash } from 'node:crypto';
+import { CROP_MATURE_DAYS } from '../systems/wiring.ts';
+import { mayReadPrivateOrchardCropFile, ownsPrivateOrchardCropRoot, privateCropFraction, privateCropInt, privateOrchardCropSchema,
+  restoreOriginalOrchardColdCropWorld, type OrchardCropColdCell, type OrchardCropColdState,
+  type OrchardPrivateColdCropBinding, type OrchardPrivateCropPhase } from './r2_orchard_private_crop_checkpoint.ts';
 import { observePlayerLedger } from '../db/repo.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
@@ -22,11 +27,13 @@ type Action='sow'|'harvest'|'pickup';
 type Row=Seat & {seq:number;request:string;action:Action;plot:number;plant:number;balance:number;
   before:string;after:string;source:string};
 type PairBasis=Pick<Row,'actorId'|'visit'|'source'|'before'>;
-type Live={plant:number;crop:Plant;seed:Row;harvest?:Row;lot?:Lot};
+type Live={plant:number;crop?:Plant;seed:Row;harvest?:Row;lot?:Lot};
 type FirstPair=Readonly<{pickup:Row;seed:Row;harvest:Row;nativeRequest:string;originalBody:()=>boolean}>;
 type SeedUnit=Readonly<{issue:number;ordinal:1|2}>;
 type Grain=SeedUnit & Readonly<{pickupRequest:string;plant:number;visit:number}>;
 type StockStep=Readonly<{row:Row;unit:SeedUnit|null;issued:boolean}>;
+type ColdStep=StockStep&Readonly<{native:string|null}>;
+type ColdOpen=Readonly<{plant:number;seed:Row;harvest?:Row}>;
 type ExactStock=Readonly<{first:FirstPair;original:()=>boolean;steps:readonly StockStep[];free:readonly Grain[]}>;
 type Attempt={row:Row;previous:Live|undefined;plan?:Plan;written:boolean;published?:Live;
   firstPair?:FirstPair;stock?:ExactStock;natural?:string|null;unit?:SeedUnit|null};
@@ -41,8 +48,24 @@ interface Host<S>{
   grainReservation?:OrchardJHost<S>;
   ownsNativeMillRoot?(s:S,root:object,side:'west'|'east'):boolean;
   ownsStoryJRoot?(s:S,root:OrchardChapterRoot,step:3|4,a?:Seat):boolean;
+  privateCold?:OrchardPrivateColdCropBinding;
 }
 const table='r2_orchard_crop_cycle_v1';
+const cropDdl=`CREATE TABLE ${table} (
+      seq INTEGER PRIMARY KEY CHECK(seq>0),installation TEXT NOT NULL,source TEXT NOT NULL,
+      actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>0),request TEXT NOT NULL UNIQUE,
+      action TEXT NOT NULL CHECK(action IN ('sow','harvest','pickup')),plot INTEGER NOT NULL CHECK(plot BETWEEN 1 AND 5),
+      plant INTEGER NOT NULL CHECK(plant>0 AND plant<=seq),balance INTEGER NOT NULL CHECK(balance>=0),
+      before_hash TEXT NOT NULL,after_hash TEXT NOT NULL,
+      native_first_wheat_request TEXT CHECK(native_first_wheat_request IS NULL OR
+        (seq=1 AND action='sow' AND plant=1 AND balance=0 AND before_hash=source AND native_first_wheat_request<>request)),
+      seed_issue INTEGER REFERENCES ${table}(seq),seed_ordinal INTEGER,
+      issued_pair INTEGER NOT NULL DEFAULT 0 CHECK(issued_pair=0 OR (issued_pair=2 AND seq>=3 AND action='pickup')),
+      CHECK((seed_issue IS NULL AND seed_ordinal IS NULL) OR
+        (action='sow' AND seed_issue IS NOT NULL AND seed_issue BETWEEN 3 AND seq-1 AND
+         seed_ordinal IS NOT NULL AND seed_ordinal IN (1,2))),
+      UNIQUE(plant,action),UNIQUE(installation,seed_issue,seed_ordinal)
+    ) STRICT`;
 // A first stock proof stays bounded. Longer or uncertain chains keep the old crop actions.
 const MAX_FIRST_STOCK_STEPS=36;
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -64,29 +87,21 @@ export function bindOrchardCrops<S>(host:Host<S>){
   let publishedFirstPair:FirstPair|undefined,publishedStock:ExactStock|undefined;
   let currentLots:(()=>boolean)|undefined;
   let nativeWitnessInstalled=false;
-  const reservation=host.grainReservation;
+  const reservation=host.grainReservation, chosen=host.privateCold;
+  const cold=chosen?Object.freeze({db,room,world:w,installation,binding:chosen}):null;
+  const ownCold=(root:object,phase:OrchardPrivateCropPhase)=>cold!==null&&
+    ownsPrivateOrchardCropRoot(cold,root,phase);
+  let coldReopened=false;
   const j=reservation===undefined?null:bindOrchardJReservation<S>({
     db,room:room.id,installation,current:(s,recovery)=>host.seat(s,recovery),frame:()=>w.frame,stock:readStockAtJ,
     atJ:(s,a)=>reservation.atJ(s,a),keeper:(s,root)=>reservation.keeper(s,root),
     cropBusy:()=>busy||held!==undefined,pause:value=>host.pause(value),
+    ...(chosen?{privateCold:Object.freeze({actorId:chosen.actorId,visit:chosen.visit,owns:ownCold,
+      mayRead:()=>cold!==null&&mayReadPrivateOrchardCropFile(cold)})}:{}),
   });
   function install(){
     if(!active())throw Error('No crop installation transaction');
-    db.exec(`CREATE TABLE ${table} (
-      seq INTEGER PRIMARY KEY CHECK(seq>0),installation TEXT NOT NULL,source TEXT NOT NULL,
-      actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>0),request TEXT NOT NULL UNIQUE,
-      action TEXT NOT NULL CHECK(action IN ('sow','harvest','pickup')),plot INTEGER NOT NULL CHECK(plot BETWEEN 1 AND 5),
-      plant INTEGER NOT NULL CHECK(plant>0 AND plant<=seq),balance INTEGER NOT NULL CHECK(balance>=0),
-      before_hash TEXT NOT NULL,after_hash TEXT NOT NULL,
-      native_first_wheat_request TEXT CHECK(native_first_wheat_request IS NULL OR
-        (seq=1 AND action='sow' AND plant=1 AND balance=0 AND before_hash=source AND native_first_wheat_request<>request)),
-      seed_issue INTEGER REFERENCES ${table}(seq),seed_ordinal INTEGER,
-      issued_pair INTEGER NOT NULL DEFAULT 0 CHECK(issued_pair=0 OR (issued_pair=2 AND seq>=3 AND action='pickup')),
-      CHECK((seed_issue IS NULL AND seed_ordinal IS NULL) OR
-        (action='sow' AND seed_issue IS NOT NULL AND seed_issue BETWEEN 3 AND seq-1 AND
-         seed_ordinal IS NOT NULL AND seed_ordinal IN (1,2))),
-      UNIQUE(plant,action),UNIQUE(installation,seed_issue,seed_ordinal)
-    ) STRICT`);
+    db.exec(cropDdl);
     j?.install();
     nativeWitnessInstalled=true;
   }
@@ -342,7 +357,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
        w.fluid.amountAt(x,y)!==0)return false;
     if(r.action==='sow')return !previous&&!w.cropAt(x,y);
     if(!previous||previous.plant!==r.plant)return false;
-    return r.action==='harvest'?!previous.lot&&previous.crop.ripe():
+    return r.action==='harvest'?!previous.lot&&previous.crop?.ripe()===true:
       previous.lot?.present()===true&&!w.cropAt(x,y);
   }
   function finish(c:Attempt,verified:(a:Seat)=>boolean){
@@ -368,7 +383,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         if(!crop)return unknown();
         c.published={plant:r.plant,crop,seed:r};
       }else if(r.action==='harvest'){
-        const lot=c.previous!.crop.harvest();
+        const lot=c.previous!.crop?.harvest();
         if(!lot)return unknown();
         c.published={...c.previous!,lot,harvest:r};
       }else{
@@ -376,7 +391,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         c.published=c.previous;
       }
     }
-    if(r.action==='sow'?!c.published?.crop.current():r.action==='harvest'?
+    if(r.action==='sow'?!c.published?.crop?.current():r.action==='harvest'?
        !c.published?.lot?.present():c.published?.lot?.present()!==false)return unknown();
     if(r.action!=='harvest'&&!c.plan?.publish())return unknown();
     // Advance only through our own successful publication. Never reacquire
@@ -479,7 +494,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
       }
       for(const p of plots.values())if(!backed(p))return unknown();
       const cells=Array.from(plots,([plot,p])=>Object.freeze({plot,plant:p.plant,
-        progress:p.lot?null:p.crop.progress(),ground:p.lot?.present()?2:0}));
+        progress:p.lot?null:p.crop?.progress()??null,ground:p.lot?.present()?2:0}));
       const firstPair=readFirstPair(s,a);
       let ownGrownStock:ReturnType<typeof readOwnGrownStock>=null;
       try{if(!j?.hidesFreeStock(a))ownGrownStock=readOwnGrownStock(s,a);}catch{/* Only omit the optional stock proof. */}
@@ -516,7 +531,195 @@ export function bindOrchardCrops<S>(host:Host<S>){
     const result=j.readForOwnedChapter(a,request);
     return active()&&current(s,a)&&host.ownsStoryJRoot?.(s,root,step,a)===true?result:null;
   }
+  // Fold only the selected file's actual sequential journal. It can explain
+  // original plant/lot identity, never fabricate a missing native checkpoint.
+  function readColdCropLedger(root:object,phase:OrchardPrivateCropPhase,origin:Origin|null){
+    if(!chosen||!ownCold(root,phase)||busy||held||!j?.privateCold||j.held()||j.busy())return null;
+    const schema=privateOrchardCropSchema(db,table,cropDdl,3);
+    const count=db.get(`SELECT count(*) AS n FROM main.${table}`,[])?.n;
+    if(schema===null||!privateCropInt(count)||(count!==0&&(origin?.actorId!==chosen.actorId||origin.visit!==2)))
+      return null;
+    const hash=createHash('sha256').update(JSON.stringify([schema,installation,chosen.actorId,chosen.visit,count])+'\n');
+    const open=new Map<number,ColdOpen>(),prefix:ColdStep[]=[];
+    let cursor=0,head:Row|undefined;
+    while(cursor<count){
+      const rows=db.all(`SELECT * FROM main.${table} WHERE seq>? ORDER BY seq LIMIT 128`,[cursor]);
+      if(rows.length===0||rows.length>count-cursor)return null;
+      for(const raw of rows){
+        const r=decode(raw);
+        if(!r||!origin||r.seq!==cursor+1||r.actorId!==chosen.actorId||r.visit!==chosen.visit||
+           r.source!==origin.after||r.request===origin.request||r.balance!==(head?.balance??1)+
+             (r.action==='sow'?-1:r.action==='pickup'?2:0))return null;
+        const prior=open.get(r.plot);
+        if(r.action==='sow'){
+          if(prior)return null;
+          open.set(r.plot,{plant:r.plant,seed:r});
+        }else{
+          if(!prior||prior.plant!==r.plant||(r.action==='harvest')!==(prior.harvest===undefined))return null;
+          if(r.action==='harvest')open.set(r.plot,{...prior,harvest:r});
+          else open.delete(r.plot);
+        }
+        const nat=raw.native_first_wheat_request,issue=raw.seed_issue,ordinal=raw.seed_ordinal,issued=raw.issued_pair;
+        if((nat!==null&&(r.seq!==1||r.action!=='sow'||nat!==origin.request||r.before!==r.source))||
+           (issue===null?ordinal!==null:r.action!=='sow'||!privateCropInt(issue,3)||issue>=r.seq||
+             (ordinal!==1&&ordinal!==2))||
+           (issued!==0&&(issued!==2||r.seq<3||r.action!=='pickup')))return null;
+        const unit:SeedUnit|null=privateCropInt(issue,3)&&(ordinal===1||ordinal===2)?{issue,ordinal}:null;
+        if(r.seq<=MAX_FIRST_STOCK_STEPS+2)prefix.push({row:r,unit,issued:issued===2,native:nat as string|null});
+        hash.update(JSON.stringify([r.seq,r.request,r.action,r.plot,r.plant,r.balance,r.before,r.after,r.source,
+          nat,issue,ordinal,issued])+'\n');
+        head=r;
+        cursor=r.seq;
+      }
+    }
+    return ownCold(root,phase)&&privateOrchardCropSchema(db,table,cropDdl,3)===schema?
+      {schema,journal:hash.digest('hex'),head,open,prefix}:null;
+  }
+
+  const grainSignature=(units:readonly JGrain[])=>JSON.stringify([...units].sort((a,b)=>a.issue-b.issue||a.ordinal-b.ordinal)
+    .map(g=>[g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit]));
+  function derivePrivateCropStock(prefix:readonly ColdStep[],origin:Origin|null){
+    const [a,b,c]=prefix,available=new Map<number,Readonly<{steps:readonly StockStep[];free:readonly Grain[]}>>();
+    if(!a||!b||!c||!origin||a.native!==origin.request||a.row.action!=='sow'||b.row.action!=='harvest'||
+       c.row.action!=='pickup'||a.row.plant!==1||b.row.plant!==1||c.row.plant!==1||
+       a.row.plot!==b.row.plot||a.row.plot!==c.row.plot||a.unit||b.unit||c.unit||
+       a.issued||b.issued||c.row.balance!==2)
+      return {first:null,available};
+    const first={seed:a.row,harvest:b.row,pickup:c.row,nativeRequest:origin.request};
+    if(!c.issued)return {first,available};
+    let steps:StockStep[]=[c],free:readonly Grain[]=twoGrains(c.row),head=c.row;
+    available.set(head.seq,{steps,free});
+    for(const x of prefix.slice(3)){
+      const row=x.row;
+      if(row.before!==head.after||steps.length>=MAX_FIRST_STOCK_STEPS)break;
+      if(row.action==='sow'){
+        const unit=x.unit;
+        if(!unit||x.issued)break;
+        const at=free.findIndex(g=>g.issue===unit.issue&&g.ordinal===unit.ordinal);
+        if(at<0)break;
+        free=free.filter((_,i)=>i!==at);
+      }else{
+        const seed=steps.find(s=>s.row.seq===row.plant&&s.row.action==='sow'&&s.unit!==null);
+        if(!seed||x.unit||x.issued!==(row.action==='pickup'))break;
+        if(row.action==='pickup')free=[...free,...twoGrains(row)];
+      }
+      if(free.length!==row.balance)break;
+      steps=[...steps,x];
+      head=row;
+      available.set(head.seq,{steps,free});
+    }
+    return {first,available};
+  }
+  function verifyPrivateJ(proof:ReturnType<typeof derivePrivateCropStock>){
+    return (r:JStock)=>{
+      const source=proof.available.get(r.through),head=source?.steps.at(-1)?.row;
+      return !!source&&!!head&&proof.first?.pickup.request===r.firstPickupRequest&&head.after===r.digest&&
+        source.free.length===5&&grainSignature(source.free)===grainSignature(r.units);
+    };
+  }
+
+  // Use the captured native closures as well as the actual world elements.
+  // A coordinate or a loose #123 pile by itself is never an original lot.
+  function pinPrivateCropCells(known:ReadonlyMap<number,ColdOpen>,origin:Origin|null):readonly OrchardCropColdCell[]|null{
+    if(plots.size!==known.size)return null;
+    const out:OrchardCropColdCell[]=[],ground=w.groundItemsNear(0,0,Number.POSITIVE_INFINITY);
+    let plants=0,lots=0;
+    for(const [offset,{soil:[x,y]}] of ORCHARD_PLOTS.entries()){
+      const plot=offset+1,k=known.get(plot),p=plots.get(plot),actual=w.cropAt(x,y);
+      const drops=ground.filter(g=>g.x===x+.5&&g.y===y+.5);
+      if(w.grid.floorIdAt(x,y)!==301||w.grid.objIdAt(x,y)!==(plot===3&&!origin?123:0)||
+         w.grid.isSolidAt(x,y)||w.fluid.amountAt(x,y)!==0)return null;
+      if(!k){if(p||actual||drops.length!==0)return null;continue;}
+      if(!p||p.plant!==k.plant||!same(p.seed,k.seed)||!same(p.harvest,k.harvest))return null;
+      if(k.harvest){
+        if(!p.lot?.present()||actual||drops.length!==1||drops[0]?.itemId!==123||drops[0].count!==2)return null;
+        out.push(Object.freeze([plot,p.plant,null] as const));lots++;
+      }else{
+        if(p.lot||!p.crop?.current()||!actual||actual.x!==x||actual.y!==y||actual.cropId!==123||
+           actual.matureDays!==CROP_MATURE_DAYS||!privateCropFraction(actual.progress)||!privateCropFraction(actual.moisture)||
+           p.crop.progress()!==actual.progress||drops.length!==0)return null;
+        out.push(Object.freeze([plot,p.plant,Object.freeze([actual.progress,actual.moisture] as const)] as const));plants++;
+      }
+    }
+    return w.crops().length===plants&&ground.length===lots?Object.freeze(out):null;
+  }
+
+  function capturePrivateCold(root:object,origin:Origin|null):OrchardCropColdState|null{
+    const l=readColdCropLedger(root,'capture',origin);
+    if(!l||!nativeWitnessInstalled||!same(l.head,last))return null;
+    const cells=pinPrivateCropCells(l.open,origin),replay=derivePrivateCropStock(l.prefix,origin);
+    const jProof=j?.privateCold?.read(root,'capture',verifyPrivateJ(replay));
+    if(!cells||!jProof||!ownCold(root,'capture'))return null;
+    const lots=origin?.sameSingletonBody?.()===true&&currentLots?.()===true;
+    const first=publishedFirstPair,stock=publishedStock;
+    const pair=lots&&first?.originalBody()===true;
+    if(pair&&(!replay.first||!first||!same(first.seed,replay.first.seed)||
+       !same(first.harvest,replay.first.harvest)||!same(first.pickup,replay.first.pickup)||
+       first.nativeRequest!==replay.first.nativeRequest))return null;
+    const keepStock=lots&&stock?.original()===true;
+    if(keepStock){
+      const source=l.head&&replay.available.get(l.head.seq);
+      if(!source||!stock||!last||!origin||!sameStockHead(stock,last,origin)||
+         grainSignature(stock.free)!==grainSignature(source.free))return null;
+    }
+    return ownCold(root,'capture')?Object.freeze({schema:l.schema,journal:l.journal,head:l.head?.seq??0,lots,pair,
+      stock:keepStock,j:jProof.key,cells}):null;
+  }
+
+  function resumePrivateCold(root:object,origin:Origin|null,saved:OrchardCropColdState,sameBody:()=>boolean){
+    if(!cold||coldReopened||nativeWitnessInstalled||last||plots.size!==0||currentLots||
+       publishedStock||publishedFirstPair||!sameBody())return false;
+    const l=readColdCropLedger(root,'resume',origin);
+    if(!l||l.schema!==saved.schema||l.journal!==saved.journal||(l.head?.seq??0)!==saved.head||
+       l.open.size!==saved.cells.length)return false;
+    for(const [plot,plant,growth] of saved.cells){
+      const p=l.open.get(plot);
+      if(!p||p.plant!==plant||(growth===null)!==(p.harvest!==undefined))return false;
+    }
+    const replay=derivePrivateCropStock(l.prefix,origin),checkJ=verifyPrivateJ(replay);
+    const record=j?.privateCold?.read(root,'resume',checkJ);
+    const stock=saved.stock?replay.available.get(saved.head):undefined;
+    if(record?.key!==saved.j||(saved.stock&&!stock)||((saved.stock||saved.pair)&&!replay.first)||
+       !sameBody()||!ownCold(root,'resume'))return false;
+    coldReopened=true;
+    const world=restoreOriginalOrchardColdCropWorld(cold,root,saved.cells);
+    if(!world||world.size!==l.open.size||!sameBody()||
+       !j?.privateCold?.reopen(root,saved.j,checkJ)||!ownCold(root,'resume'))return false;
+    for(const [plot,p] of l.open){
+      const version=world.get(plot);
+      if(!version||(p.harvest?version.lot?.present()!==true:version.crop?.current()!==true))return false;
+      plots.set(plot,{...p,...version});
+    }
+    const hot=pinPrivateCropCells(l.open,origin);
+    if(!hot||JSON.stringify(hot)!==JSON.stringify(saved.cells)||!sameBody())return false;
+    if(saved.lots){
+      if(!origin?.sameSingletonBody?.())return false;
+      const pin=room.pinOrchardLots(cold.binding.actorId);
+      if(!pin())return false;
+      currentLots=pin;
+    }
+    const originalBody=()=>currentLots?.()===true&&sameBody();
+    if(saved.pair&&replay.first)publishedFirstPair={...replay.first,originalBody};
+    if(stock&&replay.first){
+      const grid=w.grid,field=w.fluid;
+      publishedStock={...stock,first:{...replay.first,originalBody},original:()=>w.grid===grid&&w.fluid===field&&
+        origin?.sameSingletonBody?.()===true&&originalBody()};
+    }
+    last=l.head;
+    nativeWitnessInstalled=true;
+    return same(read(),last)&&sameBody()&&ownCold(root,'resume');
+  }
+  function readPrivateOwnCurrentJ(s:S){
+    if(!chosen||!cold||busy||held||!idle()||!mayReadPrivateOrchardCropFile(cold))return null;
+    try{
+      const a=host.seat(s,false);
+      if(a?.actorId!==chosen.actorId||a.visit!==chosen.visit||!current(s,a))return null;
+      const r=j?.privateCold?.current(s);
+      return r&&current(s,a)&&idle()&&mayReadPrivateOrchardCropFile(cold)?r:null;
+    }catch{return null;}
+  }
   return {install,settleRevoked,readJForNativeMill,readJForChapter,ownsActiveJRoot:(root:object)=>j?.ownsActiveRoot(root)===true,
+    ...(chosen?{privateCold:Object.freeze({capture:capturePrivateCold,resume:resumePrivateCold,currentJ:readPrivateOwnCurrentJ})}:{}),
     actions:Object.freeze({inspect,reconcile,...(j?{grainReservation:j.actions}:{}),
     sow:(s:S,request:string,plot:number)=>run(s,request,'sow',plot),
     harvest:(s:S,request:string,plot:number,plant:number)=>run(s,request,'harvest',plot,plant),

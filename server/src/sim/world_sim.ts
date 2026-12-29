@@ -46,6 +46,8 @@ import {
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
+import { projectOriginalOrchardColdCrops, takeOriginalOrchardColdCropPlan } from '../net/r2_orchard_private_crop_checkpoint.ts';
+import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
@@ -57,6 +59,7 @@ import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, 
    ⇒ 世界只在**一个**地方调它们(`systems/wiring.ts` 的薄封装),见那边的文件头。 */
 import {
   createRoomSystemsState,
+  CROP_MATURE_DAYS,
   plantCrop as plantCropIn,
   growCrops,
   settleRanchOnce,
@@ -14311,21 +14314,66 @@ export class WorldSim {
         this.dropItem(gx, gy, 123, 2);
         const stack = this.mobGround[n];
         if (!stack || this.mobGround.length !== n + 1) return null;
-        const present = () => this.mobGround.includes(stack) && groundItemId(stack) === 123 &&
-          stack.id === 123 && stack.x === gx && stack.y === gy && stack.count === 2;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
         // A lost delivery must never silently erase the paid crop.
-        if (!present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
+        if (!lot.present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
         this.handHarvest.delete(plant);
-        return Object.freeze({
-          present,
-          take: () => {
-            if (!present()) return false;
-            const i = this.mobGround.indexOf(stack);
-            return this.debitGroundStackAt(i, 2) === 2 && !this.mobGround.includes(stack);
-          },
-        });
+        return lot;
       },
     });
+  }
+
+  private pinHandWheatDrop(stack:GroundItem,gx:number,gy:number) {
+    const present=()=>this.mobGround.includes(stack)&&groundItemId(stack)===123&&
+      stack.id===123&&stack.x===gx&&stack.y===gy&&stack.count===2;
+    return Object.freeze({
+      present,
+      take:()=>{
+        if(!present())return false;
+        const i=this.mobGround.indexOf(stack);
+        return this.debitGroundStackAt(i,2)===2&&!this.mobGround.includes(stack);
+      },
+    });
+  }
+
+  private privateCropProjectionUsed=false;
+  // Only the selected native crop checkpoint can prove a cold original.
+  // A generic crop/drops restore or matching stack at a coordinate cannot.
+  [projectOriginalOrchardColdCrops](token:object){
+    const cells=takeOriginalOrchardColdCropPlan(this,token);
+    if(cells===null||this.privateCropProjectionUsed||this.roomSystemsState.crops.size!==0||
+       this.mobGround.length!==0||cropProductIdOf(123)!==123)return null;
+    const grid=this.grid,fluid=this.fluid,frame=this.frame;
+    for(const [plot] of cells){
+      const site=ORCHARD_PLOTS[plot-1];
+      if(!site)return null;
+      const [x,y]=site.soil;
+      if(!this.inWorld(x,y)||grid.floorIdAt(x,y)!==WorldSim.CROP_SOIL_ID||grid.objIdAt(x,y)!==0||
+         grid.isSolidAt(x,y)||fluid.amountAt(x,y)!==0)return null;
+    }
+    this.privateCropProjectionUsed=true;
+    const restored=new Map<number,{crop?:NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
+      lot?:ReturnType<WorldSim['pinHandWheatDrop']>}>();
+    for(const [plot,_plant,growth] of cells){
+      const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
+      if(growth===null){
+        const n=this.mobGround.length,gx=x+.5,gy=y+.5;
+        this.dropItem(gx,gy,123,2);
+        const stack=this.mobGround[n];
+        if(!stack||this.mobGround.length!==n+1)return null;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
+        if(!lot.present())return null;
+        restored.set(plot,{lot});
+      }else{
+        const crop=this.plantHandWheat(x,y),plant=this.roomSystemsState.crops.get(x+','+y);
+        if(!crop?.current()||!plant||plant.matureDays!==CROP_MATURE_DAYS)return null;
+        plant.progress=growth[0];
+        plant.moisture=growth[1];
+        if(crop.progress()!==growth[0]||plant.moisture!==growth[1])return null;
+        restored.set(plot,{crop});
+      }
+    }
+    return this.frame===frame&&this.grid===grid&&this.fluid===fluid?restored:null;
   }
 
   /** 耕地上的作物一览(**拷贝**,供网络投影与判据;改返回值不影响世界)。 */
