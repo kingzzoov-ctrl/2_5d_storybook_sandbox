@@ -224,11 +224,24 @@ export function chooseOriginalOrchardPrivateOwnPlay(choice:FileChoice,phone:Phon
   const file=fixed.mode==='create'?
     selectOriginalOrchardPrivateFile({...selected,mode:'create',displayName:fixed.displayName,nowMs:clock.nowMs()}):
     selectOriginalOrchardPrivateFile({...selected,mode:'reopen',installation:fixed.installation});
-  if(!ownsSelection())throw Error('Original owner custody was lost before native work');
-  const game=composeOriginalOrchardPrivatePhone(file,prepared,accounts,controller,clock);
-  if(!ownsSelection()){
-    game.stop(); // Never falsely seal the possibly changed live file.
-    throw Error('Original owner custody was lost before private phone publication');
+  try{
+    if(!ownsSelection())throw Error('Original owner custody was lost before native work');
+    const game=composeOriginalOrchardPrivatePhone(file,prepared,accounts,controller,clock);
+    if(!ownsSelection()){
+      game.stop(); // Never falsely seal the possibly changed live file.
+      throw Error('Original owner custody was lost before private phone publication');
+    }
+    return Object.freeze({...game,installation:file.installation});
+  }catch(error){
+    // No consumer is published on this exceptional path. Only the same
+    // untouched original cold terminal connection may release its own
+    // exclusive handle; A proves that directly and refuses any live/actual
+    // publication attempt or uncertain native source. Never claim saved,
+    // automatically reopen, change custody or hide the original failure.
+    if(fixed.mode==='reopen'){
+      try{file.releaseUnpublishedColdFile();}
+      catch{/* Preserve the original failure and any quarantined file. */}
+    }
+    throw error;
   }
-  return Object.freeze({...game,installation:file.installation});
 }

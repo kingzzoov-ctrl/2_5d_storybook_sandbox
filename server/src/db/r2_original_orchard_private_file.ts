@@ -6,8 +6,9 @@ import { createHash,randomUUID } from 'node:crypto';
 import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,originalOrchardPhoneRef }
   from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { openOriginalOrchardPrivateNativeRoot,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER as marker,
-  R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,SqliteDb,type SqlConnection } from './driver.sqlite.ts';
-import { checksumOf,createUser,MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,observePlayerLedger,readSchemaSql,type Row } from './repo.ts';
+  R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,SqliteDb,hasOriginalNodeSqliteAdapter,
+  isOriginalOrchardPrivateNativeRaw,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from './driver.sqlite.ts';
+import { checksumOf,createUser,MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,observePlayerLedger,readSchemaSql,RoomStatus,type Row } from './repo.ts';
 import { WorldSim,type OriginalOrchardPersonalFullClock } from '../sim/world_sim.ts';
 import { isOriginalOrchardPersonalFullWorld } from '../world/r2_orchard_personal_full_geometry.ts';
 import { RoomRuntime } from '../net/room.ts';
@@ -182,6 +183,11 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   const file:OriginalOrchardPrivateFile=Object.freeze({[brand]:true as const});
   let currentHeader:Header|null=null,held=false,closed=false,working=false,preparedCold:Header|null=null;
   let active:Readonly<{token:object;op:Act;before:Header}>|null=null;
+  // A failed unpublished read-only reopen may release its own physical
+  // handle only if it has never attempted the potential live-publication
+  // transaction and its entire original native before image is still exact.
+  type ColdAbortImage=Readonly<{header:Header;counters:readonly number[];rows:string}>;
+  let coldAbortBefore:ColdAbortImage|null=null,coldPublicationAttempted=false;
   let ownWorld:WorldSim|null=null,ownRoom:RoomRuntime|null=null,born:BornWorld|null=null;
   function worldMatches(w:WorldSim) {
     return w.roomId===id.roomId&&isOriginalOrchardPersonalFullWorld(w);
@@ -223,8 +229,8 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   const installationHeader=Object.freeze({installation:id.installation,boot,state:'installing' as const,
     frame:null,capsule:null,checksum:null});
   const liveHeader=Object.freeze({...installationHeader,state:'live' as const});
-  function observed(inside:boolean){
-    if(held||closed||!host.current(inside))return null;
+  function observedNativeHeader(inside:boolean){
+    if(closed||!host.current(inside))return null;
     try{
       const tags=[regional,marker];
       const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
@@ -233,6 +239,9 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
       const r=header(id,raw.all('SELECT * FROM '+qualified+' LIMIT 2',[]),physical);
       return r&&host.current(inside)?r:null;
     }catch{return null;}
+  }
+  function observed(inside:boolean){
+    return held?null:observedNativeHeader(inside);
   }
   function ownerPresent(){
     const rows=raw.all('SELECT id FROM main.users LIMIT 2',[]);
@@ -249,6 +258,66 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   function matches(before:Header,inside:boolean,room:boolean){
     try{return same(before,observed(inside))&&ownerPresent()&&(!room||roomPresent())&&same(before,observed(inside));}
     catch{return false;}
+  }
+  function noNativeWrites(){
+    return [raw.get('SELECT total_changes() AS changes',[])?.changes,
+      raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('PRAGMA main.data_version',[])?.data_version];
+  }
+  function cleanAbortIdle(){
+    try{
+      return !closed&&!working&&active===null&&Object.getPrototypeOf(db)===SqliteDb.prototype&&
+        db.close===SqliteDb.prototype.close&&db.connection===SqliteDb.prototype.connection&&
+        SqliteDb.prototype.connection.call(db)===raw&&isOriginalOrchardPrivateNativeRaw(raw)&&
+        hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false&&
+        host.current(false)&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+    }catch{return false;}
+  }
+  function encodeAbortRows(groups:readonly (readonly Row[])[]):string|null{
+    // Exact local SQLite bytes and values, not an inferred bag/room summary.
+    const image:unknown[]=[];
+    for(const rows of groups){
+      const group:unknown[]=[];
+      for(const row of rows){
+        const fields:unknown[]=[];
+        for(const key of Object.keys(row).sort()){
+          const value=row[key];
+          if(value instanceof Uint8Array)fields.push([key,'blob',Buffer.from(value).toString('base64')]);
+          else if(value===null||typeof value==='string'||typeof value==='number'&&Number.isFinite(value))
+            fields.push([key,'scalar',value]);
+          else return null;
+        }
+        group.push(fields);
+      }
+      image.push(group);
+    }
+    return createHash('sha256').update(JSON.stringify(image)).digest('hex');
+  }
+  function readColdAbortImage(before:Header):ColdAbortImage|null{
+    try{
+      if(id.mode!=='reopen'||coldPublicationAttempted||currentHeader!==before||before.state!=='terminal'||
+         !same(before,terminalBefore)||!cleanAbortIdle()||!same(before,observedNativeHeader(false))||
+         !ownerPresent()||!roomPresent()||(ownRoom===null)!==(ownWorld===null)||
+         ownRoom!==null&&ownWorld!==null&&!ownsRoom(ownRoom,ownWorld))return null;
+      const counters=noNativeWrites();
+      if(!counters.every(frameNo))return null;
+      const owners=raw.all('SELECT * FROM main.users ORDER BY id COLLATE BINARY LIMIT 2',[]),
+        rooms=raw.all('SELECT * FROM main.rooms ORDER BY id COLLATE BINARY LIMIT 2',[]),
+        players=raw.all('SELECT * FROM main.room_players ORDER BY room_id COLLATE BINARY,user_id COLLATE BINARY LIMIT 2',[]),
+        equipment=raw.all('SELECT * FROM main.player_equipment_state ORDER BY user_id COLLATE BINARY LIMIT 2',[]);
+      const roomRow=rooms[0],playerRow=players[0],gearRow=equipment[0];
+      if(owners.length!==1||owners[0]?.id!==id.ownerId||rooms.length!==1||!roomRow||roomRow.id!==id.roomId||
+         roomRow.owner_id!==id.ownerId||roomRow.status!==RoomStatus.CLOSED||
+         players.length!==1||!playerRow||playerRow.room_id!==id.roomId||playerRow.user_id!==id.ownerId||
+         !(playerRow.snapshot_blob instanceof Uint8Array)||playerRow.snapshot_blob.length===0||
+         equipment.length!==1||!gearRow||gearRow.user_id!==id.ownerId||typeof gearRow.equipment_json!=='string')return null;
+      const schema=raw.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema ORDER BY name COLLATE BINARY,type COLLATE BINARY',[]),
+        migrations=raw.all('SELECT * FROM main.schema_migrations ORDER BY version',[]);
+      const rows=encodeAbortRows([owners,rooms,players,equipment,schema,migrations]);
+      if(rows===null||!same(before,observedNativeHeader(false))||!ownerPresent()||!roomPresent()||
+         !cleanAbortIdle()||!noNativeWrites().every((n,i)=>n===counters[i]))return null;
+      return Object.freeze({header:before,counters:Object.freeze([...counters]),rows});
+    }catch{return null;}
   }
   try{
     if(cfg.mode==='create'){
@@ -284,6 +353,7 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
       if(before?.state!=='terminal'||!same(terminalBefore,before)||!matches(before,false,true))
         throw Error('The original Orchard file cut no longer belongs to this owner and room');
       currentHeader=before;
+      coldAbortBefore=readColdAbortImage(before);
     }
   }catch(error){
     try{db.close();}catch{/* Keep the new file quarantined. */}
@@ -301,8 +371,6 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
     const r=currentHeader;
     return id.mode==='reopen'&&r?.state==='terminal'&&matches(r,phase==='active',true);
   }
-  const noNativeWrites=()=>[raw.get('SELECT total_changes() AS changes',[])?.changes,
-    raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('PRAGMA main.data_version',[])?.data_version];
   function inWorldRoot<T>(before:Header,op:Act,world:WorldSim,run:(token:object)=>T):T {
     const expected=born;
     if(active!==null||expected===null||expected.world!==world||!ownsWorld(world))throw Error('Changed original Orchard WorldSim during owner checkpoint');
@@ -336,6 +404,13 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   }
   function transact(before:Header,operation:()=>Header|null) {
     if(held||closed||working||currentHeader!==before||!matches(before,false,true))return false;
+    // This is the actual potentially writing cold publication path, not
+    // prepareResume's read-only native preflight. Once it is entered,
+    // preserve quarantine even if the eventual marker write was not
+    // reached or an observed transaction happened to change zero rows.
+    if(id.mode==='reopen'&&before.state==='terminal'){
+      coldPublicationAttempted=true;coldAbortBefore=null;
+    }
     working=true;
     try{
       const applied=raw.transaction(()=>{
@@ -431,6 +506,31 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
         return Object.freeze({...before,state:'terminal' as const,frame:cut.frame,capsule,
           checksum:checksum(id,before.boot,cut.frame,capsule)});
       }));
+    },
+    /** Release only a never-published, unchanged read-only selected cold
+     * connection after its caller aborts. This is not a terminal save and
+     * cannot change or reissue an original row, fresh file or live owner. */
+    releaseUnpublishedColdFile(){
+      if(id.mode!=='reopen'||closed||working||active!==null||coldPublicationAttempted||
+         currentHeader?.state!=='terminal')return false;
+      try{
+        const before=coldAbortBefore,registered=selected.get(file);
+        if(!before||!registered||registered.raw!==raw||registered.installation!==id.installation||
+           registered.ownerId!==id.ownerId||registered.roomId!==id.roomId||
+           registered.worldSaveId!==id.worldSaveId||registered.saveEpoch!==id.saveEpoch||
+           registered.bindingDigest!==id.bindingDigest||currentHeader!==before.header){held=true;return false;}
+        const one=readColdAbortImage(before.header),two=one?readColdAbortImage(before.header):null;
+        const exact=(now:ColdAbortImage|null)=>!!now&&now.header===before.header&&now.rows===before.rows&&
+          now.counters.length===before.counters.length&&now.counters.every((n,i)=>n===before.counters[i]);
+        if(!exact(one)||!exact(two)||!cleanAbortIdle()||
+           !noNativeWrites().every((n,i)=>n===before.counters[i])||!cleanAbortIdle()){
+          held=true;return false;
+        }
+        // The actual native adapter's close calls DatabaseSync.close().
+        // This connection is proven idle, so no SQL commit or recovery runs.
+        held=true;
+        SqliteDb.prototype.close.call(db);closed=true;return true;
+      }catch{held=true;return false;}
     },
     closeConfirmedTerminalFile(){
       if(!terminalConfirmed())return false;
