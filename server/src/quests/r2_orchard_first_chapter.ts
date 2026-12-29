@@ -4,6 +4,7 @@ import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_MILL_RACES, ORCHARD_NODES, type Or
 import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT } from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_region_content_registry.ts';
 import { bindOrchardOwnLocalWorkRoot,type OrchardOwnLocalWorkSelection } from '../net/r2_orchard_own_local_work_root.ts';
+import type { TrustedDawnCreekSeat } from '../net/r2_dawn_creek_formal_host.ts';
 
 export const ORCHARD_PERSONAL_FIRST_CHAPTER='orchard-valley-personal-first-chapter@1';
 export const ORCHARD_PERSONAL_FIRST_MILESTONES=Object.freeze([
@@ -82,7 +83,9 @@ export type OrchardOwnLocalChapterColdProof=Readonly<{
   /** The single selected runtime still owns the verified closed checkpoint. */
   current():boolean;
 }>;
-type LocalSource<S>=ChapterSource<S>&Required<Pick<ChapterSource<S>,'ownsLocalKReadRoot'>>;
+type LocalSource<S>=Omit<ChapterSource<S>,'current'>&Required<Pick<ChapterSource<S>,'ownsLocalKReadRoot'>>&
+  Readonly<{current(s:S,phase:Phase):TrustedDawnCreekSeat|null}>;
+type BoundLocal<S>=OrchardOwnLocalChapterSelection<S>&Readonly<{proof:ReturnType<typeof bindOrchardOwnLocalWorkRoot>}>;
 type OldOriginProof=readonly [number,string];
 type OwnLocalOriginProof=readonly ['own-local-g',string,number];
 type OriginProof=OldOriginProof|OwnLocalOriginProof;
@@ -160,14 +163,17 @@ export function bindOrchardOwnLocalFirstChapter<S>(source:LocalSource<S>,choice:
      typeof source.ownsLocalKReadRoot!=='function'||source.scope.contentRevision!==R2_REGION_CONTENT_REVISION)
     throw Error('No selected original own local Orchard chapter source');
   const {scope,db}=source;
-  const selected=bindOrchardOwnLocalWorkRoot(db,scope.installation,scope.roomId,choice,scope);
-  const local=Object.freeze({...choice,current:selected.current});
-  const {original,reopened}=bindChapter(source,null,local);
+  const nativeWorld=choice.nativeWorld;
+  const selected=bindOrchardOwnLocalWorkRoot(db,scope.installation,scope.roomId,choice,scope,nativeWorld);
+  const local=Object.freeze({...choice,proof:selected});
+  const bound=Object.freeze({...source,frame:()=>nativeWorld.frame,
+    current(s:S,p:Phase){const a=source.current(s,p);return selected.accepts(a)?a:null;}});
+  const {original,reopened}=bindChapter(bound,null,local);
   return Object.freeze({...original,...reopened});
 }
 
 function bindChapter<S>(source:ChapterSource<S>,oldOrigin:Source<S>['origin']|null,
-    local:OrchardOwnLocalChapterSelection<S>|null){
+    local:BoundLocal<S>|null){
   const {db,scope}=source,table=local===null?legacyTable:ownLocalTable,ddl=chapterDdl(table);
   const scopeKey=[scope.installation,scope.worldSaveId,scope.saveEpoch,scope.contentRevision,scope.roomId,
     scope.mapVersion,scope.fields,scope.mills];
@@ -176,8 +182,8 @@ function bindChapter<S>(source:ChapterSource<S>,oldOrigin:Source<S>['origin']|nu
   let schemaPin:number|undefined,busy=false;
   const ownNative=(active:boolean)=>ownNativePhase(db,active);
   const phase=(p:Phase)=>db.nativeTransactionStatusSupported===true&&ownNative(p==='active')&&
-    (local===null||local.current(p)===true)&&source.opened(p)&&
-    (local===null||local.current(p)===true)&&ownNative(p==='active');
+    (local===null||local.proof.current(p))&&source.opened(p)&&
+    (local===null||local.proof.current(p))&&ownNative(p==='active');
   function currentSeat(s:S,p:Phase){
     const a=source.current(s,p);
     return local===null||(a?.actorId===local.ownerId&&a.visit===ORCHARD_OWN_LOCAL_VISIT)?a:null;
@@ -192,10 +198,13 @@ function bindChapter<S>(source:ChapterSource<S>,oldOrigin:Source<S>['origin']|nu
   }
   function ready(p:Phase){return phase(p)&&schemaPin!==undefined&&nativeSchema()===schemaPin&&phase(p);}
   function install(){
-    if(!phase('active')||schemaPin!==undefined)throw Error('No original Orchard chapter installation root');
+    const fresh=()=>local===null?phase('active'):db.nativeTransactionStatusSupported===true&&
+      ownNative(true)&&local.proof.installing('active')&&source.opened('active')&&local.proof.installing('active')&&ownNative(true);
+    if(!fresh()||schemaPin!==undefined)throw Error('No original Orchard chapter installation root');
     db.exec(ddl.replace('CREATE TABLE ','CREATE TABLE main.'));
     schemaPin=nativeSchema();
-    if(!ready('active'))throw Error('Original Orchard chapter installation unavailable');
+    if(local===null?!ready('active'):!fresh()||schemaPin===undefined||nativeSchema()!==schemaPin||!fresh())
+      throw Error('Original Orchard chapter installation unavailable');
   }
 
   function localProof(o:OrchardOwnLocalArrival|null,a:Seat,frame:number):OwnLocalOriginProof|null{
@@ -212,9 +221,10 @@ function bindChapter<S>(source:ChapterSource<S>,oldOrigin:Source<S>['origin']|nu
        p.ownerId!==local.ownerId||!hasOriginalNodeSqliteAdapter(db))return false;
     busy=true;
     try{
-      const proof=bindOrchardOwnLocalWorkRoot(db,scope.installation,scope.roomId,local,scope);
-      const current=()=>phase('idle')&&proof.cold({db,installation:scope.installation,room:scope.roomId,
-        ownerId:local.ownerId,current:p.current.bind(p)})&&ownNative(false);
+      const proof=()=>local.proof.cold({db,installation:scope.installation,room:scope.roomId,
+        ownerId:local.ownerId,current:p.current.bind(p)});
+      const current=()=>db.nativeTransactionStatusSupported===true&&ownNative(false)&&proof()&&
+        source.opened('idle')&&proof()&&ownNative(false);
       if(!current()||db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive')return false;
       const mounted=db.all('PRAGMA database_list',[]);
       if(mounted.some(r=>r.name!=='main'&&r.name!=='temp')||

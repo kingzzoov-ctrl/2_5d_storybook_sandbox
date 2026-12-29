@@ -39,7 +39,7 @@ export function bindOrchardOwnLocalTerraces<S>(host:OrchardObservationHost<S>,ch
 }
 function bindTerraces<S>(host:OrchardObservationHost<S>,choice:OrchardOwnLocalWorkSelection|null){
   const {db,world:w,installation,room}=host;
-  const root=choice===null?null:bindOrchardOwnLocalWorkRoot(db,installation,room,choice);
+  const root=choice===null?null:bindOrchardOwnLocalWorkRoot(db,installation,room,choice,undefined,w);
   const table=root===null?legacyTable:'r2_orchard_own_local_terrace_v1',
     index=root===null?'r2_orchard_terrace_by_visit_v1':'r2_orchard_own_local_terrace_by_visit_v1',
     qualified=root===null?table:'main.'+table;
@@ -65,12 +65,13 @@ function bindTerraces<S>(host:OrchardObservationHost<S>,choice:OrchardOwnLocalWo
     {type:'index',name:`sqlite_autoindex_${table}_1`,table,sql:null},
   ],legacyTable);
   function install(){
-    if(!phase('active')||(root!==null&&schemaPin!==null))throw Error('No terrace installation transaction');
+    if(root===null?!phase('active'):!root.installing('active')||schemaPin!==null)
+      throw Error('No terrace installation transaction');
     db.exec(`${ddl};
     ${indexDdl}`);
     if(root!==null){
       schemaPin=schema();
-      if(!schemaPin||!active())throw Error('Unconfirmed own local terrace schema');
+      if(!schemaPin||!root.installing('active')||schema()!==schemaPin)throw Error('Unconfirmed own local terrace schema');
     }
   }
   function unchanged(s:S,a:TrustedDawnCreekSeat){
@@ -157,10 +158,10 @@ function bindTerraces<S>(host:OrchardObservationHost<S>,choice:OrchardOwnLocalWo
   function readColdTicket(proof:OrchardOwnLocalWorkColdProof,point:Point,request:unknown){
     if(root===null||busy||!valid(request))return null;
     try{
-      if(!idle()||!root.cold(proof))return null;
+      if(!root.cold(proof)||schemaPin===null||schema()!==schemaPin)return null;
       const stamp=ownLocalWorkReadStamp(db,w.frame);
       const found=reading({actorId:root.ownerId,visit:ORCHARD_OWN_LOCAL_VISIT},point,request);
-      return stamp!==null&&root.cold(proof)&&idle()&&ownLocalWorkReadStamp(db,w.frame)===stamp?found:null;
+      return stamp!==null&&root.cold(proof)&&schema()===schemaPin&&ownLocalWorkReadStamp(db,w.frame)===stamp?found:null;
     }catch{return null;}
   }
   /** Exact old request, without calling observe or treating history as a new
