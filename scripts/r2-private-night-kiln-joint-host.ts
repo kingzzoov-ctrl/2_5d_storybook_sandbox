@@ -3,7 +3,7 @@
  * It registers neither a public room/listing nor a normal player route. */
 import { randomUUID } from 'node:crypto';
 import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,
-  readOriginalNodeSqliteNativeTransactionActive,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+  readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
 import { createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,touchRoom,
   loadChunk,loadChunkRoofs,listRoomChunkCoords,observePlayerLedger,
 } from '../server/src/db/repo.ts';
@@ -17,57 +17,26 @@ import { BaseFluid,Elevation } from '../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../shared/types/physics.ts';
 import { NIGHT_KILN_WILD_SPECIES } from './r2-private-night-kiln/encounter-scene.ts';
 import { canEnter } from '../shared/world/passable.ts';
-import { R2_REGION_NAMESPACE,R2_REGION_CONTENT_REVISION,type R2ProductionSave } from '../server/src/world/r2_production_regions.ts';
+import { R2_REGION_NAMESPACE,R2_REGION_CONTENT_REVISION } from '../server/src/world/r2_production_regions.ts';
 import { bindNightKilnNativeWorkshop,prepareJointNightKilnNativeWorkshop,type NativeNightKilnStamp } from './r2-private-night-kiln-native.ts';
+import { readOriginalNativeNightWhiteBrickSite } from '../server/src/net/r2_night_kiln_native_workshop.ts';
 import { NIGHT_KILN_PRIVATE_JOINT_ENTRY,NIGHT_KILN_PRIVATE_JOINT_MAP,NIGHT_KILN_PRIVATE_JOINT_MODE,
   NIGHT_KILN_PRIVATE_JOINT_SEED } from './r2-private-night-kiln-joint-layout.ts';
 
 import { pinPrivateRegionalNativeSchema } from './r2-private-regional-store-proof.ts';
 import { PrivateRegionalNativeWriter } from './r2-private-regional-native-writer.ts';
+import { claimOriginalNightWhiteBrickSelection,ORIGINAL_NIGHT_WHITE_BRICK_EDITION,ORIGINAL_NIGHT_WHITE_BRICK_OWNER_TABLE,
+  type OriginalNightWhiteBrickReceipt } from '../server/src/net/r2_night_own_white_brick_scope.ts';
+import { pinNightKilnJointOwner,type NightKilnJointOwner,type NightKilnJointCap,type NightKilnJointOptions }
+  from '../server/src/net/r2_night_kiln_joint_owner.ts';
+export { selectNightKilnJointOwner } from '../server/src/net/r2_night_kiln_joint_owner.ts';
+export type { NightKilnJointOwner,NightKilnJointCap } from '../server/src/net/r2_night_kiln_joint_owner.ts';
+type JointOptions=NightKilnJointOptions;
 
-const ownerName='r2_night_kiln_joint_host_v1';
-const ownerSlot='main.'+ownerName;
+const legacyOwnerName='r2_night_kiln_joint_host_v1';
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
-const sameDomain=(a:R2ProductionSave,b:R2ProductionSave)=>a.worldNamespace===b.worldNamespace&&
-  a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 const sameBytes=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
-
-const jointCaps=['admit','read','move','heat','vent','bell','wildlife','presentation','scheduler','finish'] as const;
-export type NightKilnJointCap=(typeof jointCaps)[number];
-interface JointOptions{
-  readonly db:SqliteDb;
-  readonly allocation:FreshR2TerrainAllocation;
-  readonly domain:R2ProductionSave;
-  readonly ownerId:string;
-  readonly roomId:string;
-  readonly mode:typeof NIGHT_KILN_PRIVATE_JOINT_MODE;
-  readonly mapVersion:typeof NIGHT_KILN_PRIVATE_JOINT_MAP;
-}
-type JointSelection=Readonly<Omit<JointOptions,'db'>&{db:SqlConnection}>;
-declare const ownerBrand:unique symbol;
-export type NightKilnJointOwner<S extends object>=Readonly<{[ownerBrand]:(session:S)=>S}>;
-interface OwnerLease{
-  readonly selection:JointSelection;
-  readonly session:object;
-  readonly caps:ReadonlySet<NightKilnJointCap>;
-  revoked:boolean;
-}
-const ownerLeases=new WeakMap<object,OwnerLease>();
-
-/** Only the trusted assembly can hand off its actual server-held session
- * and explicit new-file selection. Never expose this factory or the opaque
- * lease to transport. The original room below creates the actual seat. */
-export function selectNightKilnJointOwner<S extends object>(choice:JointOptions,serverOwnedSession:S,
-    caps:readonly NightKilnJointCap[]){
-  if(!serverOwnedSession||typeof serverOwnedSession!=='object'||Array.isArray(serverOwnedSession)||
-      caps.some(cap=>!jointCaps.includes(cap)))throw Error('No exact joint Night Kiln owner selection');
-  const selection:JointSelection=Object.freeze({...choice,db:choice.db.connection(),domain:Object.freeze({...choice.domain})});
-  const handle=Object.freeze({}) as NightKilnJointOwner<S>;
-  const state:OwnerLease={selection,session:serverOwnedSession,caps:new Set(caps),revoked:false};
-  ownerLeases.set(handle,state);
-  return Object.freeze({handle,revoke(){state.revoked=true;}});
-}
 
 /** The legacy adapter's JS depth can otherwise stay active after SQLite
  * has already discarded its root. It is not a second native phase proof. */
@@ -92,6 +61,11 @@ function coldOriginal(db:SqlConnection,owner:string,active:boolean){
 
 export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOptions,owner:NightKilnJointOwner<S>){
   const {roomId,ownerId,allocation,db:originalStore}=opts,domain=Object.freeze({...opts.domain});
+  const whiteBrickEdition=opts.whiteBrickEdition;
+  if(whiteBrickEdition!==undefined&&whiteBrickEdition!==ORIGINAL_NIGHT_WHITE_BRICK_EDITION)
+    throw Error('Unknown original Night local first-piece selection');
+  const ownWhiteBrick=whiteBrickEdition===ORIGINAL_NIGHT_WHITE_BRICK_EDITION;
+  const ownerName=ownWhiteBrick?ORIGINAL_NIGHT_WHITE_BRICK_OWNER_TABLE:legacyOwnerName,ownerSlot='main.'+ownerName;
   if(Object.getPrototypeOf(originalStore)!==SqliteDb.prototype)throw Error('Expected the actual fresh-file SQLite store');
   const db=SqliteDb.prototype.connection.call(originalStore);
   const scope=Object.freeze({...domain,db,installation:randomUUID(),roomId,
@@ -99,24 +73,29 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
   if(opts.mode!==scope.mode||opts.mapVersion!==scope.mapVersion||!/^r2:kiln-joint:[a-zA-Z0-9._-]{1,72}$/.test(roomId)||
       !key(ownerId)||!key(domain.worldSaveId)||!key(domain.saveEpoch)||domain.worldNamespace!==R2_REGION_NAMESPACE||
       domain.contentRevision!==R2_REGION_CONTENT_REVISION)throw Error('No explicit compatible joint workshop installation');
-  const lease=ownerLeases.get(owner);
-  function approved(){
-    const p=lease?.selection;
-    return lease?.revoked===false&&p?.db===db&&p.allocation===allocation&&p.roomId===roomId&&p.ownerId===ownerId&&
-      p.mode===scope.mode&&p.mapVersion===scope.mapVersion&&sameDomain(p.domain,domain);
-  }
+  const ownerPin=pinNightKilnJointOwner(owner,opts,db);
+  const approved=()=>ownerPin?.current()===true;
   if(!approved())throw Error('The new joint workshop is not independently authorized');
   if(originalJointNativePhase(db)!==false)throw Error('The original joint native file is not confirmed idle');
-  const allocationPin=claimFreshR2TerrainAllocation(allocation,db),schema=pinPrivateRegionalNativeSchema(db,ownerName);
+  // One existing genuine fresh allocation is claimed exactly once. The
+  // optional first-piece selection owns that same original allocation,
+  // never opens/migrates an earlier #831 file or claims a second map.
+  const whiteSelection=ownWhiteBrick?claimOriginalNightWhiteBrickSelection({
+    ...domain,raw:db,allocation,installation:scope.installation,roomId,ownerId,mapVersion:scope.mapVersion,
+    edition:ORIGINAL_NIGHT_WHITE_BRICK_EDITION},ownerPin):null;
+  const allocationPin=ownWhiteBrick?whiteSelection?.allocationPin:claimFreshR2TerrainAllocation(allocation,db),
+    schema=pinPrivateRegionalNativeSchema(db,ownerName);
   if(!allocationPin||!schema.known(false,false)||!coldOriginal(db,ownerId,false))
     throw Error('The joint workshop requires the exact fresh exclusive native file');
   let branded=false;
-  const marker=[scope.installation,scope.worldNamespace,scope.contentRevision,scope.worldSaveId,scope.saveEpoch,roomId,ownerId,scope.mapVersion];
+  const marker=[scope.installation,scope.worldNamespace,scope.contentRevision,scope.worldSaveId,scope.saveEpoch,roomId,ownerId,scope.mapVersion,
+    ...(ownWhiteBrick?[ORIGINAL_NIGHT_WHITE_BRICK_EDITION]:[])];
   type Phase='installing'|'ready'|'joining'|'occupied'|'parked'|'closed';
-  const selector='slot=1 AND installation=? AND namespace=? AND content_rev=? AND world_save=? AND save_epoch=? AND room_id=? AND actor_id=? AND map_version=?';
+  const selector='slot=1 AND installation=? AND namespace=? AND content_rev=? AND world_save=? AND save_epoch=? AND room_id=? AND actor_id=? AND map_version=?'+
+    (ownWhiteBrick?' AND edition=?':'');
   const phase=()=>db.get('SELECT phase FROM '+ownerSlot+' WHERE '+selector,marker)?.phase;
   let held=false,withdrawn=false,busy=true,localWorkHold=false;
-  let writes:'install'|'seat'|'advance'|'wildlife'|'park'|'finish'|null='install';
+  let writes:'install'|'seat'|'advance'|'wildlife'|'brick'|'park'|'finish'|null='install';
   const nativePhase=()=>{
     if(held)return null;
     const actual=originalJointNativePhase(db);
@@ -160,7 +139,10 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     if(!native(true))throw Error('The native private format or owner table is not exact');
     if(inJointRoot(()=>db.run('INSERT INTO main.'+R2_PRIVATE_REGIONAL_WORKSHOP_MARKER+' VALUES(1,?)',[scope.mapVersion])).changes!==1)
       throw Error('Private regional native format not written');
-    if(inJointRoot(()=>db.run('INSERT INTO '+ownerSlot+" VALUES(1,'installing',?,?,?,?,?,?,?,?,NULL)",marker)).changes!==1)
+    const ownerInsert=ownWhiteBrick?'INSERT INTO '+ownerSlot+
+      " (slot,phase,installation,namespace,content_rev,world_save,save_epoch,room_id,actor_id,map_version,edition,visit,receipt_json) VALUES(1,'installing',?,?,?,?,?,?,?,?,?,NULL,NULL)":
+      'INSERT INTO '+ownerSlot+" VALUES(1,'installing',?,?,?,?,?,?,?,?,NULL)";
+    if(inJointRoot(()=>db.run(ownerInsert,marker)).changes!==1)
       throw Error('Joint native installation hold not written');
     const now=clock.nowMs();
     inJointRoot(()=>createRoom(originalStore,{id:roomId,ownerId,worldSeed:NIGHT_KILN_PRIVATE_JOINT_SEED,maxPlayers:1,nowMs:now}));
@@ -182,7 +164,8 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     if(isPhase('installing',null)&&writes==='install'&&!actor)return;
     if(command&&writes==='seat'&&command.cap==='admit'&&isPhase('joining',1))return;
     if(command&&binding&&command.session===binding.session&&binding.pin.current()&&isPhase('occupied',1)&&
-        (writes==='advance'||writes==='wildlife'||writes==='park'))return;
+        (writes==='advance'||writes==='wildlife'||writes==='park'||(writes==='brick'&&ownWhiteBrick&&
+          command.cap==='white-brick'&&actor)))return;
     if(!actor&&writes==='finish'&&isPhase('parked',1))return;
     throw Error('Native joint workshop write has no original owner lease');
   }
@@ -235,6 +218,8 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
         !isPhase('ready',null))throw Error('Unconfirmed native joint ready owner scope');
   });
   if(!exactSaved(true)||!isPhase('ready',null))throw Error('The closed-row joint workshop never became ready');
+  if(ownWhiteBrick&&whiteSelection?.bindRoom(room,store,world)!==true)
+    throw Error('Original selected first-piece file cannot bind its actual native room');
   writes=null;
   function nativeActor(session:S){
     if(!binding||!command||binding.session!==session||command.session!==session||!native(false)||
@@ -250,7 +235,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     currentSessionOf:a=>a===ownerId&&command&&nativeActor(command.session)?command.session:null,
     originalWriterCurrent:(session,seat)=>nativeActor(session)!==null&&seat.actorId===ownerId&&seat.visit===1&&seat.db===db,
     mayOperate:(session,seat,at)=>nativeActor(session)!==null&&seat.actorId===ownerId&&seat.visit===1&&command?.cap===at,
-  });
+  },ownWhiteBrick?ownerPin:undefined);
   let bell:ReturnType<typeof bindR2NightKilnBellRules<S>>=null;
   type RetreatFoot=NonNullable<ReturnType<typeof heat.originalRetreatFoot>>;
   type ReturnReceipt=Readonly<{request:string;visit:number;from:'K4';to:'K2';ventFrame:number;
@@ -348,7 +333,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       localWorkStage});
   }
   function ownsPermission(s:S,cap:NightKilnJointCap){
-    return approved()&&lease?.session===s&&lease.caps.has(cap);
+    return ownerPin?.owns(s,cap)===true;
   }
   function run<T>(s:S,cap:NightKilnJointCap,fn:()=>T,heldThermalInspection=false):T|ReturnType<typeof deny>{
     if(busy||held||withdrawn||!s||typeof s!=='object')return deny('private-joint-no-current-command');
@@ -426,8 +411,9 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     const check=nativeActor(s);
     if(!check||check.member!==seat.member||check.body!==seat.body||check.frame!==seat.frame)
       return deny('joint-move-owner-changed');
-    const retreatBefore=beforeRetreat(s);
-    const verdict=room.applyMove(ownerId,{x,y,z,tick,speedMul:1,jump:jump===true});
+    const retreatBefore=beforeRetreat(s),intent={x,y,z,tick,speedMul:1,jump:jump===true};
+    if(ownWhiteBrick&&!heat.moveForWhiteReturn)return deny('original-first-piece-native-move-unavailable');
+    const verdict=ownWhiteBrick?heat.moveForWhiteReturn!(s,intent):room.applyMove(ownerId,intent);
     const now=nativeActor(s);
     if(!now||now.body!==seat.body||now.member!==seat.member||now.frame!==seat.frame){
       retreat=null;
@@ -445,7 +431,10 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     writes='advance';
     // Original scheduler path, not a simulated frame number. The private
     // bell consumes exactly the one resulting authoritative native frame.
-    room.step(null);
+    if(ownWhiteBrick){
+      if(!heat.stepForWhiteReturn)throw Error('Original first-piece native frame unavailable');
+      heat.stepForWhiteReturn(s);
+    }else room.step(null);
     const next=nativeActor(s);
     if(!next||next.member!==before.member||next.body!==before.body||next.frame!==before.frame+1||
         world.ordinaryAssetCommitUnknownFor(store,roomId))throw Error('Joint native room frame not confirmed');
@@ -456,6 +445,90 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       throw Error('Joint physical bell phase not confirmed');
     afterRetreat(s,retreatBefore,'frame',true);
     return Object.freeze({status:'private-joint-native-frame' as const,frame:after.frame});
+  }
+  type WhiteReceipt=OriginalNightWhiteBrickReceipt;
+  let paidWhiteBrick:WhiteReceipt|null=null;
+  const ownWhiteReceiptRaw=()=>ownWhiteBrick?db.get('SELECT receipt_json FROM '+ownerSlot+' WHERE '+selector,marker)?.receipt_json:null;
+  const whiteReply=(r:WhiteReceipt,history:boolean)=>Object.freeze({status:'own-original-kiln-first-white-brick' as const,
+    request:r.request,thermalRequest:r.thermalRequest,visit:r.visit,frame:r.frame,
+    heatFrame:r.heatFrame,ventFrame:r.ventFrame,returnFrame:r.returnFrame,itemId:306 as const,produced:1 as const,
+    consumedItemId:106 as const,consumed:2 as const,historical:history,
+    receiptDurable:true as const,ownBagPublicationConfirmed:!history,currentStockProved:!history,coldResume:false as const,
+    fixedChapter:false as const,transportProved:false as const,publicEntry:false as const});
+  function readWhiteBrick(s:S,request:unknown){
+    if(!ownWhiteBrick||!key(request)||!nativeActor(s))return deny('no-own-original-white-brick');
+    const paid=paidWhiteBrick,raw=ownWhiteReceiptRaw();
+    if((paid!==null&&raw!==JSON.stringify(paid))||(paid===null&&raw!==null)){
+      held=true;return deny('private-joint-held');
+    }
+    if(!paid||paid.request!==request||!nativeActor(s))
+      return deny('no-confirmed-own-original-white-brick');
+    return whiteReply(paid,true);
+  }
+  function craftWhiteBrick(s:S,input:unknown){
+    if(!ownWhiteBrick||!whiteSelection||!input||typeof input!=='object'||Array.isArray(input))return deny('need-own-first-white-brick-request');
+    const fields=input as Record<string,unknown>;
+    if(Reflect.ownKeys(fields).length!==2||!Object.hasOwn(fields,'request')||!Object.hasOwn(fields,'thermalRequest')||
+       !key(fields.request)||!key(fields.thermalRequest)||fields.request.length>91||fields.thermalRequest.length>91)
+      return deny('need-own-first-white-brick-request');
+    const request=fields.request,thermalRequest=fields.thermalRequest,a=nativeActor(s);
+    if(!a||command?.cap!=='white-brick')return deny('no-own-original-white-brick-seat');
+    const prior=paidWhiteBrick,stored=ownWhiteReceiptRaw();
+    if(prior){
+      if(stored!==JSON.stringify(prior)){held=true;return deny('private-joint-held');}
+      return request===prior.request&&thermalRequest===prior.thermalRequest?whiteReply(prior,true):
+        deny('original-first-white-brick-already-paid');
+    }
+    if(stored!==null){held=true;return deny('private-joint-held');}
+    const history=heat.readOwnThermalEvidence(s,thermalRequest);
+    if(history.status!=='own-joint-thermal-evidence'||!history.vent||history.visit!==a.visit||
+       history.currentRetreat?.station!=='K3'||history.currentLocalThermalPlant?.station!=='K3'||
+       history.currentLocalThermalPlant.frame!==a.frame)
+      return deny('need-own-original-heat-vent-and-walk-back-to-k3');
+    const proof=heat.pinOriginalWhiteBrickK3?.(s,thermalRequest),bindingPin=binding?.pin,
+      physical=readOriginalNativeNightWhiteBrickSite(proof,ownerPin,s,room,store,ownerId,false);
+    if(room.stageVisitOriginalNightWhiteBrick!==RoomRuntime.prototype.stageVisitOriginalNightWhiteBrick||
+       !physical||!bindingPin||physical.body!==a.body||physical.member!==a.member||physical.frame!==a.frame||
+       physical.heatFrame!==history.heat.frame||physical.ventFrame!==history.vent.frame||physical.returnFrame>history.frame||
+       physical.roomTick!==history.currentLocalThermalPlant.roomTick||!physical.current(false))
+      return deny('original-current-k3-white-brick-foot-unconfirmed');
+    writes='brick';
+    const site=Object.freeze({...physical,current:(active:boolean)=>writes==='brick'&&command?.session===s&&command.cap==='white-brick'&&
+      binding?.session===s&&binding.pin===bindingPin&&bindingPin.current()&&native(active)&&sourceRoom()&&
+      isPhase('occupied',1)&&nativeSaveUnknown()===false&&physical.current(active)&&native(active)});
+    const bagBefore=room.exportPlayerLedgers().get(ownerId),coldBefore=db.get('SELECT inventory_json FROM main.users WHERE id=?',[ownerId])?.inventory_json;
+    if(!bagBefore||typeof coldBefore!=='string'||(bagBefore.counts.get(106)??0)<2||!site.current(false))
+      return deny('need-own-two-original-stones');
+    const attempt:{value:ReturnType<NonNullable<typeof whiteSelection>['begin']>}={value:null};
+    try{
+      const staged=jointTransaction(()=>{
+        if(!site.current(true)||ownWhiteReceiptRaw()!==null)throw Error('Changed original first-white-brick root');
+        attempt.value=whiteSelection.begin(s,request,proof);
+        if(!attempt.value)return null;
+        const draft=room.stageVisitOriginalNightWhiteBrick(store,ownerId,attempt.value.root);
+        if(!draft.ok)return draft;
+        const receipt=JSON.stringify(draft.receipt);
+        if(!site.current(true)||ownWhiteReceiptRaw()!==null||inJointRoot(()=>db.run('UPDATE '+ownerSlot+
+           ' SET receipt_json=? WHERE '+selector+" AND phase='occupied' AND visit=1 AND receipt_json IS NULL",
+           [receipt,...marker])).changes!==1||ownWhiteReceiptRaw()!==receipt||!site.current(true))
+          throw Error('Original first-white-brick and bag root unconfirmed');
+        return draft;
+      });
+      if(!staged||!staged.ok){
+        const warm=room.exportPlayerLedgers().get(ownerId);
+        if(!site.current(false)||ownWhiteReceiptRaw()!==null||
+           db.get('SELECT inventory_json FROM main.users WHERE id=?',[ownerId])?.inventory_json!==coldBefore||
+           !warm||warm.total!==bagBefore.total||warm.counts.size!==bagBefore.counts.size||
+           [...bagBefore.counts].some(([id,n])=>warm.counts.get(id)!==n))
+          throw Error('Original first-white-brick refusal uncertain');
+        return deny(staged?.reason??'original-first-white-brick-root-unavailable');
+      }
+      if(!site.current(false)||ownWhiteReceiptRaw()!==JSON.stringify(staged.receipt)||
+         !staged.publish()||!site.current(false)||ownWhiteReceiptRaw()!==JSON.stringify(staged.receipt)||
+         !nativeActor(s))throw Error('Original first-white-brick committed publication unconfirmed');
+      paidWhiteBrick=staged.receipt;
+      return whiteReply(paidWhiteBrick,false);
+    }finally{attempt.value?.retire();}
   }
   function nativeWildAttack(s:S,target:unknown){
     const a=nativeActor(s);
@@ -674,6 +747,10 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     readOwnRetreat:(session:S)=>run(session,'read',()=>heat.retreat(session),true),
     readOwnThermalEvidence:(session:S,knownRequest:unknown)=>
       run(session,'read',()=>ownThermalEvidence(session,knownRequest)),
+    ...(ownWhiteBrick?{
+      craftFirstWhiteBrickOwn:(session:S,input:unknown)=>run(session,'white-brick',()=>craftWhiteBrick(session,input)),
+      readFirstWhiteBrickOwn:(session:S,request:unknown)=>run(session,'read',()=>readWhiteBrick(session,request)),
+    }:{}),
 
     challengeBellOwn:(session:S)=>run(session,'bell',()=>bell?.challenge(session)??deny('no-native-joint-bell')),
     attackBellOwn:(session:S,target:unknown)=>run(session,'bell',()=>typeof target==='string'?
