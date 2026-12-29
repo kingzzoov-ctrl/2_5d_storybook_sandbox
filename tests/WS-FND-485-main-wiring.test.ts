@@ -55,7 +55,7 @@ const MUST: ReadonlyArray<readonly [string, RegExp]> = [
   ['放置分支:占格取权威快照 · Boss', /for \(const b of bossList\) out\.push\(/],
   /* ── 点放开关与 HUD ── */
   ['快捷栏再点同一件 ⇒ 切点放开关,再写手持', /onSelectItem: \(id\) => \{ tapPlaceMode = nextPlaceMode\(tapPlaceMode, lastItemId, id\); lastItemId = id; \},/],
-  ['HUD 手持行带点放开关', /heldItemId: lastItemId,\s*placeMode: placeModeOn\(tapPlaceMode, lastItemId\),\s*online:/],
+  ['HUD 手持行带点放开关', /heldItemId: lastItemId,\s*placeMode: placeModeOn\(tapPlaceMode, lastItemId\),\s*footTerrainUnconfirmed: footTerrainUnconfirmedNow\(\),\s*online:/],
   ['HUD 目标卡走 targetCardView', /target: targetCardView\(near\),/],
   ['目标卡保留基线条件(没选 / 选中失效 ⇒ 最近的怪,且超 TARGET_SHOW_RANGE 不画)', /near === null \|\| near\.d > TARGET_SHOW_RANGE \? null : \{/],
   /* ── 「攻」指定目标 ── */

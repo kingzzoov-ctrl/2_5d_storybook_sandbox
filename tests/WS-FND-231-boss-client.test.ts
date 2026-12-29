@@ -262,7 +262,7 @@ test('FND231-6 main.ts 真的消费它(注入验证):收帧 → 交给 boot → 
   const code = strip(src('../client/src/main.ts'));
   const must: readonly RegExp[] = [
     /import \{[^}]*pickAttackTarget[^}]*\} from '\.\/stage\/boss_places\.ts'/,
-    /onBossAt:\s*\(items\)\s*=>\s*\{\s*bossList = items;\s*handle\.setBossPlaces\(items\);\s*\}/,
+    /onBossAt:\s*\(items\)\s*=>\s*\{\s*bossList = items;\s*handle\.setBossPlaces\(items\);\s*if \(bossHudPick !== null\) readPreferredBossHud\(\);\s*\}/,
     /const target = pickAttackTarget\(w,\s*bossList,\s*predictor\.pos\);\s*if \(target === null\) \{ lastHit = '附近没有怪'; return; \}/,
     /session\.sendAttack\(\{ mobId: target\.id \}\);/,
     /lastHit = describeAttackSent\(source,\s*target\.id,\s*target\.d\);/,
