@@ -1175,8 +1175,10 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const originalSluice=operation.kind==='d2-original-sluice'?
       repair.pinOriginalCourierCommissionImage(a,operation.revision,operation.terrainRevision,operation.requestId):null;
     if(operation.kind==='d2-original-sluice'&&!originalSluice)return null;
+    if(operation.kind==='d3-original-survey'&&operation.sameFrameRetry===true&&!originalFirstWaterJournalRetry)return null;
     const originalSurvey=operation.kind==='d3-original-survey'?
-      shore.pinOriginalC1Survey(s,a,operation.token):null;
+      (operation.sameFrameRetry===true?shore.pinSameFrameOriginalC1Survey(s,a,operation.token):
+        shore.pinOriginalC1Survey(s,a,operation.token)):null;
     if(operation.kind==='d3-original-survey'&&!originalSurvey)return null;
     const originalSpill=operation.kind==='d3-original-spill'?shore.pinOriginalC1FirstFlow(s,a,operation.token,
       operation.revision,operation.terrainRevision):null;

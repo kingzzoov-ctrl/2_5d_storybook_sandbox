@@ -10,7 +10,7 @@ import { SqliteDb,readOriginalNodeSqliteNativeTransactionActive,type SqlConnecti
 import type { RoomRuntime } from '../server/src/net/room.ts';
 import { WorldSim } from '../server/src/sim/world_sim.ts';
 import { FluidKind } from '../server/src/world/fluid.ts';
-import { NIGHT_KILN_CHAPTER,type KilnCell } from '../server/src/world/chapters/night_kiln_scene.ts';
+import { NIGHT_KILN_CHAPTER,KILN_NODES,type KilnCell } from '../server/src/world/chapters/night_kiln_scene.ts';
 import { buildNightKilnPrivateHeatScene,expandNativeKilnPoints,KILN_NATIVE_HEAT_LAYOUT,
   KILN_NATIVE_HOT_CHARGE,NIGHT_KILN_PRIVATE_HEAT_MAP } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE,type R2ProductionSave } from '../server/src/world/r2_production_regions.ts';
@@ -115,6 +115,11 @@ export interface NativeNightKilnAuthority<S>{
 type Body=NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;
 type Member=NonNullable<ReturnType<RoomRuntime['members']['get']>>;
 type Reading=Readonly<{seat:Seat;body:Body;member:Member;frame:number;x:number;y:number;z:number}>;
+// An ephemeral physical sample issued only by the existing selected joint
+// workshop. Host keeps the native pointers; never cross a reader/wire with them.
+type OriginalRetreatFoot=Readonly<{actor:string;visit:number;request:string;heatFrame:number;ventFrame:number;
+  body:Body;member:Member;frame:number;tick:number;x:number;y:number;z:number;
+  index:number;cells:number;start:boolean;end:boolean}>;
 type HeatWork=Readonly<{actor:string;visit:number;request:string;frame:number;body:Body;member:Member;
   moltenBefore:number;moltenAfter:number;contactBefore:number;contactAfter:number;heatAdded:number;gas:Gas}>;
 type VentWork=Readonly<{frame:number;actualExtend:number;actualRetract:number;machineTickBefore:number;machineTickAfter:number;
@@ -142,6 +147,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
   const heatPath=expandNativeKilnPoints(k.heatRetreat),ventPath=expandNativeKilnPoints(k.ventRetreat);
   const duct=expandNativeKilnPoints(k.belowFloor);
   let gas=gasAtRest,trial:Trial={state:'empty'},busy=false,closed=false;
+  const issuedRetreatFeet=new WeakSet<OriginalRetreatFoot>();
   const beforeCell=(cell:KilnCell)=>scene.cells[cell[1]*scene.engineSize+cell[0]]!;
   function fixed(){
     return [...k.housing,k.heater,k.heatFoot,k.piston,k.lever,k.ventFoot,k.molten,k.contact,...duct].every(([x,y])=>
@@ -250,6 +256,69 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
       }
     }
     return true;
+  }
+  /** A conservative read of the whole swept foot between two actual settled
+   * samples. The native MOVE remains the movement writer. A partial/unknown
+   * move, leap or off-road sample can lose evidence, never acquire permission. */
+  function originalRetreatSweep(a:Reading,from:Readonly<{x:number;y:number}>){
+    const minX=Math.min(a.x,from.x),maxX=Math.max(a.x,from.x),
+      minY=Math.min(a.y,from.y),maxY=Math.max(a.y,from.y),r=RADIUS_PLAYER;
+    const physics=world.physics;
+    for(let cy=Math.floor(minY-r);cy<=Math.floor(maxY+r);cy++){
+      for(let cx=Math.floor(minX-r);cx<=Math.floor(maxX+r);cx++){
+        // Bounding rectangle of the two actual centres is a superset of
+        // the native slide. Check every tile the swept circle could touch.
+        const dx=Math.max(cx-maxX,minX-cx-1,0),dy=Math.max(cy-maxY,minY-cy-1,0);
+        if(dx*dx+dy*dy>=r*r)continue;
+        if(cx<0||cy<0||cx>=scene.width||cy>=scene.height)return false;
+        const t=grid.fieldsAt(cx,cy),i=fluid.index(cx,cy);
+        if(packTile(t)!==packTile(beforeCell([cx,cy]))||t.elev!==Elevation.GROUND||
+           t.base!==BaseFluid.ROCK||t.floor!==2||t.obj!==0||grid.isSolidAt(cx,cy)||
+           fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||
+           fluid.amountAt(cx,cy)!==0||!canEnter(null,t,0)||physics.groundZAt(cx+.5,cy+.5)!==0)return false;
+      }
+    }
+    for(const body of physics.bodies.values()){
+      if(body===a.body)continue;
+      if(![body.x,body.y,body.z,body.radius].every(Number.isFinite)||body.radius<=0)return false;
+      const dx=Math.max(minX-body.x,body.x-maxX,0),dy=Math.max(minY-body.y,body.y-maxY,0);
+      if(Math.abs(body.z)<=Math.max(body.radius,r)&&dx*dx+dy*dy<(body.radius+r)**2)return false;
+    }
+    return true;
+  }
+  function originalRetreatFoot(s:S,request:unknown,from?:OriginalRetreatFoot):OriginalRetreatFoot|null{
+    if(scope.mode!==NIGHT_KILN_PRIVATE_JOINT_MODE||!id(request)||busy||trial.state!=='finished')return null;
+    try{
+      const saved=trial,h=saved.heat,v=saved.vent,a=actor(s);
+      if(!a||!sameOwner(a,h)||request!==h.request||h.body!==a.body||h.member!==a.member||
+         !Number.isSafeInteger(a.frame)||a.frame<0||v.frame<=h.frame||v.frame>a.frame||
+         !jointSettledWorkFoot(a))return null;
+      const tick=room.state.meta.tick,first=ventPath[0],last=ventPath[ventPath.length-1];
+      if(!Number.isSafeInteger(tick)||tick<0||ventPath.length!==36||!first||!last||
+         first[0]!==k.ventFoot[0]||first[1]!==k.ventFoot[1]||
+         last[0]!==KILN_NODES.market[0]||last[1]!==KILN_NODES.market[1]||
+         new Set(ventPath.map(([x,y])=>x+','+y)).size!==ventPath.length)return null;
+      const index=ventPath.findIndex(([x,y])=>x===Math.floor(a.x)&&y===Math.floor(a.y));
+      if(index<0||!onDry(ventPath[index]!,a.body,a))return null;
+      if(from!==undefined){
+        if(!issuedRetreatFeet.has(from)||from.actor!==a.seat.actorId||from.visit!==a.seat.visit||
+           from.request!==request||from.heatFrame!==h.frame||from.ventFrame!==v.frame||
+           from.body!==a.body||from.member!==a.member||from.cells!==ventPath.length||
+           from.frame>a.frame||a.frame-from.frame>1||tick-from.tick!==a.frame-from.frame||
+           Math.abs(index-from.index)>1)return null;
+      }
+      if(!originalRetreatSweep(a,from??a))return null;
+      const start=index===0&&at(a,first),end=index===ventPath.length-1&&at(a,last);
+      const now=nativeActor(a.seat);
+      if(!now||trial!==saved||now.body!==a.body||now.member!==a.member||
+         now.frame!==a.frame||now.x!==a.x||now.y!==a.y||now.z!==a.z||room.state.meta.tick!==tick||
+         !jointSettledWorkFoot(now)||!originalRetreatSweep(now,from??now)||!nativeOpen())return null;
+      const out=Object.freeze({actor:a.seat.actorId,visit:a.seat.visit,request,
+        heatFrame:h.frame,ventFrame:v.frame,body:a.body,member:a.member,frame:a.frame,tick,
+        x:a.x,y:a.y,z:a.z,index,cells:ventPath.length,start,end});
+      issuedRetreatFeet.add(out);
+      return out;
+    }catch{return null;}
   }
   function identical(a:Reading,now:Reading|null,side:'heat'|'vent'){
     return !!now&&now.seat.actorId===a.seat.actorId&&now.seat.visit===a.seat.visit&&now.body===a.body&&
@@ -441,14 +510,78 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         if(!same(last)||busy||trial!==saved||!same(nativeActor(a.seat))||
            JSON.stringify(retreatReading())!==JSON.stringify(retreat)||stamp()!==before||
            !nativeOpen()||trial!==saved||stamp()!==before)return unavailable();
+        // The old combined read remains historical. This additional
+        // observation reads the actually present local game fields only
+        // from the original presently occupied settled service foot.
+        // It cannot run another heat/vent stroke or prove live heat flow.
+        const currentLocalThermalPlant=(()=>{
+          try{
+            const state=room.state,physics=world.physics,graphTick=code.tickCount;
+            const sameCurrent=()=>room.state===state&&world.physics===physics&&
+              trial===saved&&world.frame===a.frame&&code.tickCount===graphTick&&
+              stamp()===before&&same(nativeActor(a.seat))&&jointSettledWorkFoot(a);
+            if(!Number.isSafeInteger(graphTick)||graphTick<0||!sameCurrent())return null;
+            const observe=()=>{
+              const heatFoot=at(a,k.heatFoot),ventFoot=at(a,k.ventFoot);
+              if(heatFoot===ventFoot||!fixed()||!off())return null;
+              // Original native packed/FLV capsule and its actual
+              // isolated enclosure, not a rendered or historical amount.
+              const cells=[k.molten,k.contact,...k.housing,k.heater,k.heatFoot,k.piston,k.lever,k.ventFoot,...duct];
+              if(!cells.every(([x,y])=>{
+                const i=fluid.index(x,y),t=grid.fieldsAt(x,y),want=beforeCell([x,y]);
+                return fluid.inBounds(x,y)&&i===y*scene.engineSize+x&&
+                  packTile(t)===packTile(want)&&fluid.elev[i]===t.elev&&fluid.base[i]===t.base&&
+                  fluid.solid[i]===Number(grid.isSolidAt(x,y));
+              })||!k.housing.every(c=>fluid.solid[fluid.index(...c)]===1&&fluid.amountAt(...c)===0)||
+                  fluid.solid[fluid.index(...k.molten)]!==0||fluid.solid[fluid.index(...k.contact)]!==0)return null;
+              const actual=molten(),ductState=gas,strokes=piston.state.strokes;
+              if(!actual||actual.source<=0||actual.contact<=0||
+                  actual.source!==fluid.amount[fluid.index(...k.molten)]||
+                  actual.contact!==fluid.amount[fluid.index(...k.contact)]||
+                  actual.source!==h.moltenAfter||actual.contact!==h.contactAfter||
+                  !Number.isSafeInteger(strokes)||strokes<0||
+                  !Object.isFrozen(ductState)||
+                  ![ductState.inletAir,ductState.outletAir,ductState.inletHeat,ductState.outletHeat]
+                    .every(n=>Number.isSafeInteger(n)&&n>=0)||
+                  ductState.inletAir+ductState.outletAir!==gasAtRest.inletAir+gasAtRest.outletAir||
+                  ductState.inletHeat+ductState.outletHeat!==h.heatAdded||
+                  (saved.state==='heated'?(ductState!==h.gas||strokes!==0||graphTick!==0):
+                    (ductState!==saved.vent.after||strokes!==saved.vent.actualRetract||
+                      graphTick!==saved.vent.machineTickAfter)))return null;
+              return {station:heatFoot?'K3' as const:'K4' as const,source:actual.source,contact:actual.contact,ductState,strokes};
+            };
+            const first=observe();
+            if(first===null||!sameCurrent())return null;
+            const second=observe();
+            if(second===null||second.station!==first.station||second.source!==first.source||
+                second.contact!==first.contact||second.ductState!==first.ductState||second.strokes!==first.strokes||
+                !sameCurrent())return null;
+            // The prior receipt is only a contradiction check above.
+            // Return the actual current native amounts and abstract game
+            // duct state, never temperatures or measured real-world gas.
+            return Object.freeze({kind:'current-original-joint-kiln-local-thermal-plant' as const,
+              station:second.station,visit:a.seat.visit,frame:a.frame,roomTick:state.meta.tick,graphTick,
+              molten:Object.freeze({cell:k.molten,kilnGameUnits:second.source}),
+              contact:Object.freeze({cell:k.contact,kilnGameUnits:second.contact}),
+              gameDuct:Object.freeze({inletAir:second.ductState.inletAir,outletAir:second.ductState.outletAir,
+                inletHeat:second.ductState.inletHeat,outletHeat:second.ductState.outletHeat}),
+              units:'kiln-game-units' as const,pistonStrokes:second.strokes,controlAtRest:true as const,
+              ongoingHeatOrFlowProved:false as const,actionAuthorityProved:false as const,
+              materialOutputProved:false as const,durable:false as const});
+          }catch{return null;}
+        })();
         return Object.freeze({status:'own-joint-thermal-evidence' as const,visit:a.seat.visit,frame:a.frame,
           heat,vent,recordScope:'original-same-visit-work-history-only' as const,
           currentRetreat:retreat,currentRetreatRead:retreat===null?'unknown' as const:'read-available' as const,
           retreatScope:'original-local-prefix-read-only' as const,
+          currentLocalThermalPlant,
           currentHeatProved:false as const,currentStockProved:false as const,newGoodsProved:false as const,
           actionAuthorityProved:false as const,durable:false as const,publicEntry:false as const,transportProved:false as const});
       }catch{return unavailable();}
     },
+    // Server-only original joint movement observer. It neither moves a body
+    // nor publishes a walk; the actual host must observe its accepted MOVE.
+    originalRetreatFoot,
     ownWorkUnconfirmed(){return trial.state==='uncertain';},
     withdraw(){closed=true;},
   });

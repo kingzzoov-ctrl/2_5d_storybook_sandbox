@@ -53,6 +53,17 @@ type RoleState = {
   delegateInstance: string | null; untilMs: number | null;
 };
 type Point = Readonly<{ x: number; y: number; z: number }>;
+export const R2_RESIDENT_ROLE_JOURNAL_DDL = `CREATE TABLE IF NOT EXISTS r2_resident_role_journal_v1 (
+    world_namespace TEXT NOT NULL, content_revision TEXT NOT NULL, world_save TEXT NOT NULL,
+    save_epoch TEXT NOT NULL, region_key TEXT NOT NULL, map_version TEXT NOT NULL, room_id TEXT NOT NULL,
+    role_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), issued_at INTEGER NOT NULL CHECK(issued_at>=0),
+    kind TEXT NOT NULL CHECK(kind IN ('adopt-existing','appoint','delegate','cancel-delegate','retire')),
+    subject TEXT NOT NULL, holder TEXT, delegate TEXT, delegate_instance TEXT, until_ms INTEGER,
+    PRIMARY KEY (world_namespace,content_revision,world_save,save_epoch,region_key,map_version,room_id,role_key,revision),
+    CHECK ((delegate IS NULL AND delegate_instance IS NULL AND until_ms IS NULL) OR
+      (delegate IS NOT NULL AND delegate_instance IS NOT NULL AND until_ms IS NOT NULL AND until_ms>=0
+       AND (holder IS NULL OR delegate<>holder)))
+  ) STRICT;`;
 const int = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 const nullableId = (v: unknown): v is string | null => v === null || token(v);
 const domainKeys = ['worldNamespace', 'contentRevision', 'worldSaveId', 'saveEpoch', 'regionKey', 'mapVersion', 'roomId', 'instanceId'] as const;
@@ -65,6 +76,7 @@ const waiting = (roleKey: R2ResidentRoleKey) =>
 export function mountR2ResidentRoles<C, S>(
   db: SqlConnection, scene: R2ResidentScene, world: WorldSim,
   registry: ReturnType<typeof createR2ResidentRoleRegistry>, authority: R2ResidentRoomAuthority<C, S>,
+  existingOwnOrchardJournal?: () => boolean,
 ) {
   if (scene.worldNamespace !== 'storybook-r2' || !domainKeys.every(k => token(scene[k])) ||
     authority.publishedMapFor(scene.regionKey) !== scene.mapVersion || world.roomId !== scene.roomId ||
@@ -108,17 +120,10 @@ export function mountR2ResidentRoles<C, S>(
 
   // One row per approved revision doubles as the private appointment record; latest reading
   // uses the PK index. The portable save scope omits process/visit identities deliberately.
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_resident_role_journal_v1 (
-    world_namespace TEXT NOT NULL, content_revision TEXT NOT NULL, world_save TEXT NOT NULL,
-    save_epoch TEXT NOT NULL, region_key TEXT NOT NULL, map_version TEXT NOT NULL, room_id TEXT NOT NULL,
-    role_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), issued_at INTEGER NOT NULL CHECK(issued_at>=0),
-    kind TEXT NOT NULL CHECK(kind IN ('adopt-existing','appoint','delegate','cancel-delegate','retire')),
-    subject TEXT NOT NULL, holder TEXT, delegate TEXT, delegate_instance TEXT, until_ms INTEGER,
-    PRIMARY KEY (world_namespace,content_revision,world_save,save_epoch,region_key,map_version,room_id,role_key,revision),
-    CHECK ((delegate IS NULL AND delegate_instance IS NULL AND until_ms IS NULL) OR
-      (delegate IS NOT NULL AND delegate_instance IS NOT NULL AND until_ms IS NOT NULL AND until_ms>=0
-       AND (holder IS NULL OR delegate<>holder)))
-  ) STRICT;`);
+  if (existingOwnOrchardJournal === undefined) db.exec(R2_RESIDENT_ROLE_JOURNAL_DDL);
+  else if (scope.regionKey !== 'orchard-valley' || scope.mapVersion !== 'orchard-valley-first-mill@1' ||
+      !existingOwnOrchardJournal() || db.isTransactionActive?.() !== false || !current())
+    throw Error('Unconfirmed committed Orchard role journal');
   const where = 'world_namespace=? AND content_revision=? AND world_save=? AND save_epoch=? AND region_key=? AND map_version=? AND room_id=? AND role_key=?';
   const key = (r: R2ResidentRoleKey) =>
     [scope.worldNamespace, scope.contentRevision, scope.worldSaveId, scope.saveEpoch, scope.regionKey, scope.mapVersion, scope.roomId, r];
@@ -154,6 +159,7 @@ export function mountR2ResidentRoles<C, S>(
     return !!next && next.frame === was.frame && next.nowMs === was.nowMs;
   }
   function record(credential: C) {
+    if (existingOwnOrchardJournal !== undefined) return denied('existing-private-role-journal-is-read-only');
     try {
       return db.transaction(() => {
         const now = current(), c = now && authority.approvedChange(credential, now);

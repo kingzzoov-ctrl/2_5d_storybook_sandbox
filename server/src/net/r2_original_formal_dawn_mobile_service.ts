@@ -124,7 +124,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   if(!selectedGame.readOriginalFormalInstallation?.()||!selectedGame.originalDawnPhoneFrames||
      !selectedGame.originalDawnPhoneInput)throw Error('No actual approved original Dawn first-visit sender');
   if(firstOwnWest&&(!selectedGame.originalWestRoundTripPhoneFrames||!selectedGame.originalWestRoundTripPhoneInput||
-      !selectedGame.confirmOriginalWestRoundTripHeld))throw Error('No actual selected original first WEST carrier');
+      !selectedGame.confirmOriginalWestRoundTripHeld||!selectedGame.confirmOriginalWestRoundTripReadback))throw Error('No actual selected original first WEST carrier');
   if(firstOwnObservations&&(!selectedGame.confirmOriginalWestObservationHeld||
       !selectedGame.confirmOriginalWestObservationReadback))
     throw Error('No actual selected original first Creek observation carrier');
@@ -264,8 +264,22 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     if(!selectedWestOwner(p)||!h||!place||p.epoch!==input.viewEpoch||p.westSeq===0||!local(p,peer))return;
     if(held!==null){
       if(input.op!=='reconcile'||input.priorRef!==held||
-          !selectedGame.confirmOriginalWestRoundTripHeld?.(h,p.c,held))return;
-    }else if(input.op==='reconcile'||(input.op==='move'&&place.visit===0)||(input.op==='cross'&&place.visit===2))return;
+          !selectedGame.confirmOriginalWestRoundTripReadback?.(h,p.c,held))return;
+    }else if(input.op==='reconcile'){
+      // A known negative original response may have been lost on this
+      // exact still-current C. This native predicate is either the real
+      // original hold or its positively established no-cross receipt.
+      if(!selectedGame.confirmOriginalWestRoundTripReadback?.(h,p.c,input.priorRef))return;
+    }else if((input.op==='move'&&place.visit===0)||(input.op==='cross'&&place.visit===2))return;
+    const originalRef=input.op==='reconcile'?input.priorRef:input.ref;
+    const retainKnownWest=()=>{
+      if(!local(p,peer)||p.h!==h||p.epoch!==input.viewEpoch){
+        invalidate(p,peer);return false;
+      }
+      if(!selectedGame.confirmOriginalWestRoundTripReadback?.(h,p.c,originalRef))return false;
+      p.heldWestRef=held??originalRef;
+      return true;
+    };
     let output:ReturnType<NonNullable<ReadyGame['originalWestRoundTripPhoneInput']>>;
     try{output=selectedGame.originalWestRoundTripPhoneInput!(h,p.c,JSON.stringify(input));}
     catch{
@@ -273,11 +287,13 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       // remain in a genuine native hold; a failed call never reissues a move.
       if(held===null){
         if(input.op==='cross'&&local(p,peer))p.heldWestRef=input.ref;
+        else if(input.op==='reconcile'&&retainKnownWest()){/* exact old request only */}
         else invalidate(p,peer);
       }
       return;
     }
     if(!output){
+      if(input.op==='reconcile'&&retainKnownWest())return;
       if(held===null&&!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)){
         // A missing crossing result while the same authenticated old C is
         // still present must not force its physical loss. No new result or
@@ -309,11 +325,17 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
           if(!old||!dawn?.current||dawn.ack!==null||
               dawn.current.stage!=='original-bookmark-recorded'||dawn.current.tick!==frame.current.tick||
               dawn.current.x!==frame.current.x||dawn.current.y!==frame.current.y||!send(p,peer,old)){
-            invalidate(p,peer);return;
+            // The rejected original crossing is already known. A stale or
+            // unsent scene does not change the original result or close a
+            // still-current old C solely to retry its readback.
+            if(!retainKnownWest())invalidate(p,peer);
+            return;
           }
         }
       }
-      if(frame.ack?.ref!==input.ref||frame.ack.seq!==input.seq||!sendWest(p,peer,frame))invalidate(p,peer);
+      if(frame.ack?.ref!==input.ref||frame.ack.seq!==input.seq||!sendWest(p,peer,frame)){
+        if(input.op!=='cross'||!retainKnownWest())invalidate(p,peer);
+      }
       return;
     }
     const raw=JSON.stringify(output.result),r=readOriginalWestRoundTripResult(raw);
@@ -324,13 +346,14 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       // native read-back rather than forcing its closure on an unknown result.
       if(held===null){
         if(input.op==='cross'&&local(p,peer))p.heldWestRef=input.ref;
+        else if(input.op==='reconcile'&&retainKnownWest()){/* exact old request only */}
         else invalidate(p,peer);
       }
       return;
     }
     if(output.kind==='held'){
       // Keep the original crossing ref even if a later read-back is held.
-      p.heldWestRef=held??input.ref;
+      p.heldWestRef=held??originalRef;
       // A validated held reply itself grants nothing. The actual old C can
       // learn the uncertainty even when the native raw pin cannot currently
       // prove a read-back. Only the later explicit reconcile uses that pin.
@@ -348,17 +371,22 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       invalidate(p,peer); // Clears the old view and closes this exact physical C.
       return;
     }
-    // Only a known old rollback can leave this physical binding current.
+    // Only a known old rollback/no-dispatch with its original current
+    // writer may leave this physical binding current.
     p.heldWestRef=null;
     if(!local(p,peer)||!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)||!local(p,peer)){
       invalidate(p,peer);return;
     }
-    if(!peer.sendText(raw)){invalidate(p,peer);return;}
-    if(place.visit===0){
-      const old=selectedGame.originalDawnPhoneFrames?.(h,p.c);
-      if(!old||!send(p,peer,old)){invalidate(p,peer);return;}
-    }
-    if(!currentWest(p,peer,true))invalidate(p,peer);
+    let sent=false;
+    try{
+      sent=peer.sendText(raw);
+      if(sent&&place.visit===0){
+        const old=selectedGame.originalDawnPhoneFrames?.(h,p.c);
+        sent=!!old&&send(p,peer,old);
+      }
+      if(sent)sent=currentWest(p,peer,true);
+    }catch{/* The actual last result, not network behavior, decides the receipt. */}
+    if(!sent&&!retainKnownWest())invalidate(p,peer);
   }
   function invalidate(p:Link,peer:OwnedDirectPlayPeer){
     if(p.invalidated||p.peer!==peer||byConnection.get(p.c)!==p||byActor.get(p.actor)!==p)return;

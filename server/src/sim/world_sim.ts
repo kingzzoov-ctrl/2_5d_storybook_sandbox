@@ -46,6 +46,8 @@ import {
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
+import type { OrchardCropColdCell } from '../net/r2_orchard_private_crop_checkpoint.ts';
+import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
@@ -57,6 +59,7 @@ import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, 
    ⇒ 世界只在**一个**地方调它们(`systems/wiring.ts` 的薄封装),见那边的文件头。 */
 import {
   createRoomSystemsState,
+  CROP_MATURE_DAYS,
   plantCrop as plantCropIn,
   growCrops,
   settleRanchOnce,
@@ -330,7 +333,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,PANGOLIN_ROLL_SPEED,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -713,6 +716,11 @@ export interface MaterialApi {
   nativeAt?(x: number, y: number): boolean;
 }
 
+
+/** Exact native frame, original day phase and weather of a selected Orchard. */
+export type OriginalOrchardPersonalFullClock = Readonly<{
+  frame: number; hour: number; dayIndex: number; dayFraction: number; weather: Weather;
+}>;
 
 /** 单个模拟实例的构造参数。 */
 export interface WorldSimOptions {
@@ -2490,6 +2498,7 @@ export class WorldSim {
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
+      confirmOriginalNativePangolinInteriorWall:(life,sample)=>this.confirmOriginalNativePangolinInteriorWall(life,sample),
       noteOriginalNativeBoarStunFallback:(life,w)=>this.noteOriginalNativeBoarStunFallback(life,w),
       noteOriginalNativeMimicDisguiseFallback:(life,w)=>this.noteOriginalNativeMimicDisguiseFallback(life,w),
       writeOriginalNativeLavaCharFloor:(life,x,y)=>this.writeOriginalNativeLavaCharFloor(life,x,y),
@@ -9704,6 +9713,60 @@ export class WorldSim {
    * 由调用方记录/断言 —— 重放窗口在这种情形下是开的,这件事必须看得见。
    */
 
+  /** Internal constructor of the new selected private terrain only. The
+   * clock controls are born with this one new World, never obtained for an
+   * existing or ordinary World. The selecting native file retains them
+   * and supplies no raw clock setter on the World or player interface. */
+  static createOriginalOrchardPersonalFullWorld(roomId: string) {
+    if (!/^r2:orchard:[A-Za-z0-9._-]{1,88}$/.test(roomId)) throw Error('Invalid original Orchard native room');
+    const inside = (x: number, y: number) => x >= 0 && x < 48 && y >= 0 && y < 30;
+    const world = new WorldSim({
+      sizeCells: 48, roomId, seed: 743, collision: true, mobs: false, wiring: false,
+      camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
+      biomeAt: (x, y) => inside(x, y) ? 'VALLEY' : null, allowFluidAdvance: () => false,
+    });
+    let restored = false, cropsRestored = false;
+    const read = (): OriginalOrchardPersonalFullClock | null => {
+      if (world.roomId !== roomId || world.sizeCells !== 48 || world.worldSeed !== 743 || !world.terrainCollision) return null;
+      const frame = world.frameCount, hour = world.hourOfDay(), dayIndex = world.roomDayIndex;
+      const dayFraction = world.dayFraction, weather = world.weatherNow;
+      if (!Number.isSafeInteger(frame) || frame < 0 || !Number.isSafeInteger(dayIndex) || dayIndex < 0 ||
+          !Number.isFinite(hour) || hour < 0 || hour >= 24 ||
+          !Number.isFinite(dayFraction) || dayFraction < 0 || dayFraction >= 1 || Object.is(dayFraction, -0) ||
+          (weather !== 'CLEAR' && weather !== 'RAIN' && weather !== 'STORM')) return null;
+      return Object.freeze({ frame, hour, dayIndex, dayFraction, weather });
+    };
+    return Object.freeze({
+      world, read, restored: () => restored, cropsRestored: () => cropsRestored,
+      // Only this birth controller can restore the genuine selected crop cut.
+      // File A holds it privately; no raw token or public World setter.
+      restoreCrops: (cells: readonly OrchardCropColdCell[]) => {
+        if (!restored || cropsRestored || world.playerCount !== 1 || !read()) return null;
+        const result = world.#restoreSelectedOriginalOrchardCrops(cells);
+        if (result === null) return null;
+        cropsRestored = true;
+        return result;
+      },
+      // Native v5 and v4 must already have restored the exact real frame
+      // and day. This does not tick, assign a day, or grant any other work.
+      restoreSelected:(saved: OriginalOrchardPersonalFullClock) => {
+        const found = read();
+        if (restored || !found || world.playerCount !== 0 || world.physics.bodies.size !== 0 ||
+            found.dayFraction !== 0 || saved.frame !== found.frame || saved.hour !== found.hour ||
+            saved.dayIndex !== found.dayIndex ||
+            (saved.weather !== 'CLEAR' && saved.weather !== 'RAIN' && saved.weather !== 'STORM') ||
+            !Number.isFinite(saved.dayFraction) || saved.dayFraction < 0 || saved.dayFraction >= 1 ||
+            Object.is(saved.dayFraction, -0)) return false;
+        // Republish only the two values in the genuine selected terminal
+        // section. Neither a weather action nor offline growth is invoked.
+        world.dayFraction = saved.dayFraction;
+        world.weatherNow = saved.weather;
+        restored = true;
+        return true;
+      },
+    });
+  }
+
   /** 导出房间系统台账快照(落库形状;saveToDb 用它,判据也可以直接读它)。 */
   exportRoomSystemsSnapshot(): RoomSystemsSnapshot {
     return {
@@ -11290,6 +11353,71 @@ export class WorldSim {
       c.id.startsWith('camp_valley_')&&c.x===life.anchorX&&c.y===life.anchorY);
     const occupied=index<0?undefined:this.campSeats[index]?.filter(s=>s.id===life.id);
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
+  }
+
+  /** Positively identify only the old roll's first interior built wall in
+   * this native Oasis camp. A dry same-level loaded page excludes a prior
+   * non-wall obstruction; actual movement remains the existing host sweep. */
+  private confirmOriginalNativePangolinInteriorWall(life:MobRuntime,
+      sample:Parameters<NonNullable<MobHostWorld['confirmOriginalNativePangolinInteriorWall']>>[1]):boolean{
+    try{
+      const {grid,fluid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      const {x0,y0,x1,y1,px,py,wx,wy,target}=sample;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          originalOrdinarySpawnLightGrids.get(this)!==grid||!this.isOriginalNativeSlimeBerryWorld()||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.tickMobs!==MobHost.prototype.tickMobs||
+          Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+          grid.cellAt!==WorldGrid.prototype.cellAt||grid.objIdAt!==WorldGrid.prototype.objIdAt||
+          grid.isSolidAt!==WorldGrid.prototype.isSolidAt||Object.getPrototypeOf(fluid)!==FluidField.prototype||
+          fluid.amountAt!==FluidField.prototype.amountAt||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          !campList||campSeats.length!==campList.length||life.def.id!=='mob_pangolin'||
+          life.def.biome!=='OASIS'||life.def.behavior!==MobBehavior.MISCHIEVOUS||mobDefOf(life.id)!==life.def||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.fsm.id!==life.id||life.fsm.homing||
+          life.x!==x0||life.y!==y0||life.mem.rolling!==1||life.mem.speed!==PANGOLIN_ROLL_SPEED||
+          !Number.isFinite(life.mem.stunSec??0)||(life.mem.stunSec??0)>0||
+          mobHost.runtimeOf(life.id)!==life||this.playerIds.has(life.id)||this.mobBiome.get(life.id)!=='OASIS'||
+          !aoi.activeMobs.has(life.id)||!this.mobPlayers.includes(target)||target.afk||
+          !this.playerIds.has(target.id)||this.afkPlayers.has(target.id))return false;
+      const body=physics.bodies.get(life.id),player=physics.bodies.get(target.id);
+      if(!body||body.id!==life.id||!player||player.id!==target.id||
+          ![life.x,life.y,life.z,body.x,body.y,body.z,target.x,target.y,player.x,player.y,player.z].every(Number.isFinite)||
+          body.x!==x0||body.y!==y0||player.x!==target.x||player.y!==target.y||
+          this.regionLookup(Math.floor(x0),Math.floor(y0))!=='oasis')return false;
+      const indexes=campList.flatMap((camp,i)=>camp.id.startsWith('camp_oasis_')&&camp.region==='oasis'&&camp.biome==='OASIS'&&
+        (camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(indexes.length!==1)return false;
+      const index=indexes[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(own?.length!==1||seat?.mobId!==life.def.id||!campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))||
+          life.fsm.homeX!==camp.x||life.fsm.homeY!==camp.y||life.fsm.leash!==camp.leash)return false;
+      const dryCell=(x:number,y:number):CellView|null=>{
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!this.inWorld(x,y))return null;
+        const cx=Math.floor(x),cy=Math.floor(y),gx=Math.floor(cx/CHUNK_W),gy=Math.floor(cy/CHUNK_W),chunk=grid.getChunk(gx,gy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==gx||chunk.cy!==gy||
+            !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return null;
+        const at=(cy-gy*CHUNK_W)*CHUNK_W+cx-gx*CHUNK_W,packed=chunk.cells[at];
+        if(!Number.isSafeInteger(packed)||grid.cellAt(cx,cy)!==packed||fluid.amountAt(cx,cy)!==0||
+            grid.getChunk(gx,gy)!==chunk||chunk.cells[at]!==packed)return null;
+        const t=unpackTile(packed);
+        return !isFluidBase(t.base)&&groundZOf(t)>=0&&grid.objIdAt(cx,cy)===t.obj?t:null;
+      };
+      const origin=dryCell(x0,y0),previous=dryCell(px,py),wall=dryCell(wx,wy),end=dryCell(x1,y1);
+      const wallDef=wall===null?undefined:CONTENT_ITEM_BY_ID.get(wall.obj);
+      // Only the three plain original build walls. The #361 authored
+      // rebound, doors/windows and every other surface keep the legacy path.
+      if(!origin||!previous||!wall||!end||isSolidObj(origin.obj)||isSolidObj(previous.obj)||isSolidObj(end.obj)||
+          (wall.obj!==351&&wall.obj!==352&&wall.obj!==353)||wallDef?.category!==ContentCategory.BUILDING||
+          !wallDef.tags.includes('墙体')||!isSolidObj(wall.obj)||!grid.isSolidAt(Math.floor(wx),Math.floor(wy))||
+          [previous,wall,end].some(t=>groundZOf(t)!==groundZOf(origin))||body.z!==groundZOf(origin)||body.vz!==0||
+          !canEnter(previous,{...wall,obj:0},Math.max(0,groundZOf(previous))))return false;
+      return this.originalNativeSlimeBerryFrame===window&&this.frameCount===frame&&this.grid===grid&&
+        originalOrdinarySpawnLightGrids.get(this)===grid&&this.fluid===fluid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.campList===campList&&this.campSeats===campSeats&&campList[index]===camp&&campSeats[index]===seats&&
+        seat?.id===life.id&&mobHost.runtimeOf(life.id)===life&&physics.bodies.get(life.id)===body&&
+        physics.bodies.get(target.id)===player;
+    }catch{return false;}
   }
 
   /** The host only offers the same successful stock PangolinAi beat in
@@ -14245,21 +14373,66 @@ export class WorldSim {
         this.dropItem(gx, gy, 123, 2);
         const stack = this.mobGround[n];
         if (!stack || this.mobGround.length !== n + 1) return null;
-        const present = () => this.mobGround.includes(stack) && groundItemId(stack) === 123 &&
-          stack.id === 123 && stack.x === gx && stack.y === gy && stack.count === 2;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
         // A lost delivery must never silently erase the paid crop.
-        if (!present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
+        if (!lot.present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
         this.handHarvest.delete(plant);
-        return Object.freeze({
-          present,
-          take: () => {
-            if (!present()) return false;
-            const i = this.mobGround.indexOf(stack);
-            return this.debitGroundStackAt(i, 2) === 2 && !this.mobGround.includes(stack);
-          },
-        });
+        return lot;
       },
     });
+  }
+
+  private pinHandWheatDrop(stack:GroundItem,gx:number,gy:number) {
+    const present=()=>this.mobGround.includes(stack)&&groundItemId(stack)===123&&
+      stack.id===123&&stack.x===gx&&stack.y===gy&&stack.count===2;
+    return Object.freeze({
+      present,
+      take:()=>{
+        if(!present())return false;
+        const i=this.mobGround.indexOf(stack);
+        return this.debitGroundStackAt(i,2)===2&&!this.mobGround.includes(stack);
+      },
+    });
+  }
+
+  private privateCropProjectionUsed=false;
+  // Only this newly born private World's File A controller can reach the
+  // exact native crop projection. No generic crop/drops restore or public
+  // symbol can substitute a coordinate or a guessed stack.
+  #restoreSelectedOriginalOrchardCrops(cells:readonly OrchardCropColdCell[]){
+    if(this.privateCropProjectionUsed||this.roomSystemsState.crops.size!==0||
+       this.mobGround.length!==0||cropProductIdOf(123)!==123)return null;
+    const grid=this.grid,fluid=this.fluid,frame=this.frame;
+    for(const [plot] of cells){
+      const site=ORCHARD_PLOTS[plot-1];
+      if(!site)return null;
+      const [x,y]=site.soil;
+      if(!this.inWorld(x,y)||grid.floorIdAt(x,y)!==WorldSim.CROP_SOIL_ID||grid.objIdAt(x,y)!==0||
+         grid.isSolidAt(x,y)||fluid.amountAt(x,y)!==0)return null;
+    }
+    this.privateCropProjectionUsed=true;
+    const restored=new Map<number,{crop?:NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
+      lot?:ReturnType<WorldSim['pinHandWheatDrop']>}>();
+    for(const [plot,_plant,growth] of cells){
+      const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
+      if(growth===null){
+        const n=this.mobGround.length,gx=x+.5,gy=y+.5;
+        this.dropItem(gx,gy,123,2);
+        const stack=this.mobGround[n];
+        if(!stack||this.mobGround.length!==n+1)return null;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
+        if(!lot.present())return null;
+        restored.set(plot,{lot});
+      }else{
+        const crop=this.plantHandWheat(x,y),plant=this.roomSystemsState.crops.get(x+','+y);
+        if(!crop?.current()||!plant||plant.matureDays!==CROP_MATURE_DAYS)return null;
+        plant.progress=growth[0];
+        plant.moisture=growth[1];
+        if(crop.progress()!==growth[0]||plant.moisture!==growth[1])return null;
+        restored.set(plot,{crop});
+      }
+    }
+    return this.frame===frame&&this.grid===grid&&this.fluid===fluid?restored:null;
   }
 
   /** 耕地上的作物一览(**拷贝**,供网络投影与判据;改返回值不影响世界)。 */

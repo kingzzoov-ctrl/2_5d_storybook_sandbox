@@ -252,14 +252,100 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     mayOperate:(session,seat,at)=>nativeActor(session)!==null&&seat.actorId===ownerId&&seat.visit===1&&command?.cap===at,
   });
   let bell:ReturnType<typeof bindR2NightKilnBellRules<S>>=null;
+  type RetreatFoot=NonNullable<ReturnType<typeof heat.originalRetreatFoot>>;
+  type ReturnReceipt=Readonly<{request:string;visit:number;from:'K4';to:'K2';ventFrame:number;
+    originFrame:number;arrivalFrame:number;originalCells:number;acceptedMoves:number;
+    scope:'confirmed-original-native-local-retreat';durable:false;fixedChapter:false;transportProved:false;publicEntry:false}>;
+  let retreatRequest:string|null=null,
+    retreat:Readonly<{last:RetreatFoot;originFrame:number;furthest:number;acceptedMoves:number}>|null=null,
+    walked:Readonly<{body:RetreatFoot['body'];member:RetreatFoot['member'];receipt:ReturnReceipt}>|null=null;
+  function sameRetreatFoot(a:RetreatFoot,b:RetreatFoot){
+    return a.actor===b.actor&&a.visit===b.visit&&a.request===b.request&&a.heatFrame===b.heatFrame&&
+      a.ventFrame===b.ventFrame&&a.body===b.body&&a.member===b.member&&a.frame===b.frame&&a.tick===b.tick&&
+      a.x===b.x&&a.y===b.y&&a.z===b.z&&a.index===b.index&&a.cells===b.cells;
+  }
+  function beforeRetreat(s:S){
+    if(retreatRequest===null||walked!==null)return null;
+    try{
+      const now=heat.originalRetreatFoot(s,retreatRequest);
+      if(!now){retreat=null;return null;}
+      if(retreat&&!sameRetreatFoot(retreat.last,now))retreat=null;
+      // Returning to the very same original K4 foot may begin a fresh
+      // observation of a walk, never a new heater/vent attempt or permission.
+      if(retreat===null&&now.start)
+        retreat=Object.freeze({last:now,originFrame:now.frame,furthest:0,acceptedMoves:0});
+      return retreat&&sameRetreatFoot(retreat.last,now)?now:null;
+    }catch{retreat=null;return null;}
+  }
+  function afterRetreat(s:S,before:RetreatFoot|null,kind:'move'|'frame',accepted:boolean){
+    if(!before||!retreat||!sameRetreatFoot(retreat.last,before)||retreatRequest!==before.request||walked!==null)return;
+    try{
+      const trace=retreat,next=heat.originalRetreatFoot(s,before.request,before);
+      const delta=kind==='move'?0:1;
+      if(!next||next.frame!==before.frame+delta||next.tick!==before.tick+delta||
+         next.body!==before.body||next.member!==before.member){retreat=null;return;}
+      const moved=next.x!==before.x||next.y!==before.y||next.z!==before.z;
+      // A rejected MOVE may have slid partly. A native frame may knock the
+      // body back. Neither is proof of the player's own accepted walk.
+      if((kind==='frame'||!accepted)&&moved||!moved&&next.index!==before.index){retreat=null;return;}
+      const acceptedMoves=trace.acceptedMoves+(kind==='move'&&accepted&&moved?1:0),
+        furthest=Math.max(trace.furthest,next.index);
+      if(!Number.isSafeInteger(acceptedMoves)){retreat=null;return;}
+      if(next.end&&furthest===next.cells-1&&acceptedMoves>=next.cells-1&&next.frame>trace.originFrame){
+        const receipt:ReturnReceipt=Object.freeze({request:next.request,visit:next.visit,from:'K4',to:'K2',
+          ventFrame:next.ventFrame,originFrame:trace.originFrame,arrivalFrame:next.frame,
+          originalCells:next.cells,acceptedMoves,scope:'confirmed-original-native-local-retreat',
+          durable:false,fixedChapter:false,transportProved:false,publicEntry:false});
+        walked=Object.freeze({body:next.body,member:next.member,receipt});
+        retreat=null;
+      }else retreat=Object.freeze({last:next,originFrame:trace.originFrame,furthest,acceptedMoves});
+    }catch{retreat=null;}
+  }
   function guardedWork(s:S,side:'heat'|'vent',request:unknown){
-    try{return side==='heat'?heat.heat(s,request):heat.vent(s,request);}
-    finally{
+    try{
+      const result=side==='heat'?heat.heat(s,request):heat.vent(s,request);
+      // Only an already proved original vent receipt supplies the request
+      // for a K4 local return. Do not issue or replay a machine action.
+      if(side==='vent'&&result.status==='own-local-kiln-vent-stroke'){
+        if(retreatRequest===null)retreatRequest=result.request;
+        if(retreatRequest===result.request)beforeRetreat(s);
+      }
+      return result;
+    }finally{
       if(heat.ownWorkUnconfirmed()){
         localWorkHold=true; // A native liquid/mechanical write may have happened.
+        retreatRequest=null;retreat=null;walked=null;
         bell?.close();    // Never settle a queued strike while the room is isolated.
       }
     }
+  }
+  function ownThermalEvidence(s:S,request:unknown){
+    const history=heat.readOwnThermalEvidence(s,request);
+    if(history.status!=='own-joint-thermal-evidence')return history;
+    // No historical arrival is a current position, movement right or
+    // persistent/replayable receipt. Verify the same actual original body.
+    let returned:ReturnReceipt|null=null;
+    try{
+      const proof=walked,a=nativeActor(s);
+      if(proof&&a&&history.vent&&proof.receipt.request===request&&
+         proof.receipt.visit===a.visit&&proof.receipt.ventFrame===history.vent.frame&&
+         a.member===proof.member&&a.body===proof.body&&a.frame>=proof.receipt.arrivalFrame)
+        returned=proof.receipt;
+    }catch{/* Keep the old proved thermal history; the new optional fact is unknown. */}
+    // One explicit local history read can now show the remaining original
+    // evidence without treating the thermal trial as a formal Night chapter.
+    // Lack of a returned receipt is unknown, never proof of a failed walk,
+    // current station, safe path, actor ability or permission to operate.
+    const localWorkStage=Object.freeze({
+      kind:history.vent===null?'heat-recorded' as const:returned===null?
+        'heat-vent-recorded-return-unconfirmed' as const:'heat-vent-own-original-return-recorded' as const,
+      scope:'original-own-local-thermal-history-only' as const,fixedChapter:false as const,
+      durable:false as const,actionAuthorityProved:false as const,transportProved:false as const,
+      publicEntry:false as const,
+    });
+    return Object.freeze({...history,ownReturnedToK2:returned,
+      returnRead:returned===null?'unknown' as const:'own-original-local-walk-observed' as const,
+      localWorkStage});
   }
   function ownsPermission(s:S,cap:NightKilnJointCap){
     return approved()&&lease?.session===s&&lease.caps.has(cap);
@@ -340,10 +426,14 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     const check=nativeActor(s);
     if(!check||check.member!==seat.member||check.body!==seat.body||check.frame!==seat.frame)
       return deny('joint-move-owner-changed');
+    const retreatBefore=beforeRetreat(s);
     const verdict=room.applyMove(ownerId,{x,y,z,tick,speedMul:1,jump:jump===true});
     const now=nativeActor(s);
-    if(!now||now.body!==seat.body||now.member!==seat.member||now.frame!==seat.frame)
+    if(!now||now.body!==seat.body||now.member!==seat.member||now.frame!==seat.frame){
+      retreat=null;
       return deny('joint-move-unconfirmed');
+    }
+    afterRetreat(s,retreatBefore,'move',verdict.allowed===true&&verdict.worldRejected!==true);
     return Object.freeze({status:'private-joint-native-move' as const,verdict,
       pose:Object.freeze({x:now.body.x,y:now.body.y,z:now.body.z}),frame:now.frame});
   }
@@ -351,6 +441,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     const before=nativeActor(s);
     if(!before||!bell||!room.hasAnyOnlineConnection()||room.members.size!==1||
         world.ordinaryAssetCommitUnknownFor(store,roomId))return deny('no-actual-ready-joint-room-frame');
+    const retreatBefore=beforeRetreat(s);
     writes='advance';
     // Original scheduler path, not a simulated frame number. The private
     // bell consumes exactly the one resulting authoritative native frame.
@@ -363,6 +454,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     const after=nativeActor(s);
     if(!after||after.member!==next.member||after.body!==next.body||after.frame!==next.frame)
       throw Error('Joint physical bell phase not confirmed');
+    afterRetreat(s,retreatBefore,'frame',true);
     return Object.freeze({status:'private-joint-native-frame' as const,frame:after.frame});
   }
   function nativeWildAttack(s:S,target:unknown){
@@ -370,12 +462,60 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     if(!a||typeof target!=='string'||target.length>96)return deny('missing-real-private-joint-target');
     const actual=world.listWildlife().find(w=>w.id===target&&NIGHT_KILN_WILD_SPECIES.some(kind=>kind===w.mobId));
     if(!actual||!nativeActor(s))return deny('missing-real-private-joint-target');
+    // The existing AC verdict alone is not the World outcome. Pin only
+    // this original synchronous Room invocation; never infer a hit/death
+    // from a target disappearing (including an ordinary native AI change).
+    const basis=(()=>{
+      try {
+        const state=room.state,tick=state.meta.tick,prior=room.lastAttackReport;
+        const before=nativeActor(s);
+        return room.applyAttack===RoomRuntime.prototype.applyAttack&&before!==null&&before.body===a.body&&
+          before.member===a.member&&before.frame===a.frame&&Number.isSafeInteger(tick)&&tick>=0
+          ?{state,tick,prior}:null;
+      }catch{return null;}
+    })();
     writes='wildlife';
     const verdict=room.applyAttack(ownerId,0,actual.id,false);
     const q=nativeActor(s);
     if(!q||q.body!==a.body||q.member!==a.member||q.frame!==a.frame||
         world.ordinaryAssetCommitUnknownFor(store,roomId))throw Error('Joint native wildlife action unknown');
-    return Object.freeze({status:'private-joint-native-wildlife-verdict' as const,verdict});
+    const ownOriginalAttackOutcome=(()=>{
+      try {
+        if(!basis||room.applyAttack!==RoomRuntime.prototype.applyAttack||
+            room.state!==basis.state||room.state.meta.tick!==basis.tick)return null;
+        const report=room.lastAttackReport,settled=room.lastAttackSettled,rejection=room.lastAttackRejection;
+        if(typeof settled!=='boolean')return null;
+        let read:Readonly<NonNullable<RoomRuntime['lastAttackReport']>>|null=null;
+        if(report===null){
+          // These two original native branches explicitly deny without a
+          // report. Other absent/ambiguous results stay unknown.
+          if(verdict.allowed!==false||settled!==false||
+              !(rejection==='RATE'&&verdict.worldRejected!==true||
+                rejection==='WORLD_REJECTED'&&verdict.worldRejected===true))return null;
+        }else{
+          if(verdict.allowed!==true||report===basis.prior||report.tick!==basis.tick||
+              report.playerId!==ownerId||report.mobId!==actual.id||report.useSkill!==false||
+              !(report.outcome==='OK'||report.outcome==='OUT_OF_AOI')||
+              ![report.hpLoss,report.finalDamage].every(n=>Number.isFinite(n)&&n>=0)||
+              typeof report.hit!=='boolean'||typeof report.outOfReach!=='boolean'||
+              typeof report.dodged!=='boolean'||!(report.rejected===null||typeof report.rejected==='string')||
+              settled!==(report.rejected===null&&report.hit&&!report.outOfReach)||
+              rejection!==(settled?null:report.rejected??(!report.hit?'NO_TARGET_MOB':'OUT_OF_REACH')))return null;
+          read=Object.freeze({tick:report.tick,playerId:report.playerId,mobId:report.mobId,outcome:report.outcome,
+            hpLoss:report.hpLoss,finalDamage:report.finalDamage,hit:report.hit,outOfReach:report.outOfReach,
+            dodged:report.dodged,useSkill:report.useSkill,rejected:report.rejected});
+        }
+        const current=nativeActor(s);
+        if(!current||current.body!==a.body||current.member!==a.member||current.frame!==a.frame||
+            room.applyAttack!==RoomRuntime.prototype.applyAttack||
+            room.state!==basis.state||room.state.meta.tick!==basis.tick||
+            world.ordinaryAssetCommitUnknownFor(store,roomId)||room.lastAttackReport!==report||room.lastAttackSettled!==settled||
+            room.lastAttackRejection!==rejection)return null;
+        return Object.freeze({scope:'original-native-room-attack-result' as const,frame:a.frame,
+          tick:basis.tick,settled,rejection,report:read,independentHpProof:false as const,defeatProof:false as const});
+      }catch{return null;}
+    })();
+    return Object.freeze({status:'private-joint-native-wildlife-verdict' as const,verdict,ownOriginalAttackOutcome});
   }
   // Original retained connection only. The terminal observation is not a
   // file opener, restart recovery, a replacement world, or a live visit.
@@ -533,7 +673,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     readOwnWork:(session:S,request:unknown)=>run(session,'read',()=>heat.readOwn(session,request),true),
     readOwnRetreat:(session:S)=>run(session,'read',()=>heat.retreat(session),true),
     readOwnThermalEvidence:(session:S,knownRequest:unknown)=>
-      run(session,'read',()=>heat.readOwnThermalEvidence(session,knownRequest)),
+      run(session,'read',()=>ownThermalEvidence(session,knownRequest)),
 
     challengeBellOwn:(session:S)=>run(session,'bell',()=>bell?.challenge(session)??deny('no-native-joint-bell')),
     attackBellOwn:(session:S,target:unknown)=>run(session,'bell',()=>typeof target==='string'?

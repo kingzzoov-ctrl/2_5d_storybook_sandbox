@@ -20,6 +20,7 @@ import {
   encodeDelta,
   encodeFull,
   decodePacket,
+  PacketOp,quantizePos,dequantizePos,
   PROTOCOL_VERSION,
   /* ★ WS-FND-182:地形下行的差量判据(块版本比较)。 */
   diffChunkVersions,
@@ -55,6 +56,7 @@ import {
   AntiCheatRoom,
   InventoryReject,
   ItemSourcePurpose,
+  SPEED_WINDOW_TICKS,
   type Clock,
   type InventoryOp,
   type MoveIntent,
@@ -158,7 +160,9 @@ import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orch
   type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb } from '../db/driver.sqlite.ts';
+import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile,type OriginalOrchardPrivateFile }
+  from '../db/r2_original_orchard_private_file.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
@@ -327,8 +331,10 @@ export const EVENT_TRIM_INTERVAL_MS = 30_000;
  * ⚠️ **刻意不写成 `8 × 1000 / TICK_HZ`**:按帧推导会让 20Hz 从 250ms 挪到 400ms
  * (判据值变化 = 无谓回归),而且「抖一点还是停久了」本来就是**绝对时间**的量纲 ——
  * 帧率变了,抖动与休眠的真实尺度没变 ⇒ 阈值不该随帧率漂移。
- * 超上限或**不正**(时钟回拨)的差值一律**丢弃**(`tick(t)` 不传 ⇒ 分母保持上一次
+ * 超上限或**为负**(时钟回拨)的差值一律**丢弃**(`tick(t)` 不传 ⇒ 分母保持上一次
  * 的实测值),并计一次 `RoomRuntime.acFrameGapDiscarded`(丢弃必须可观测,不许静默)。
+ * **0 毫秒不丢弃**:那是补跑帧可能量到的读数,计入窗口平均(WS-FND-915);窗口平均仍为 0
+ * (时钟没走)时,照丢弃处理并计数。
  *
  * ## 为什么导出
  * 它是判据的**锚**:测试要按它构造「正常抖动 / 休眠唤醒」两组差值。
@@ -2728,10 +2734,20 @@ export class RoomRuntime {
    * 唤醒后首个差值就是整段休眠时长(由 `AC_FRAME_GAP_MAX_MS` 拦下)。
    */
   private lastAcFrameMs: number | null = null;
+  /** 最近一个速度窗口内收下的帧间隔(毫秒,最多 `SPEED_WINDOW_TICKS` 个);分母喂它们的平均值(WS-FND-915)。 */
+  private readonly acFrameGaps: number[] = [];
+  /**
+   * 广播循环配置的帧长(毫秒),帧间隔平均值的下限(WS-FND-915)。由 `startWsServer` 交进来;
+   * 0 = 没有广播循环(直接驱动房间的判据与夹具),不设下限。
+   */
+  broadcastFrameMs = 0;
+  setBroadcastFrameMs(frameMs: number): void {
+    if (Number.isFinite(frameMs) && frameMs > 0) this.broadcastFrameMs = frameMs;
+  }
   /**
    * ★ WS-FND-172(接线):被**丢弃**的帧间隔差值次数(首帧不计)。
    *
-   * 丢弃 = 「区间不合法(超 `AC_FRAME_GAP_MAX_MS` / ≤ 0)⇒ 不喂给窗口分母」。
+   * 丢弃 = 「区间不合法(超 `AC_FRAME_GAP_MAX_MS` / 为负)或窗口平均为 0 ⇒ 不喂给窗口分母」。
    * 它必须可读:否则「休眠唤醒后分母被稀释」这件事会表现成「什么都没发生」——
    * 而稀释正是接线要防的那件事(见 `AC_FRAME_GAP_MAX_MS` 的注释)。
    */
@@ -2748,6 +2764,9 @@ export class RoomRuntime {
    * `lastSaveReport` 暴露出来,而不是让调用方以为「已经存过了」。
    */
   worldSaveHost: WorldSaveHost | null = null;
+  private originalOrchardJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:object|null;
+    file:OriginalOrchardPrivateFile;world:WorldSim}>|null=null;
+  private originalOrchardStepping=false;
   private privateRegionalFrameFence:{
     readonly db:SqliteDb;readonly world:WorldSim;readonly raw:ReturnType<SqliteDb['connection']>;
     readonly current:()=>boolean;readonly hold:()=>void;readonly currentBambooActor?:()=>string|null;held:boolean;
@@ -3120,7 +3139,7 @@ export class RoomRuntime {
     this.lastPlayerSnapshotAtMs = this.lastActivityMs;
     /* ★ WS-FND-450:短周期落库轨的水位,建房即「刚存过」(理由同上:否则首帧就会写一次库)。 */
     this.lastLedgerTrackAtMs = this.lastActivityMs;
-    this.restoreRoomSystems();
+    if(!this.isOriginalOwnOrchardRoom())this.restoreRoomSystems();
   }
 
   /* ══════════════ ★ WS-FND-155:起始背包(只与入场段有关)══════════════
@@ -3216,6 +3235,66 @@ export class RoomRuntime {
    */
   lastStartingInventory: StartingInventoryReport | null = null;
 
+  private isOriginalOwnOrchardRoom(): boolean {
+    return this.db instanceof SqliteDb&&isOriginalOrchardPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
+  }
+
+  /** Only this mounted private file may use the existing trusted visit flow.
+   * Fresh G still writes the original snapshot; cold reconstruction reuses
+   * exactly the original confirmed row and never updates it. */
+  joinOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:WorldSim,
+      landing:TrustedVisitLanding,cold?:Readonly<{root:object;tick:number;snapshot:Uint8Array}>):JoinResult {
+    const deny=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'原河原本人席待核'});
+    const source=readOriginalOrchardPrivateFile(file),db=this.db,actor=this.ownerId;
+    if(!source||!(db instanceof SqliteDb)||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
+       source.raw!==db.connection()||this.originalOrchardJoin!==null||this.status!==RoomStatus.OPEN||
+       this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||
+       this.state.players.length!==0||world.playerCount!==0||world.physics.bodies.has(actor)||
+       this.ownerId!==source.ownerId||landing.actorId!==actor||
+       (cold?landing.profileRoom!==this.id:landing.profileRoom!==null||landing.x!==4.5||landing.y!==16.5))return deny();
+    let stable:Uint8Array|null=null;
+    try{
+      if(cold){
+        if(!ownsOriginalOrchardPrivateWorldRoot(cold.root,'resume',world,source.raw)||
+           !Number.isSafeInteger(cold.tick)||cold.tick<0||cold.tick>0xffffffff||!(cold.snapshot instanceof Uint8Array))return deny();
+        const durable=loadReconnectSnapshot(db,this.id,actor);
+        if(!durable||durable.length!==cold.snapshot.length||!durable.every((v,i)=>v===cold.snapshot[i]))return deny();
+        const packet=decodePacket(durable),players=packet.upserts.filter(e=>e.kind===EntityKind.PLAYER);
+        if(packet.op!==PacketOp.FULL||packet.tick!==cold.tick||packet.bytesConsumed!==durable.length||players.length!==1||
+           players[0]?.id!==actor||players[0].fields.x!==dequantizePos(quantizePos(landing.x))||
+           players[0].fields.y!==dequantizePos(quantizePos(landing.y))||players[0].fields.z!==0||
+           db.get('room_players',{room_id:this.id,user_id:actor})?.role!==RoomRole.OWNER)return deny();
+        stable=durable;
+        this.state.meta.tick=cold.tick;
+      }else if(!source.current('active')||db.get('room_players',{room_id:this.id,user_id:actor})!==undefined)return deny();
+      const ledger=observePlayerLedger(db,actor);
+      if((cold?(ledger.kind!=='canonical-empty'&&ledger.kind!=='canonical-positive'):ledger.kind!=='canonical-empty')||
+         !ledger.ledger||(!cold&&(ledger.ledger.total!==0||ledger.ledger.counts.size!==0)))return deny();
+      this.originalOrchardJoin=Object.freeze({landing,previous:stable,root:cold?.root??null,file,world});
+      return RoomRuntime.prototype.join.call(this,{userId:actor},landing);
+    }catch{return deny();}
+    finally{this.originalOrchardJoin=null;}
+  }
+
+  /** Keep stock Room motion/clock without the competing ordinary periodic
+   * asset saves. The selected terminal writer, not an old save track, owns
+   * the mutually consistent terrain/body/crop cut. */
+  advanceOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:WorldSim,canStep:()=>boolean):boolean {
+    const source=readOriginalOrchardPrivateFile(file),db=this.db,actor=this.ownerId;
+    if(!source||!db||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
+       !source.current('idle')||this.originalOrchardStepping||!canStep())return false;
+    const member=RoomRuntime.prototype.pinOriginalDetachedLowlandsActor.call(this,db,world,actor);
+    if(!member||this.members.size!==1||this.members.get(actor)?.role!==RoomRole.OWNER||
+       this.state.meta.tick>=0xffffffff||!member())return false;
+    const before=world.frame,tick=this.state.meta.tick;
+    this.originalOrchardStepping=true;
+    try{
+      RoomRuntime.prototype.step.call(this,null);
+      return canStep()&&source.current('idle')&&member()&&world.frame===before+1&&this.state.meta.tick===tick+1;
+    }catch{return false;}
+    finally{this.originalOrchardStepping=false;}
+  }
+
   /* ── 4.1 加入 / 重连 ── */
 
   /**
@@ -3246,6 +3325,10 @@ export class RoomRuntime {
     /** 强制校验凭证 —— 网络边界一律传 `true`(见 `ws_server.ts` 的 `onHello`)。 */
     requireToken?: boolean;
   }, landing?: TrustedVisitLanding): JoinResult {
+    const privateOrchard=this.originalOrchardJoin;
+    if(this.isOriginalOwnOrchardRoom()&&(privateOrchard===null||landing===undefined||
+       privateOrchard.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
+      return {ok:false,code:'JOIN_FAILED',reason:'原河原只支持已核本人专档进场'};
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,code:'JOIN_FAILED',reason:'原普通房存档状态待核'};
     const now = this.clock.nowMs();
     /* ── ① 身份认证(先于一切策略:连房间关没关都不该告诉未认证的人)── */
@@ -3687,9 +3770,19 @@ export class RoomRuntime {
         // The first stored snapshot itself must contain the admitted foot. A
         // later movement or second save cannot correct a false first receipt.
         const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
-        if (own.length !== 1 || own[0]!.fields.x !== landing.x || own[0]!.fields.y !== landing.y ||
+        const savedX=privateOrchard?.previous?dequantizePos(quantizePos(landing.x)):landing.x;
+        const savedY=privateOrchard?.previous?dequantizePos(quantizePos(landing.y)):landing.y;
+        if (own.length !== 1 || own[0]!.fields.x !== savedX || own[0]!.fields.y !== savedY ||
             own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
-        db.transaction(() => {
+        if(privateOrchard?.previous&&privateOrchard.root){
+          const selected=readOriginalOrchardPrivateFile(privateOrchard.file);
+          const prior=loadReconnectSnapshot(db,this.id,starterUserId);
+          if(!selected||!selected.ownsRoom(this,privateOrchard.world)||
+             !ownsOriginalOrchardPrivateWorldRoot(privateOrchard.root,'resume',privateOrchard.world,selected.raw)||
+             !starter.hasVisitLedger||role!==RoomRole.OWNER||!prior||prior.length!==privateOrchard.previous.length||
+             !prior.every((v,i)=>v===privateOrchard.previous?.[i]))throw Error('原河原冷席的原生快照未确认');
+          requireLanding('written');
+        }else db.transaction(() => {
           requireLanding('saving');
           upsertRoomPlayer(db, this.id, starterUserId, role, now, snapshot);
           if (landing.profileRoom === null && !starter.hasVisitLedger) {
@@ -9479,6 +9572,7 @@ export class RoomRuntime {
    *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
+    if(this.isOriginalOwnOrchardRoom())return false;
     return this.attemptWorldSave(reason) === 'saved';
   }
 
@@ -10379,7 +10473,8 @@ export class RoomRuntime {
    */
   step(prevSnapshot: RoomState | null = null,
     valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array {
-    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
+    const ownOrchard=this.isOriginalOwnOrchardRoom();
+    if(ownOrchard&&!this.originalOrchardStepping||!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
        修前这条早退写在 `reapExpiredDisconnects()` **之前** ⇒ 全员断线 → 房间
        SLEEPING ⇒ 到期席位与世界刚体一直挂着(step 根本走不到回收那一行);
@@ -10389,7 +10484,7 @@ export class RoomRuntime {
          · `reapExpiredDisconnects()` 回收宽限期已过的席位。
        `CLOSED` 例外:房间已销毁,回收没有意义(席位由装配层 onDispose 收)。
        这两步**都不推进 `meta.tick`** ⇒ F07「休眠房不推进帧号」照旧成立。 */
-    this.retryPendingWorldRemovals();
+    if(!ownOrchard)this.retryPendingWorldRemovals();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-163(A1):`room_events` 有界保留的周期轨 —— 位置与上面那行
        **逐字同款**:在 `status !== OPEN` 早退**之前**。只读房的形态正是
@@ -10399,7 +10494,7 @@ export class RoomRuntime {
        (理由见 `EVENT_TRIM_INTERVAL_MS` 的注释)。 */
     // The separately opted-in moving Windpass shares older rooms' audit
     // rows. A new local walk is not an extra global retention writer.
-    if(this.privateRegionalFrameFence===null||!this.id.startsWith('r2:windpass-active:'))this.maybeTrimEvents();
+    if(!ownOrchard&&(this.privateRegionalFrameFence===null||!this.id.startsWith('r2:windpass-active:')))this.maybeTrimEvents();
     if(this.privateRegionalFrameFence!==null&&this.lastEventTrimError!==null)this.holdPrivateRegionalFrame();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-165(B1):玩家快照的**周期轨** —— 与上面那行逐字同款
@@ -10407,7 +10502,7 @@ export class RoomRuntime {
         本轨自带 `PLAYER_SNAPSHOT_INTERVAL_MS` 水位 + 失败退避)。
        ⚠️ 与自动存档轨**无关**:存档在退避 / 没有世界源时本轨照跑。 */
     const playerSnapshotClock = this.lastPlayerSnapshotAtMs;
-    this.maybeSavePlayerSnapshots();
+    if(!ownOrchard)this.maybeSavePlayerSnapshots();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-450:短周期落库轨(背包账 + 差事账 + 玩家快照 + 结算台账 + 运行时五段 + 地形脏块,
        **同一事务**,每 `LEDGER_TRACK_INTERVAL_MS` 一次)。与上面那行同款:在 `status !== OPEN`
@@ -10419,7 +10514,7 @@ export class RoomRuntime {
     const previousLedgerTrackFrame = this.ledgerTrackFrame;
     this.ledgerTrackFrame = ledgerTrackFrame;
     try {
-      const saved=this.maybeSaveLedgerTrack();
+      const saved=!ownOrchard&&this.maybeSaveLedgerTrack();
       if(this.privateRegionalFrameFence!==null&&saved){
         const r=this.lastLedgerTrackReport;
         if(!r||r.ledgerSaved!==1||r.ledgerSkipped!==0||r.snapshotsSaved!==1||
@@ -10431,7 +10526,7 @@ export class RoomRuntime {
     }
     if(this.privateRegionalFrameFence!==null&&this.lastLedgerTrackError!==null)this.holdPrivateRegionalFrame();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
-    if (this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
+    if (!ownOrchard&&this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
     if (this.status !== RoomStatus.OPEN||!this.privateRegionalFrameKnown()) return new Uint8Array(0);
     this.state.meta.tick += 1;
     /* ★ WS-FND-123:世界总线订阅必须在**第一次 advance 之前**接上 ——
@@ -10442,7 +10537,10 @@ export class RoomRuntime {
        放在这里而不是 `worldSaveHost.advance()` 里,是因为它读的两份事实
        (房间赛局记录 / 世界队伍)在**任何**宿主下都存在,而 `advance` 是可选成员。 */
     this.syncPartyHud();
-    /* ★ WS-FND-172(接线):把这**一帧的实测墙钟差**喂给反作弊速度窗口的**分母**。
+    /* ★ WS-FND-172(接线):把**实测墙钟差**喂给反作弊速度窗口的**分母**。
+       喂的是最近一个速度窗口内各帧差值的**平均**(WS-FND-915),不是最后一帧的:广播定时器迟到后会补帧
+       (`ws_server.ts`),补跑帧紧跟上一帧,差值只有 0 到几毫秒,而分母是「帧数 × 这一个值」,
+       单帧照传会把正常走路读成上百格/秒。
 
        ## 为什么必须接线
        `anticheat.ts` 把窗口分母参数化(`setFrameIntervalMs` / `tick(t, frameMs)`)
@@ -10470,8 +10568,16 @@ export class RoomRuntime {
       this.ac.tick(this.state.meta.tick);
     } else {
       const acFrameMs = acNowMs - this.lastAcFrameMs;
-      if (acFrameMs > 0 && acFrameMs <= AC_FRAME_GAP_MAX_MS) {
-        this.ac.tick(this.state.meta.tick, acFrameMs);
+      let meanMs = 0;
+      if (acFrameMs >= 0 && acFrameMs <= AC_FRAME_GAP_MAX_MS) {
+        this.acFrameGaps.push(acFrameMs);
+        if (this.acFrameGaps.length > SPEED_WINDOW_TICKS) this.acFrameGaps.shift();
+        meanMs = this.acFrameGaps.reduce((sum, ms) => sum + ms, 0) / this.acFrameGaps.length;
+      }
+      if (meanMs > 0) {
+        /* 下限取广播循环配置的帧长:补帧只是偿还已经过去的墙钟,平均差值低于帧长,
+           是因为欠下的那一长段已滑出窗口或被丢掉,只剩补跑帧的短差值(WS-FND-915)。 */
+        this.ac.tick(this.state.meta.tick, Math.max(meanMs, this.broadcastFrameMs));
       } else {
         this.acFrameGapDiscarded += 1;
         this.ac.tick(this.state.meta.tick);
@@ -10546,7 +10652,7 @@ export class RoomRuntime {
        `syncPartyHud` 只写有变化的字段 ⇒ 重复调用无副作用。 */
     this.syncPartyHud();
 
-    this.checkIdleSleep();
+    if(!ownOrchard)this.checkIdleSleep();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ══════════ ★ 自动存档(owner 裁定 2026-11-20:不提供手动 SAVE/LOAD)══════════
      * 两条轨的关系见 `autosaveDue()`(**墙钟是触发源,帧节流只能更慢**):
@@ -10555,7 +10661,7 @@ export class RoomRuntime {
      *   · 失败后按帧**指数退避**(`saveWorldNow`),不再每帧重试。
      * 落盘动作本身**只有一个实现**(`saveWorldNow()`):这里只决定「何时」。
      */
-    if (this.db) {
+    if (this.db&&!ownOrchard) {
       /* 世界帧号低频落盘(每 20 帧 = 0.625 秒),避免 32Hz 写库。 */
       if (this.state.meta.tick % AUTOSAVE_FRAME_INTERVAL === 0) {
         this.db.update('rooms', { id: this.id }, {

@@ -87,4 +87,49 @@ test('FND849-5 压得深(远超取整误差)时照旧放行,脱困不受影响',
   eq(out.y, 211.75 + STEP, '压进 0.1 格仍整段放行');
 });
 
+/* 起点本身不压墙,取整后身体却多伸过格线不到半个下行单位:走到墙角会被邻行那一格挡住,
+ * 服务端却走得过去(G88 复审记下的遗留:服务端到 x=19.65,客户端停在 x=17.85)。 */
+const PASSING = [
+  { name: '向东、墙在下一行', read: world([18, 18]), at: { x: 16.5, y: 18 - GAP }, dx: STEP, dy: 0 },
+  { name: '向西、墙在下一行', read: world([16, 18]), at: { x: 18.5, y: 18 - GAP }, dx: -STEP, dy: 0 },
+  { name: '向东、墙在上一行', read: world([18, 17]), at: { x: 16.5, y: 18 + GAP }, dx: STEP, dy: 0 },
+  { name: '向南、墙在东一列', read: world([18, 18]), at: { x: 18 - GAP, y: 16.5 }, dx: 0, dy: STEP },
+  { name: '向北、墙在东一列', read: world([18, 16]), at: { x: 18 - GAP, y: 18.5 }, dx: 0, dy: -STEP },
+  { name: '向南、墙在西一列', read: world([17, 18]), at: { x: 18 + GAP, y: 16.5 }, dx: 0, dy: STEP },
+];
+
+test('FND849-6 ★ 起点不压墙、取整后多伸进邻行:照样走得过墙角,每一拍服务端都收', () => {
+  for (const s of PASSING) {
+    const start = wire(s.at);
+    ok(!blocked(s.read, s.at) && !blocked(s.read, start), `${s.name}:前提,起点两边都不压墙`);
+    const slide = terrainSlideOf(s.read);
+    let server: Point = s.at;
+    let client: Point = start;
+    for (let i = 1; i <= 16; i += 1) {
+      client = slide(client.x, client.y, client.x + s.dx, client.y + s.dy, 0);
+      ok(Math.abs(client.x - start.x - s.dx * i) < 0.001 && Math.abs(client.y - start.y - s.dy * i) < 0.001,
+        `${s.name} 第 ${i} 拍没走满:(${client.x}, ${client.y})`);
+      ok(accepted(s.read, server, client), `${s.name} 第 ${i} 拍被拒:(${client.x}, ${client.y})`);
+      server = client;
+    }
+  }
+});
+
+test('FND849-7 伸过格线超过取整误差时不挪:墙角照样挡,和服务端停在同一处', () => {
+  const read = world([18, 18]);
+  /* 伸进下一行约 0.0023 格;本身落在 1/1024 格点上,下行取整不改它。 */
+  const at = { x: 16.5, y: 18076 / POS_SCALE };
+  const slide = terrainSlideOf(read);
+  let server: Point = at;
+  let client: Point = at;
+  for (let i = 0; i < 16; i += 1) {
+    const s = slideMove(server.x, server.y, server.x + STEP, server.y, RADIUS_PLAYER, 0, read);
+    server = { x: s.x, y: s.y };
+    client = slide(client.x, client.y, client.x + STEP, client.y, 0);
+  }
+  ok(server.x < 18, `服务端被墙角挡住:x=${server.x}`);
+  eq(client.x, server.x, 'x 一致');
+  eq(client.y, server.y, 'y 不动');
+});
+
 report('WS-FND-849');

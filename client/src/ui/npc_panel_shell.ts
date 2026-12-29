@@ -103,6 +103,28 @@ function statusWord(v: unknown): QuestStatusWord | null {
   return v === 'available' || v === 'accepted' || v === 'completed' ? v : null;
 }
 
+type OwnFinaleDiary = 'recorded' | 'seen-only';
+/** A simultaneous optional original painting errand does not replace the
+ * already confirmed own finale diary result. This reads only the original
+ * reply fields; it is neither a quest transition nor a saved-state query. */
+function ownFinaleDiaryOf(effect: unknown): OwnFinaleDiary | null {
+  if(effect===null||typeof effect!=='object'||Array.isArray(effect))return null;
+  const e=effect as Record<string,unknown>;
+  if(e.npcId!=='npc_painter'||e.x!==265||e.y!==243||
+      typeof e.npc!=='string'||e.npc.trim()===''||typeof e.line!=='string'||e.line.trim()===''||
+      e.questKind!=='show'||e.needCount!==2||
+      !((e.questId==='quest_link_paint1'&&e.needItemId===123)||
+        (e.questId==='quest_link_paint2'&&e.needItemId===102)||
+        (e.questId==='quest_link_paint3'&&e.needItemId===119))||
+      !Object.hasOwn(e,'ownFinaleTownRecord'))return null;
+  const saw=Object.hasOwn(e,'ownFinaleTownReturn');
+  if(saw&&e.ownFinaleTownReturn!==true)return null;
+  // Old native saved readback may omit the fresh-meeting flag. An
+  // unconfirmed save, however, must be the original actually seen meeting.
+  if(e.ownFinaleTownRecord==='recorded')return 'recorded';
+  return e.ownFinaleTownRecord==='seen-only'&&saw?'seen-only':null;
+}
+
 /**
  * `NPC_TALK` 回执的 `effect` → 面板要用的事实。
  *
@@ -361,7 +383,9 @@ export interface NpcPanel {
   isOpen(): boolean;
   close(): void;
   /** 喂一条 `NPC_TALK` 成功回执的 `effect`;画出面板返回 `true`,不是搭话回执返回 `false`(面板原样不动)。 */
-  onTalk(effect: unknown): boolean;
+  onTalk(effect: unknown, ownFinaleCurrent?:()=>boolean): boolean;
+  /** Retire only the optional own final diary receipt on any welcome/link change. */
+  clearOwnFinaleDiary():void;
   /** 逐帧:别的面板展开、或玩家走开 ⇒ 收起;展开着 ⇒ 按最新背包读数重画(文字没变就不碰 DOM)。 */
   update(): void;
   dispose(): void;
@@ -419,12 +443,14 @@ function el(css: string, text = ''): HTMLElement {
 }
 
 export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
-  interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
+  interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; diary: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
   /* 本次展开时玩家站在哪;读不到 ⇒ `null`,照旧只看距离。 */
   let openedAt: { x: number; y: number } | null = null;
-  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly lighthouseRelayLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
+  type LastTalk=ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly lighthouseRelayLine?: string; readonly deliveringHalfBeat?: true };
+  let last:LastTalk|null=null;
+  let ownFinale:Readonly<{talk:LastTalk;state:OwnFinaleDiary;current:()=>boolean}>|null=null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -432,8 +458,24 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     if (open && ev.key === 'Escape') setOpen(false);
   };
 
+  function clearOwnFinaleDiary():void{
+    ownFinale=null;
+    if(els!==null){els.diary.textContent='';els.diary.style.display='none';}
+  }
+  function renderOwnFinaleDiary():void{
+    const shown=ownFinale;
+    if(shown===null)return;
+    if(shown.talk!==last||els===null){clearOwnFinaleDiary();return;}
+    let current=false;
+    try{current=shown.current()===true;}catch{/* Retire the old display only. */}
+    if(!current){clearOwnFinaleDiary();return;}
+    const line=shown.state==='recorded'?'你的返镇纪要已经存好。':'见面已记下，纪要还没有确认存好。';
+    if(els.diary.textContent!==line)els.diary.textContent=line;
+    if(els.diary.style.display!=='block')els.diary.style.display='block';
+  }
   function render(): void {
     if (els === null || last === null) return;
+    renderOwnFinaleDiary();
     const view = panelViewOf(last, { rewards, itemName: ports.itemName, have: ports.have, touch: ports.touch });
     const foot = markerFootnote(ports.npcs(), ports.offerOf, last.npcId);
     const note = last.quest?.turnInNote;
@@ -457,6 +499,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   function setOpen(v: boolean): void {
     const was = open;
     open = v;
+    if(!v)clearOwnFinaleDiary();
     if (els !== null) {
       els.card.style.display = v ? 'block' : 'none';
       if (ports.touch) els.layer.className = v ? 'npc-touch-open' : '';
@@ -472,13 +515,14 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       const card = el(S_CARD);
       card.id = 'npc_panel_card';
       const title = el(S_TITLE);
+      const diary=el(S_ROW);diary.style.display='none';diary.setAttribute('role','status');
       const rows = el('');
       const foot = el(S_FOOT);
       const hint = el(S_HINT);
       const close = el(S_CLOSE, '关');
       /* 按下即关并挡住冒泡:否则同一次按下还会落到 window 上的摇杆监听。 */
       close.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); setOpen(false); });
-      card.append(title, rows, foot, hint, close);
+      card.append(title,diary,rows,foot,hint,close);
       layer.append(card);
       if (ports.touch) {
         const layout = document.createElement('style');
@@ -486,7 +530,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
         layer.append(layout);
       }
       root.append(layer);
-      els = { layer, card, title, rows, foot, hint };
+      els = { layer,card,title,diary,rows,foot,hint };
       ports.keyTarget?.addEventListener('keydown', onKey);
     },
     hitAt(x, y) {
@@ -496,7 +540,9 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     },
     isOpen: () => open,
     close: () => { setOpen(false); },
-    onTalk(effect) {
+    clearOwnFinaleDiary,
+    onTalk(effect,ownFinaleCurrent) {
+      clearOwnFinaleDiary();
       const facts = receiptFactsOf(effect);
       if (facts === null) return false;
       if (facts.quest !== null && facts.quest.reward !== null) rewards.set(facts.quest.id, facts.quest.reward);
@@ -534,6 +580,11 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
           typeof said.line === 'string' && said.line.trim() !== '') {
         last = { ...facts, lighthouseRelayLine: said.line };
       }
+      const diary=ownFinaleDiaryOf(effect);
+      // Only this exact server reply, on the still accepted own link.
+      // No previous receipt or missing field may create a diary row.
+      if(diary!==null&&ownFinaleCurrent!==undefined&&last!==null)
+        ownFinale=Object.freeze({talk:last,state:diary,current:ownFinaleCurrent});
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();
@@ -555,6 +606,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     },
     dispose() {
       ports.keyTarget?.removeEventListener('keydown', onKey);
+      clearOwnFinaleDiary();
       els?.layer.remove();
       els = null;
       open = false;

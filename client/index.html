@@ -192,6 +192,35 @@
   body.bag-open #bounty_entry,
   body.bag-open [data-action-key="e"],
   body.bag-open [data-action-key="f"] { display: none !important; }
+  /* ★ WS-FND-913:配方面板开着时背包同屏可点,右侧动作钮、快捷栏、「炼」「悬」照样让开。 */
+  body.recipe-open #touch_actions,
+  body.recipe-open #gh_hotbar,
+  body.recipe-open #gh_dismantle,
+  body.recipe-open #alchemy_entry,
+  body.recipe-open #bounty_entry,
+  body.recipe-open [data-action-key="e"],
+  body.recipe-open [data-action-key="f"] { display: none !important; }
+  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到,不收。 */
+  @media (pointer: coarse) and (max-height: 500px) {
+    body.bag-open #gh_me, body.bag-open #gh_target, body.bag-open #mainline_line,
+    body.recipe-open #gh_me, body.recipe-open #gh_target, body.recipe-open #mainline_line { display: none !important; }
+  }
+  /* 矮屏(高 291px 及以下):右列动作钮按离屏幕下沿定位时,「合成」「拾取」的上沿会顶进顶栏
+     (568×270 实量上沿 y=34,顶栏下沿 y=52),改成从屏幕上沿往下排。
+     56 / 120 / 180 是安全区为 0、屏高 292px 时原布局的上沿。 */
+  @media (max-height: 291px) {
+    #touch_actions > [data-touch-action="craft"], [data-action-key="f"] { top: calc(56px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important; }
+    #touch_actions > [data-touch-action="place"], [data-action-key="e"] { top: calc(120px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important; }
+    #gh_dismantle { top: calc(180px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important; }
+  }
+  /* 宽 480～559px、高 292～343px:「拆除」原位离下沿 244px,上沿会顶进顶栏(480×292 实量上沿 y=0,
+     480×320 是 y=28,顶栏下沿 y=52)。挪到「合成」「放置」那一列左侧(12+56+8+56+8=140),
+     离屏幕下沿 152px:与「采集」齐的 116px 在高 292px 时会压住最长的主线提示行(第 6 步文案)。
+     宽 479px 及以下还没解决:那里整套布局都挤(320×292 上「放置」「采集」和说话提示卡也压着主线提示行),
+     单挪这一颗钮不够,「拆除」仍会顶进顶栏。 */
+  @media (min-width: 480px) and (max-width: 559px) and (min-height: 292px) and (max-height: 343px) {
+    #gh_dismantle { right: calc(140px + env(safe-area-inset-right, 0px)) !important; bottom: calc(152px + env(safe-area-inset-bottom, 0px)) !important; }
+  }
 </style>
 </head>
 <body>

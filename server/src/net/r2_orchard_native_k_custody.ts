@@ -3,7 +3,9 @@ import { readOriginalNodeSqliteNativeTransactionActive,type SqliteDb } from '../
 import { observePlayerLedger } from '../db/repo.ts';
 import { ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
-import { orchardMillLedgerHash, type OriginalOrchardKInventoryOwner, type OriginalOrchardKLoad } from './r2_orchard_mill_inventory_scope.ts';
+import { orchardMillLedgerHash, parseOriginalOrchardColdAttempts, parseOriginalOrchardColdImage,
+  pinOriginalOrchardOwnLocalCold, type OriginalOrchardOwnColdSection, type OriginalOrchardOwnColdSelection,
+  type OriginalOrchardKInventoryOwner, type OriginalOrchardKLoad } from './r2_orchard_mill_inventory_scope.ts';
 import type { OriginalOrchardKSource } from './r2_orchard_native_mill_product.ts';
 import type { RoomRuntime } from './room.ts';
 
@@ -12,6 +14,7 @@ type Seat=Readonly<{actorId:string;visit:number}>;
 type Duty=Readonly<{frame:number;personId:'r2-orchard-ferryman';revision:1}>;
 type Host<S>=Readonly<{
   db:SqliteDb;room:RoomRuntime;installation:string;
+  ownLocalCold?:OriginalOrchardOwnColdSelection;
   current(s:S,recovery:boolean):Seat|null;
   detached(actor:string,visit:number):boolean;
   currentFerry(s:S,root:object):Duty|null;
@@ -69,12 +72,20 @@ const reply=(a:Seat,r:Row)=>Object.freeze({status:'own-orchard-k-receipt' as con
 export function bindOriginalOrchardK<S>(host:Host<S>){
   const {db,room,installation}=host,sql=db.connection(),act=()=>dawnCreekTransactionState(sql)==='active',
     idle=()=>dawnCreekTransactionState(sql)==='idle';
+  const cold=host.ownLocalCold&&pinOriginalOrchardOwnLocalCold(room,db,installation,host.ownLocalCold);
+  let coldReady=cold?.mode!=='reopen';
+  const published=new Map<string,Row>(),restored=new Set<string>();
+  const admission=()=>!cold||(coldReady&&(act()?cold.businessCurrent('active'):idle()&&cold.businessCurrent('idle')));
+  const ownSeat=(a:Seat|null)=>admission()&&(!cold||cold.accepts(a));
+  const proved=(r:Row)=>{const p=published.get(r.request);return p!==undefined&&sameRow(r,p);};
+  const history=(a:Seat,r:Row)=>restored.has(r.request)
+    ?Object.freeze({...reply(a,r),provenance:'own-closed-cut' as const}):reply(a,r);
   const keys=[table,table],names='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
   let schemaPin:string|undefined,busy=false,staged:Pending<S>|undefined,held:Pending<S>|undefined;
   let opening:Readonly<{s:S;seat:Seat;root:object}>|undefined;
   const attempted=new Set<string>(),attemptLimit=256;
-  const ownsReadRoot=(s:S,root:object)=>act()&&opening?.root===root&&opening.s===s;
-  const ownsAttendanceRoot=(root:object)=>act()&&opening?.root===root;
+  const ownsReadRoot=(s:S,root:object)=>act()&&admission()&&opening?.root===root&&opening.s===s;
+  const ownsAttendanceRoot=(root:object)=>act()&&admission()&&opening?.root===root;
   const hasShadow=()=>sql.get('SELECT 1 FROM temp.sqlite_schema WHERE '+names+' LIMIT 1',keys)!==undefined;
   function schemaIdentity(){
     if(hasShadow())return undefined;
@@ -87,16 +98,20 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     return JSON.stringify(rows.map(r=>[r.name,r.rootpage]));
   }
   function schema(){
-    if(schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Changed original K custody schema');
+    if(!admission()||schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Changed original K custody schema');
   }
   function install(){
-    if(!act()||hasShadow())throw Error('No original Orchard installation root');
+    if(!act()||hasShadow()||(cold&&!cold.installingCurrent('active')))
+      throw Error('No original Orchard installation root');
     sql.exec(`CREATE TABLE main.${table}${DDL}`);
     schemaPin=schemaIdentity();
-    schema();
+    if(cold){
+      if(schemaPin===undefined||schemaIdentity()!==schemaPin||!cold.installingCurrent('active'))throw Error('Changed original K custody schema');
+    }else schema();
   }
   function decode(a:Seat,r:Record<string,unknown>):Row{
-    if(r.room!==room.id||r.visit!==a.visit||!key(r.j)||!key(r.request)||!key(r.west)||!key(r.east)||
+    if((cold&&(!cold.accepts(a)||r.installation!==installation||r.actor!==a.actorId||r.j===r.request))||
+       r.room!==room.id||r.visit!==a.visit||!key(r.j)||!key(r.request)||!key(r.west)||!key(r.east)||
        r.east===r.west||r.ferry_x!==ferryX||r.ferry_y!==ferryY||!int(r.frame)||!int(r.flour)||
        !hash(r.before_hash)||!hash(r.after_hash)||r.before_hash===r.after_hash||
        typeof r.seed!=='string'||typeof r.west_units!=='string'||typeof r.east_units!=='string')
@@ -124,7 +139,8 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     const a=input.current(s,recovery);
     if(!a||!int(a.visit,2)||!key(a.actorId))return null;
     const row=readRequest(a,request);
-    return row&&row.request===request&&equal(input.current(s,recovery),a)&&input.ownsRoot(s,root,request,phase)&&rightPhase()?
+    return row&&row.request===request&&(!cold||proved(row))&&ownSeat(a)&&equal(input.current(s,recovery),a)&&
+      input.ownsRoot(s,root,request,phase)&&rightPhase()?
       Object.freeze({...row,kind:'original-orchard-k-local-deposit@1' as const,
         installation,roomId:room.id,actorId:a.actorId,visit:a.visit}):null;
   }
@@ -133,7 +149,7 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     if(!p||busy||held||!key(actor)||!int(visit,2)||!key(request)||!idle()||
        !p.ownsDetachedRoot(actor,visit,root,request))return null;
     const r=readRequest(a,request);
-    return r&&r.request===request&&p.ownsDetachedRoot(actor,visit,root,request)&&idle()?
+    return r&&r.request===request&&(!cold||proved(r))&&ownSeat(a)&&p.ownsDetachedRoot(actor,visit,root,request)&&idle()?
       Object.freeze({...r,kind:'original-orchard-k-local-deposit@1' as const,installation,roomId:room.id,actorId:actor,visit}):null;
   }
   /** Read only under the dry-seal service's separately minted idle query
@@ -146,7 +162,7 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     const a=input.current(s,false);
     if(!a||!int(a.visit,2)||!key(a.actorId)||!local())return null;
     const who=Object.freeze({actorId:a.actorId,visit:a.visit}),row=readRequest(who,request);
-    if(!row||row.request!==request||!equal(input.current(s,false),who))return null;
+    if(!row||row.request!==request||!ownSeat(who)||(cold&&!proved(row))||!equal(input.current(s,false),who))return null;
     const current=()=>local()&&sameRow(readRequest(who,request),row)&&sameRow(readJob(who,row.j),row)&&local();
     const deposit=Object.freeze({...row,kind:'original-orchard-k-local-deposit@1' as const,
       installation,roomId:room.id,actorId:who.actorId,visit:who.visit});
@@ -181,7 +197,8 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
         if(!c.plan.publish())return unknown();
         c.published=true;
       }
-      if(!idle()||!valid(c.seat))return unknown();
+      if(!idle()||!valid(c.seat)||!ownSeat(c.seat))return unknown();
+      if(cold)published.set(c.next.request,Object.freeze({...c.next}));
       held=undefined;
       host.hold(false);
       return reply(c.seat,c.next);
@@ -200,11 +217,11 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     let attempt:Pending<S>|undefined;
     try{
       const a=host.current(s,false);
-      if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
+      if(!a||!int(a.visit,2)||!idle()||!ownSeat(a))return deny('no-own-orchard-visit');
       const out=sql.transaction(()=>{
         if(!act()||!equal(host.current(s,false),a))return deny('no-own-orchard-visit');
         const old=readRequest(a,request);
-        if(old)return old.j===j?reply(a,old):deny('original-k-request-conflict');
+        if(old)return old.j===j&&(!cold||proved(old))?history(a,old):deny('original-k-request-conflict');
         const runKey=JSON.stringify([a.actorId,a.visit,request]);
         if(attempted.has(runKey))return deny('original-k-request-already-attempted');
         if(attempted.size>=attemptLimit)return deny('original-k-attempt-register-unavailable');
@@ -268,14 +285,14 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     if(busy||!idle()||!key(request))return deny('original-k-unavailable');
     try{
       const a=host.current(s,held!==undefined);
-      if(!a)return deny('no-own-original-k-receipt');
+      if(!a||!ownSeat(a))return deny('no-own-original-k-receipt');
       const r=readRequest(a,request),c=held;
       if(!idle()||!equal(host.current(s,held!==undefined),a))return unknown();
       if(c&&equal(a,c.seat)&&request===c.request){
         if(!r||!c.next||!c.plan||!sameRow(r,c.next)||digest(a)!==c.plan.bag.after)return unknown();
         return Object.freeze({status:'own-orchard-k-cold-only' as const,receipt:reply(a,r)});
       }
-      return r?reply(a,r):deny('no-own-original-k-receipt');
+      return r?(!cold||proved(r)?history(a,r):unknown()):deny('no-own-original-k-receipt');
     }catch{return unknown();}
   }
   function settleRevoked(actor:string,visit:number){
@@ -285,6 +302,87 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     try{finish(c,()=>host.detached(actor,visit));return held===undefined;}
     catch{return false;}finally{busy=false;}
   }
+  function closedCustody(shape:string,frame:number){
+    if(!cold||schemaIdentity()!==shape)return null;
+    const seat={actorId:cold.ownerId,visit:cold.visit};
+    const rows=sql.all(`SELECT * FROM main.${table} ORDER BY request COLLATE BINARY LIMIT 257`,[]);
+    if(rows.length>256)return null;
+    const proof:Row[]=[];
+    for(const data of rows){
+      const r=Object.freeze(decode(seat,data));
+      if(r.frame>frame)return null;
+      const units=new Set<string>();
+      for(const [raw,count] of [[r.westUnits,2],[r.eastUnits,2],[r.seed,1]] as const){
+        const parsed:unknown=JSON.parse(raw);
+        if(!Array.isArray(parsed)||JSON.stringify(parsed)!==raw||
+           (count===2&&parsed.length!==2))return null;
+        for(const grain of count===1?[parsed]:parsed){
+          if(!Array.isArray(grain)||grain.length!==5)return null;
+          const [issue,ordinal,pickup,plant,visit]=grain as unknown[];
+          if(!int(issue,3)||!int(plant,1)||plant>=issue||(ordinal!==1&&ordinal!==2)||!key(pickup)||visit!==seat.visit)
+            return null;
+          units.add(JSON.stringify([issue,ordinal]));
+        }
+      }
+      if(units.size!==5)return null;
+      proof.push(r);
+    }
+    return Object.freeze(proof);
+  }
+  const cutFree=()=>!busy&&!opening&&!staged&&!held;
+  const privateCold:OriginalOrchardOwnColdSection|undefined=cold===undefined?undefined:Object.freeze({
+    captureInOwnerRoot(root:object){
+      try{
+        const shape=schemaPin;
+        if(!shape||!coldReady||!cutFree())return null;
+        const cut=cold.cut(root,'capture'),rows=cut&&closedCustody(shape,cut.frame);
+        const tries=parseOriginalOrchardColdAttempts([...attempted].sort(),cold.ownerId);
+        if(!cut||!rows||!tries||rows.length!==published.size||
+           rows.some(r=>!proved(r)||!attempted.has(JSON.stringify([cold.ownerId,cold.visit,r.request])))||
+           !cut.same()||JSON.stringify(closedCustody(shape,cut.frame))!==JSON.stringify(rows)||!cut.same())return null;
+        return JSON.stringify(['orchard-own-k-custody-cut@1',installation,room.id,cold.ownerId,cold.visit,
+          cut.frame,cut.digest,shape,tries,rows]);
+      }catch{return null;}
+    },
+    resumeInOwnerRoot(root:object,image:unknown){
+      try{
+        const raw=parseOriginalOrchardColdImage(image,10);
+        if(cold.mode!=='reopen'||coldReady||schemaPin!==undefined||!cutFree()||attempted.size||
+           published.size||restored.size||!raw||raw[0]!=='orchard-own-k-custody-cut@1'||raw[1]!==installation||
+           raw[2]!==room.id||raw[3]!==cold.ownerId||raw[4]!==cold.visit||typeof raw[7]!=='string')return false;
+        const shape=raw[7],cut=cold.cut(root,'resume'),tries=parseOriginalOrchardColdAttempts(raw[8],cold.ownerId);
+        const rows=cut&&closedCustody(shape,cut.frame);
+        if(!cut||cut.frame!==raw[5]||cut.digest!==raw[6]||!rows||!tries||JSON.stringify(rows)!==JSON.stringify(raw[9]))return false;
+        const numbers=new Set(tries);
+        if(rows.some(r=>!numbers.has(JSON.stringify([cold.ownerId,cold.visit,r.request])))||
+           !cut.same()||JSON.stringify(closedCustody(shape,cut.frame))!==JSON.stringify(rows)||!cut.same())return false;
+        for(const r of rows){published.set(r.request,r);restored.add(r.request);}
+        for(const attempt of tries)attempted.add(attempt);
+        schemaPin=shape;coldReady=true;
+        return true;
+      }catch{return false;}
+    },
+  });
+  /** Internal cold seal's read of an already published own deposit. It
+   * never opens this K writer or replaces a new live K/seal root. */
+  function ownLocalDepositInColdRoot(root:object,operation:'capture'|'resume',request:string):OriginalOrchardKLocalDeposit|null{
+    try{
+      if(!cold||!coldReady||!cutFree()||!key(request))return null;
+      const cut=cold.cut(root,operation),who={actorId:cold.ownerId,visit:cold.visit},shape=schemaPin;
+      if(!cut||shape===undefined||schemaIdentity()!==shape||!cut.same())return null;
+      // The exact original K rows are readable only in this genuine A
+      // cold cut. The ordinary admission/read path stays strictly live.
+      const source=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND request=?`,
+        [installation,who.actorId,request]);
+      const r=source?decode(who,source):null;
+      if(!r||r.frame>cut.frame||r.request!==request||!proved(r)||!cut.same())return null;
+      const byJ=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND visit=? AND j=?`,
+        [installation,who.actorId,who.visit,r.j]);
+      if(!byJ||!sameRow(decode(who,byJ),r)||schemaIdentity()!==shape||!cut.same())return null;
+      return Object.freeze({...r,...who,kind:'original-orchard-k-local-deposit@1' as const,installation,roomId:room.id});
+    }catch{return null;}
+  }
   return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,readForOwnedPacking,readForDetachedPacking,readForOwnPackingHistory,
+    ...(privateCold===undefined?{}:{privateCold,ownLocalDepositInColdRoot}),
     actions:Object.freeze({handoff,readOwn,reconcile}),settleRevoked});
 }

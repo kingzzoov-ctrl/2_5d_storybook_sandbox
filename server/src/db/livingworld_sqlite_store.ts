@@ -51,7 +51,7 @@
  * 时间都是行里带的字段:这里不读 `Date.now()`、不用 `Math.random()`。
  */
 
-import { originalOrdinaryManagedSqlScope,type SqlConnection } from './driver.sqlite.ts';
+import { originalOrdinaryManagedSqlScope,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from './driver.sqlite.ts';
 import { ensureLivingWorldTables } from './livingworld_schema.ts';
 import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, parseQuestSeq } from './quest_counters.ts';
 import type {
@@ -470,8 +470,30 @@ export function createSqliteLivingWorldStore(
   rawConn: SqlConnection,
   options: SqliteLivingWorldStoreOptions = {},
 ): LivingWorldStore {
+  return buildSqliteLivingWorldStore(rawConn, options);
+}
+
+/** Already verified Orchard private native rows only. No SQLite DDL or backfill. */
+export function openExistingOwnOrchardLivingWorldStore(
+  rawConn: SqlConnection,
+  verifiedExisting: () => boolean,
+): LivingWorldStore {
+  const current = () => readOriginalNodeSqliteNativeTransactionActive(rawConn) === false &&
+    verifiedExisting() && readOriginalNodeSqliteNativeTransactionActive(rawConn) === false;
+  if (!current()) throw Error('Unconfirmed committed Orchard NPC store');
+  const store = buildSqliteLivingWorldStore(rawConn, {}, current);
+  if (!current()) throw Error('Changed committed Orchard NPC store');
+  return store;
+}
+
+function buildSqliteLivingWorldStore(
+  rawConn: SqlConnection,
+  options: SqliteLivingWorldStoreOptions,
+  verifiedExisting?: () => boolean,
+): LivingWorldStore {
   const conn = guarded(rawConn);
-  ensureLivingWorldTables(conn);
+  if (verifiedExisting === undefined) ensureLivingWorldTables(conn);
+  else if (!verifiedExisting()) throw Error('Missing existing Orchard NPC schema');
   const questIdPrefix = options.questIdPrefix;
   let inAtomic = false;
 

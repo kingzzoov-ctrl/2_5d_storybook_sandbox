@@ -836,6 +836,8 @@ export function parseMoveIntent(msg: {
 
 export type WsRoomLike = {
   requiresPrivateSwordLoopback?(): boolean;
+  /** 广播帧长(毫秒,可选):启动时由本文件经它交给房间,房间拿它给反作弊速度窗口的分母兜底(WS-FND-915)。 */
+  setBroadcastFrameMs?(frameMs: number): void;
   readonly id: string;
   step(prevSnapshot: unknown,valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array;
   snapshotFor(userId: string): Uint8Array;
@@ -1334,6 +1336,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   }
   const port = opts.port ?? 0;
   const frameMs = opts.frameMs ?? TICK_MS;
+  /* 房间拿它给反作弊速度窗口的分母兜底(WS-FND-915)。 */
+  opts.room.setBroadcastFrameMs?.(frameMs);
   /* ═══════════ ★ WS-FND-134(P1-2):日志**出口**与计数 ═══════════
    * ## 修前(第九轮实测)
    * ```ts

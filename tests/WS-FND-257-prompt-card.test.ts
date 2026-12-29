@@ -91,7 +91,7 @@ const kindOfText = (t: string): string =>
 const TALK_TEXT = '点这里与「镇长」说话';
 const PICKUP_TEXT = '点这里拾取「云朵棉花」';
 const OFFER_TEXT = '点这里献上祭品,召唤「果冻国王·波波大帝」';
-const PRANK_TEXT = '点这里用「充气玩具大锤」整蛊「旅人」';
+const PRANK_TEXT = '点这里用「充气玩具大锤」整蛊「旅人·evB」';
 
 test('FND257-1 文案与点击动作一一对应:说话 / 拾取 / 献祭 / 整蛊 / 没有,各一条(触屏与键盘文案都对)', () => {
   // 说话:镇长在 (0,0),站在 (1,0)
@@ -116,7 +116,7 @@ test('FND257-1 文案与点击动作一一对应:说话 / 拾取 / 献祭 / 整�
   const evB: P = { id: 'evB', name: '', x: 301, y: 300 };
   d = decide({ x: 300, y: 300 }, W({ held: 222, players: [me, evB] }));
   eq(d.text, PRANK_TEXT, '整蛊:文案(名字为空 ⇒ 旅人)');
-  eq(d.action, { kind: 'prank', target: { id: 'evB', name: '旅人', toyId: 222, dist: 1 } }, '整蛊:动作是 prank,带 evB 的 id');
+  eq(d.action, { kind: 'prank', target: { id: 'evB', name: '旅人·evB', toyId: 222, dist: 1 } }, '整蛊:动作是 prank,带 evB 的 id');
 
   // 没有:什么都够不着 ⇒ 文案空串(卡片不显示)、动作 none
   eq(decide({ x: 300, y: 300 }, W()), { text: '', action: { kind: 'none' } }, '没有:空串 + none');
