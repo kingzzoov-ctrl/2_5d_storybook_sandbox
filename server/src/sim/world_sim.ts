@@ -330,7 +330,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,PANGOLIN_ROLL_SPEED,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -2490,6 +2490,7 @@ export class WorldSim {
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
+      confirmOriginalNativePangolinInteriorWall:(life,sample)=>this.confirmOriginalNativePangolinInteriorWall(life,sample),
       noteOriginalNativeBoarStunFallback:(life,w)=>this.noteOriginalNativeBoarStunFallback(life,w),
       noteOriginalNativeMimicDisguiseFallback:(life,w)=>this.noteOriginalNativeMimicDisguiseFallback(life,w),
       writeOriginalNativeLavaCharFloor:(life,x,y)=>this.writeOriginalNativeLavaCharFloor(life,x,y),
@@ -11290,6 +11291,71 @@ export class WorldSim {
       c.id.startsWith('camp_valley_')&&c.x===life.anchorX&&c.y===life.anchorY);
     const occupied=index<0?undefined:this.campSeats[index]?.filter(s=>s.id===life.id);
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
+  }
+
+  /** Positively identify only the old roll's first interior built wall in
+   * this native Oasis camp. A dry same-level loaded page excludes a prior
+   * non-wall obstruction; actual movement remains the existing host sweep. */
+  private confirmOriginalNativePangolinInteriorWall(life:MobRuntime,
+      sample:Parameters<NonNullable<MobHostWorld['confirmOriginalNativePangolinInteriorWall']>>[1]):boolean{
+    try{
+      const {grid,fluid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      const {x0,y0,x1,y1,px,py,wx,wy,target}=sample;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          originalOrdinarySpawnLightGrids.get(this)!==grid||!this.isOriginalNativeSlimeBerryWorld()||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.tickMobs!==MobHost.prototype.tickMobs||
+          Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+          grid.cellAt!==WorldGrid.prototype.cellAt||grid.objIdAt!==WorldGrid.prototype.objIdAt||
+          grid.isSolidAt!==WorldGrid.prototype.isSolidAt||Object.getPrototypeOf(fluid)!==FluidField.prototype||
+          fluid.amountAt!==FluidField.prototype.amountAt||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          !campList||campSeats.length!==campList.length||life.def.id!=='mob_pangolin'||
+          life.def.biome!=='OASIS'||life.def.behavior!==MobBehavior.MISCHIEVOUS||mobDefOf(life.id)!==life.def||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.fsm.id!==life.id||life.fsm.homing||
+          life.x!==x0||life.y!==y0||life.mem.rolling!==1||life.mem.speed!==PANGOLIN_ROLL_SPEED||
+          !Number.isFinite(life.mem.stunSec??0)||(life.mem.stunSec??0)>0||
+          mobHost.runtimeOf(life.id)!==life||this.playerIds.has(life.id)||this.mobBiome.get(life.id)!=='OASIS'||
+          !aoi.activeMobs.has(life.id)||!this.mobPlayers.includes(target)||target.afk||
+          !this.playerIds.has(target.id)||this.afkPlayers.has(target.id))return false;
+      const body=physics.bodies.get(life.id),player=physics.bodies.get(target.id);
+      if(!body||body.id!==life.id||!player||player.id!==target.id||
+          ![life.x,life.y,life.z,body.x,body.y,body.z,target.x,target.y,player.x,player.y,player.z].every(Number.isFinite)||
+          body.x!==x0||body.y!==y0||player.x!==target.x||player.y!==target.y||
+          this.regionLookup(Math.floor(x0),Math.floor(y0))!=='oasis')return false;
+      const indexes=campList.flatMap((camp,i)=>camp.id.startsWith('camp_oasis_')&&camp.region==='oasis'&&camp.biome==='OASIS'&&
+        (camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(indexes.length!==1)return false;
+      const index=indexes[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(own?.length!==1||seat?.mobId!==life.def.id||!campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))||
+          life.fsm.homeX!==camp.x||life.fsm.homeY!==camp.y||life.fsm.leash!==camp.leash)return false;
+      const dryCell=(x:number,y:number):CellView|null=>{
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!this.inWorld(x,y))return null;
+        const cx=Math.floor(x),cy=Math.floor(y),gx=Math.floor(cx/CHUNK_W),gy=Math.floor(cy/CHUNK_W),chunk=grid.getChunk(gx,gy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==gx||chunk.cy!==gy||
+            !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return null;
+        const at=(cy-gy*CHUNK_W)*CHUNK_W+cx-gx*CHUNK_W,packed=chunk.cells[at];
+        if(!Number.isSafeInteger(packed)||grid.cellAt(cx,cy)!==packed||fluid.amountAt(cx,cy)!==0||
+            grid.getChunk(gx,gy)!==chunk||chunk.cells[at]!==packed)return null;
+        const t=unpackTile(packed);
+        return !isFluidBase(t.base)&&groundZOf(t)>=0&&grid.objIdAt(cx,cy)===t.obj?t:null;
+      };
+      const origin=dryCell(x0,y0),previous=dryCell(px,py),wall=dryCell(wx,wy),end=dryCell(x1,y1);
+      const wallDef=wall===null?undefined:CONTENT_ITEM_BY_ID.get(wall.obj);
+      // Only the three plain original build walls. The #361 authored
+      // rebound, doors/windows and every other surface keep the legacy path.
+      if(!origin||!previous||!wall||!end||isSolidObj(origin.obj)||isSolidObj(previous.obj)||isSolidObj(end.obj)||
+          (wall.obj!==351&&wall.obj!==352&&wall.obj!==353)||wallDef?.category!==ContentCategory.BUILDING||
+          !wallDef.tags.includes('墙体')||!isSolidObj(wall.obj)||!grid.isSolidAt(Math.floor(wx),Math.floor(wy))||
+          [previous,wall,end].some(t=>groundZOf(t)!==groundZOf(origin))||body.z!==groundZOf(origin)||body.vz!==0||
+          !canEnter(previous,{...wall,obj:0},Math.max(0,groundZOf(previous))))return false;
+      return this.originalNativeSlimeBerryFrame===window&&this.frameCount===frame&&this.grid===grid&&
+        originalOrdinarySpawnLightGrids.get(this)===grid&&this.fluid===fluid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.campList===campList&&this.campSeats===campSeats&&campList[index]===camp&&campSeats[index]===seats&&
+        seat?.id===life.id&&mobHost.runtimeOf(life.id)===life&&physics.bodies.get(life.id)===body&&
+        physics.bodies.get(target.id)===player;
+    }catch{return false;}
   }
 
   /** The host only offers the same successful stock PangolinAi beat in
