@@ -1,12 +1,15 @@
 /** Server-side pin used only by the separately selected own local Orchard
  * survey and wheel. Neither a client reference nor a saved row is a lease. */
-import { hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,readOriginalNodeSqliteNativeTransactionActive,
+  R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER as fileMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regionalMarker,
+  type SqlConnection } from '../db/driver.sqlite.ts';
+import { readOriginalOrchardPrivateFile,type OriginalOrchardPrivateFile } from '../db/r2_original_orchard_private_file.ts';
 import { ORCHARD_OWN_LOCAL_EDITION, ORCHARD_OWN_LOCAL_VISIT } from '../../../shared/types/r2_original_orchard_private_play.ts';
 import type { TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 type Phase='idle'|'active';
 export type OrchardOwnLocalWorkSelection=Readonly<{
-  edition:typeof ORCHARD_OWN_LOCAL_EDITION;ownerId:string;
+  edition:typeof ORCHARD_OWN_LOCAL_EDITION;ownerId:string;file:OriginalOrchardPrivateFile;
   current(phase:Phase):boolean;
 }>;
 export type OrchardOwnLocalWorkColdProof=Readonly<{
@@ -18,21 +21,42 @@ type DbIdentity=Readonly<{name:string;type:'table'|'index';table:string;sql:stri
 const key=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/.exec(x)?.[0]===x;
 export const ownLocalWorkInt=(x:unknown,min=0):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
 
-export function bindOrchardOwnLocalWorkRoot(db:SqlConnection,installation:string,room:string,choice:OrchardOwnLocalWorkSelection){
-  if(choice?.edition!==ORCHARD_OWN_LOCAL_EDITION||!key(choice.ownerId)||!key(installation)||!key(room)||
-     typeof choice.current!=='function'||!hasOriginalNodeSqliteAdapter(db))throw Error('Not the selected original local Orchard work file');
-  const ownerId=choice.ownerId,selectedCurrent=choice.current.bind(choice),native=(phase:Phase)=>{
+export function bindOrchardOwnLocalWorkRoot(db:SqlConnection,installation:string,room:string,
+    choice:OrchardOwnLocalWorkSelection,domain?:Readonly<{worldSaveId:string;saveEpoch:string}>){
+  const branded=choice&&readOriginalOrchardPrivateFile(choice.file);
+  if(choice?.edition!==ORCHARD_OWN_LOCAL_EDITION||!branded||branded.raw!==db||branded.ownerId!==choice.ownerId||
+     branded.installation!==installation||branded.roomId!==room||!key(choice.ownerId)||!key(installation)||!key(room)||
+     (domain&&(branded.worldSaveId!==domain.worldSaveId||branded.saveEpoch!==domain.saveEpoch))||
+     typeof choice.current!=='function'||!hasOriginalNodeSqliteAdapter(db)||!isOriginalOrchardPrivateNativeRaw(db))
+    throw Error('Not the selected original local Orchard work file');
+  const file=branded,ownerId=branded.ownerId,selectedCurrent=choice.current.bind(choice),native=(phase:Phase)=>{
     const expected=phase==='active';
     return db.isTransactionActive?.()===expected&&readOriginalNodeSqliteNativeTransactionActive(db)===expected;
   };
+  function marker(phase:Phase){
+    if(!native(phase)||db.get('SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE IN (?,?) OR '+
+        'tbl_name COLLATE NOCASE IN (?,?) LIMIT 1',[fileMarker,regionalMarker,fileMarker,regionalMarker])!==undefined)return false;
+    const actual=db.all('SELECT slot,edition,installation,owner_id,room_id,world_save,save_epoch,binding_digest,state,frame,capsule IS NULL AS empty_capsule,checksum IS NULL AS empty_checksum '+
+      'FROM main.'+fileMarker+' LIMIT 2',[]),row=actual[0],
+      regional=db.all('SELECT singleton,map_version FROM main.'+regionalMarker+' LIMIT 2',[]);
+    if(actual.length!==1||row?.slot!==1||row.edition!==ORCHARD_OWN_LOCAL_EDITION||row.installation!==installation||
+       row.owner_id!==ownerId||row.room_id!==room||row.world_save!==file.worldSaveId||row.save_epoch!==file.saveEpoch||
+       row.binding_digest!==file.bindingDigest||regional.length!==1||regional[0]?.singleton!==1||
+       regional[0].map_version!==ORCHARD_OWN_LOCAL_EDITION)return false;
+    if(row.state==='live')return file.current(phase)&&native(phase);
+    if(row.state==='terminal')return phase==='idle'&&file.terminalConfirmed()&&native(phase);
+    // Genuine selected fresh marker, while no Runtime is yet published.
+    return row.state==='installing'&&row.frame===null&&row.empty_capsule===1&&row.empty_checksum===1&&native(phase);
+  }
   function current(phase:Phase){
-    try{return native(phase)&&selectedCurrent(phase)===true&&native(phase);}
+    try{return marker(phase)&&selectedCurrent(phase)===true&&marker(phase);}
     catch{return false;}
   }
   function cold(proof:OrchardOwnLocalWorkColdProof){
     try{
       if(proof.db!==db||proof.installation!==installation||proof.room!==room||proof.ownerId!==ownerId||
-         !current('idle')||proof.current()!==true||db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive')return false;
+         !file.terminalConfirmed()||!current('idle')||proof.current()!==true||
+         db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive')return false;
       const mounts=db.all('PRAGMA database_list',[]);
       return mounts.every(row=>row.name==='main'||row.name==='temp')&&
         mounts.filter(row=>row.name==='main'&&typeof row.file==='string'&&row.file.length>0).length===1&&
