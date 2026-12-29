@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+**12-29 11:56（UTC+8）｜实际主干 `6aa22681`：** [#1184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1184) 原五田同人真株、原两粒实堆、真实成熟／水分、原唯一首麦和本人 J 证的冷续作源，只在新选原生同一文件/身体/包/终存核据下恢复；不补发、不重签、不改旧玩法。 [#1185](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1185) 新独占本地私档真所有者/同一物理文件与终存边界、原18动作消息源；新档保持 DELETE/FULL，仅原基线真新空档，旧档不迁移。 [#1186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1186) 原私人同源手机客户端/直接服务源码，确定未发送才释放本机占用，未知或旧核账仍保留待核、真终存后才可关档。均为独立静审已合源码，并未挂选档 Room、接入实际业务入口、安装、测试或启用。仍缺原终存/原访成员接线、真地图/时钟/居民末存和章及实际工序总装；普通 R2 入口 0/9。
+
 **12-29 11:49（UTC+8）｜实际主干 `b2d12af0`：** [#1180](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1180) 河原新私档原地形、五田、原工位原生只读证据；真 2304 格包括底部旧屏障、九页、原 H/F 实圆脚与原闭水，未接行动。 [#1181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1181) 同一原生终存新私档原三居民、四笔原任用冷载源码，冷开不建表、重种人或补签；到岗仍须真实 8Hz 原班和原脚；未挂。 [#1182](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1182) 原 M/N 已发布实扣与原轴、冷却、去重，K 本人既有交托及干封历史冷读/续作源叶；不重付、不补发、不输运，后续真动作仍须原真实同人、工位和原证。均独立源码复核，未运行/启用。完整玩法仍缺原五田冷对象与 J、章/工序、真实选档文件与终存、实体手机及实际 Room 接线。
 
 **12-29 11:36（UTC+8）｜实际主干 [#1178](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1178) `b8b66e69`：** 原批准三类普通墙 #351–353 的真实穿山甲原滚动中途碰撞已合，原最后可行步、旧 4 秒自晕及原波及事件不变（旧事件仍可按原规则造成伤害）；World/Combat 独立源码复核，未运行。当前六路全部转入获批河原独立私档本人本地完整链与冷续作。
