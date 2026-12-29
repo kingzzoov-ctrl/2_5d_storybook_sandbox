@@ -373,6 +373,9 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     if(attached())world.attachNpcLive(null);
   }
   function finish(){
+    // A selected private cold carrier can only flush in its verified
+    // native terminal root. The old separately committing finish is not it.
+    if(privateTerminal!==undefined)return false;
     if(!idle()||!owner()||(resume&&routes?.originalColdAppointments()!==true))return false;
     flushing=true;
     try{
