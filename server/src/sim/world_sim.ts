@@ -4682,7 +4682,7 @@ export class WorldSim {
      * 玩家自己的朝向是另一个意思,服务端也没有给玩家刚体写它的地方(读出来是 0),拿它顶替会让正面减伤与站位脱钩。
      * 两者重叠时没有方位可言,按正面算(与发条骑士的站位算法一致)。 */
     const striker = this.physics.bodies.get(playerId);
-    const fromDeg = opts.fromDeg ?? (striker === undefined ? this.facingOf(playerId)
+    const fromDeg = opts.fromDeg ?? (striker === undefined ? 0
       : striker.x === rt.x && striker.y === rt.y ? rt.facingDeg : angleToDeg(rt.x, rt.y, striker.x, striker.y));
 
     /* ★ 第七轮 P2:**倍率为 0 的辅助技不落伤害**。
@@ -5117,10 +5117,10 @@ export class WorldSim {
     return this.profiles.get(playerId)?.wearing ?? [];
   }
 
-  /** 取玩家朝向(度)。 */
-  private facingOf(playerId: string): number {
-    const b = this.physics.bodies.get(playerId);
-    return b?.facingDeg ?? 0;
+  /** 取玩家朝向(度)。原生刚体只存位置，沿用 0。若扩展刚体提供朝向，只接收有限数。 */
+  private facingOf(b: DynamicBody): number {
+    const angle = 'facingDeg' in b ? b.facingDeg : undefined;
+    return typeof angle === 'number' && Number.isFinite(angle) ? angle : 0;
   }
 
   /** 玩家与生物的平面距离(格)。任一方不存在时返回 `Infinity`。 */
@@ -6168,7 +6168,7 @@ export class WorldSim {
       x: b.x,
       y: b.y,
       z: b.z,
-      facingDeg: b.facingDeg ?? 0,
+      facingDeg: this.facingOf(b),
       afk: this.afkPlayers.has(id),
       heldItem: prof.heldItem,
       wearing: prof.wearing,
