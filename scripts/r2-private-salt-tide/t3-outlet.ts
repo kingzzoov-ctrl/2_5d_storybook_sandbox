@@ -208,6 +208,61 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
       visit:r.fault.visit,frame:p.frame,moved:p.sample.moved,sourceBefore:p.sample.sourceBefore,sourceAfter:p.sample.sourceAfter,
       receiverBefore:p.sample.receiverBefore,receiverAfter:p.sample.receiverAfter,durable:false as const});
   }
+  /** A known prior receipt is not a current water observation.  This
+   * optional read is available only at the same currently occupied
+   * original T3 service foot, without touching the graph or fluid. */
+  function readCurrentLocalOutlet(act:NonNullable<ReturnType<typeof access>>,
+      saved:Extract<Work,{phase:'blocked'|'restored'}>){
+    try{
+      const a=act.point,stamp=()=>{
+        if(readOriginalNodeSqliteNativeTransactionActive(db)!==false||
+           db.isTransactionActive?.()!==false||!knownRoot())return null;
+        const data=db.get('PRAGMA main.data_version',[])?.data_version,
+          schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+          changes=db.get('SELECT total_changes() AS n',[])?.n;
+        const values=[data,schema,changes,world.frame,state.meta.tick,wire.tickCount];
+        return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&
+          readOriginalNodeSqliteNativeTransactionActive(db)===false&&db.isTransactionActive?.()===false?
+          JSON.stringify(values):null;
+      };
+      const before=stamp();
+      const sameFoot=()=>work===saved&&sameOwner(a,saved.fault)&&unchanged(a,act.subject)&&service(a);
+      if(before===null||!sameFoot())return null;
+      const sourceIndex=i(x.source),receiverIndex=i(x.outlet);
+      const physical=()=>{
+        const aperture=grid.objIdAt(...x.outlet);
+        if(aperture!==351&&aperture!==0)return null;
+        const plugged=aperture===351;
+        if(!fixed(plugged)||!rest()||originalPlug()!==plugged||
+            fluid.index(...x.source)!==sourceIndex||fluid.index(...x.outlet)!==receiverIndex||
+            fluid.solid[sourceIndex]!==0||fluid.solid[receiverIndex]!==Number(plugged)||
+            !x.housing.every(c=>fluid.solid[i(c)]===1&&fluid.amountAt(...c)===0))return null;
+        const {source,receiver}=readout();
+        if(fluid.amount[sourceIndex]!==source||fluid.amount[receiverIndex]!==receiver||
+            ![source,receiver].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=SALT_T3_WORK_CHARGE)||
+            source+receiver!==SALT_T3_WORK_CHARGE)return null;
+        // The current physical image must not contradict the earlier
+        // same-visit receipt.  Neither amount below is inferred from it.
+        const prior=saved.phase==='blocked'?saved.fault.sample:saved.repair.sample;
+        if(plugged!==(saved.phase==='blocked')||source!==prior.sourceAfter||receiver!==prior.receiverAfter||
+            (plugged&&(source!==SALT_T3_WORK_CHARGE||receiver!==0))||
+            (!plugged&&(source<=0||receiver<=0)))return null;
+        return {plugged,source,receiver};
+      };
+      const one=physical();
+      if(one===null||!sameFoot()||stamp()!==before)return null;
+      const two=physical();
+      if(two===null||two.plugged!==one.plugged||two.source!==one.source||two.receiver!==one.receiver||
+          !sameFoot()||stamp()!==before)return null;
+      return Object.freeze({kind:'current-original-salt-t3-local-outlet' as const,
+        visit:a.visit,frame:a.frame,roomTick:state.meta.tick,graphTick:wire.tickCount,
+        aperture:two.plugged?'original-plug-present' as const:'original-plug-removed' as const,
+        source:Object.freeze({cell:x.source,gameWaterUnits:two.source}),
+        receiver:Object.freeze({cell:x.outlet,gameWaterUnits:two.receiver}),
+        controlAtRest:true as const,ongoingFlowProved:false as const,
+        actionAuthorityProved:false as const,publicEntry:false as const,durable:false as const});
+    }catch{return null;}
+  }
   if(!knownRoot()||!fixed(true)||!rest()||readout().source!==SALT_T3_WORK_CHARGE||readout().receiver!==0)return null;
   prepared.delete(handle);
   return Object.freeze({
@@ -280,11 +335,15 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
         if(work.phase==='unknown')return work.faultRequest===request||work.repairRequest===request?pending:deny('no-own-private-salt-t3-result');
         if(work.phase==='unasked'||!sameOwner(a.point,work.fault))return deny('no-own-private-salt-t3-result');
         // These are the actual earlier same-visit receipts, not current
-        // water observations. Keep the old act/replay outputs untouched.
-        if(request===work.fault.request)return Object.freeze({...faultView(work.fault),
-          recordScope:'same-visit-local-history' as const,laterRepairRecorded:work.phase==='restored'});
-        return work.phase==='restored'&&request===work.repair.request?
-          Object.freeze({...repairedView(work),recordScope:'same-visit-local-history' as const}):
+        // water observations. The additional nullable current observation
+        // has its own native, same-frame service-foot proof.
+        const saved=work;
+        if(request===saved.fault.request)return Object.freeze({...faultView(saved.fault),
+          recordScope:'same-visit-local-history' as const,laterRepairRecorded:saved.phase==='restored',
+          currentLocalOutlet:readCurrentLocalOutlet(a,saved)});
+        return saved.phase==='restored'&&request===saved.repair.request?
+          Object.freeze({...repairedView(saved),recordScope:'same-visit-local-history' as const,
+            currentLocalOutlet:readCurrentLocalOutlet(a,saved)}):
           deny('no-own-private-salt-t3-result');
       }catch{return deny('private-salt-t3-read-unavailable');}
       finally{busy=false;}
