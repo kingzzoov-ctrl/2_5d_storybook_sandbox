@@ -75,7 +75,7 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
   const cold=host.ownLocalCold&&pinOriginalOrchardOwnLocalCold(room,db,installation,host.ownLocalCold);
   let coldReady=cold?.mode!=='reopen';
   const published=new Map<string,Row>(),restored=new Set<string>();
-  const admission=()=>!cold||(coldReady&&(act()?cold.current('active'):idle()&&cold.current('idle')));
+  const admission=()=>!cold||(coldReady&&(act()?cold.businessCurrent('active'):idle()&&cold.businessCurrent('idle')));
   const ownSeat=(a:Seat|null)=>admission()&&(!cold||cold.accepts(a));
   const proved=(r:Row)=>{const p=published.get(r.request);return p!==undefined&&sameRow(r,p);};
   const history=(a:Seat,r:Row)=>restored.has(r.request)
@@ -101,11 +101,13 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     if(!admission()||schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Changed original K custody schema');
   }
   function install(){
-    if(!act()||hasShadow()||(cold&&(cold.mode!=='fresh'||!cold.current('active'))))
+    if(!act()||hasShadow()||(cold&&!cold.installingCurrent('active')))
       throw Error('No original Orchard installation root');
     sql.exec(`CREATE TABLE main.${table}${DDL}`);
     schemaPin=schemaIdentity();
-    schema();
+    if(cold){
+      if(schemaPin===undefined||schemaIdentity()!==schemaPin||!cold.installingCurrent('active'))throw Error('Changed original K custody schema');
+    }else schema();
   }
   function decode(a:Seat,r:Record<string,unknown>):Row{
     if((cold&&(!cold.accepts(a)||r.installation!==installation||r.actor!==a.actorId||r.j===r.request))||
@@ -366,10 +368,17 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
   function ownLocalDepositInColdRoot(root:object,operation:'capture'|'resume',request:string):OriginalOrchardKLocalDeposit|null{
     try{
       if(!cold||!coldReady||!cutFree()||!key(request))return null;
-      const cut=cold.cut(root,operation),who={actorId:cold.ownerId,visit:cold.visit};
-      const r=cut&&readRequest(who,request);
-      if(!cut||!r||r.frame>cut.frame||r.request!==request||!proved(r)||
-         !sameRow(readJob(who,r.j),r)||!cut.same())return null;
+      const cut=cold.cut(root,operation),who={actorId:cold.ownerId,visit:cold.visit},shape=schemaPin;
+      if(!cut||shape===undefined||schemaIdentity()!==shape||!cut.same())return null;
+      // The exact original K rows are readable only in this genuine A
+      // cold cut. The ordinary admission/read path stays strictly live.
+      const source=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND request=?`,
+        [installation,who.actorId,request]);
+      const r=source?decode(who,source):null;
+      if(!r||r.frame>cut.frame||r.request!==request||!proved(r)||!cut.same())return null;
+      const byJ=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND visit=? AND j=?`,
+        [installation,who.actorId,who.visit,r.j]);
+      if(!byJ||!sameRow(decode(who,byJ),r)||schemaIdentity()!==shape||!cut.same())return null;
       return Object.freeze({...r,...who,kind:'original-orchard-k-local-deposit@1' as const,installation,roomId:room.id});
     }catch{return null;}
   }

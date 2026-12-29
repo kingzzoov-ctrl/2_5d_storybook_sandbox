@@ -3,7 +3,9 @@ import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
 import { createHash } from 'node:crypto';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
-import { readOriginalNodeSqliteNativeTransactionActive, SqliteDb } from '../db/driver.sqlite.ts';
+import { isOriginalOrchardPrivateNativeRaw, readOriginalNodeSqliteNativeTransactionActive,
+  R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb } from '../db/driver.sqlite.ts';
+import { ownsOriginalOrchardPrivateWorldRoot, readOriginalOrchardPrivateFile, type OriginalOrchardPrivateFile } from '../db/r2_original_orchard_private_file.ts';
 import { observePlayerLedger, RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime } from './room.ts';
 import { WorldSim } from '../sim/world_sim.ts';
@@ -50,6 +52,7 @@ export const ORIGINAL_ORCHARD_OWN_LOCAL_VISIT=2;
 export type OriginalOrchardOwnColdOperation='capture'|'resume';
 export type OriginalOrchardOwnColdSelection=Readonly<{
   edition:typeof ORIGINAL_ORCHARD_OWN_LOCAL_COLD;
+  file:OriginalOrchardPrivateFile;
   mode:'fresh'|'reopen';
   installation:string;
   ownerId:string;
@@ -67,7 +70,8 @@ const ownLocalColdContexts=new WeakMap<RoomRuntime,OriginalOrchardOwnColdSelecti
 export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,installation:string,
     selected:OriginalOrchardOwnColdSelection){
   const world=room.worldSaveHost,sql=SqliteDb.prototype.connection.call(db),ownerId=selected.ownerId;
-  const mode=selected.mode,wantedEdition=selected.edition;
+  const mode=selected.mode,wantedEdition=selected.edition,ownerFile=selected.file;
+  const fileView=readOriginalOrchardPrivateFile(ownerFile);
   const currentHost=selected.current.bind(selected),ownsHostRoot=selected.ownsRoot.bind(selected);
   const nativeFile=()=>{
     const files=sql.all('PRAGMA database_list',[]),main=files.filter(x=>x.name==='main');
@@ -83,23 +87,54 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
      selected.installation!==installation||!key(installation)||!key(ownerId)||
      !(world instanceof WorldSim)||Object.getPrototypeOf(world)!==WorldSim.prototype||world.roomId!==room.id||room.ownerId!==ownerId||
      room.db!==db||!/^r2:orchard:[A-Za-z0-9._-]{1,88}$/.test(room.id)||
-     db.connection()!==sql||readOriginalNodeSqliteNativeTransactionActive(sql)!==false)
+     !fileView||fileView.raw!==sql||fileView.installation!==installation||fileView.ownerId!==ownerId||fileView.roomId!==room.id||
+     db.connection()!==sql||!isOriginalOrchardPrivateNativeRaw(sql)||readOriginalNodeSqliteNativeTransactionActive(sql)!==false)
     throw Error('Requires the selected original Orchard local cold file');
   const file=nativeFile(),grid=world.grid,fluid=world.fluid;
   if(!file)throw Error('Missing original Orchard local native file');
   const other=ownLocalColdContexts.get(room);
   if(other!==undefined&&other!==selected)throw Error('Conflicting own local cold selection');
+  function selectedNativeMarker(){
+    const rows=sql.all('SELECT slot,edition,installation,room_id,owner_id,state FROM main.'+
+      R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER+' LIMIT 2',[]);
+    const regional=sql.all('SELECT singleton,map_version FROM main.'+R2_PRIVATE_REGIONAL_WORKSHOP_MARKER+' LIMIT 2',[]);
+    const r=rows[0],g=regional[0];
+    if(rows.length!==1||r?.slot!==1||r.edition!==wantedEdition||r.installation!==installation||
+       r.room_id!==room.id||r.owner_id!==ownerId||regional.length!==1||g?.singleton!==1||g.map_version!==wantedEdition)return null;
+    return r.state==='live'||(mode==='fresh'?r.state==='installing':r.state==='terminal')?r.state:null;
+  }
+  const ownerCurrent=(phase:'idle'|'active')=>{
+    if(selected.file!==ownerFile||readOriginalOrchardPrivateFile(ownerFile)!==fileView||!fileView)return false;
+    const state=selectedNativeMarker();
+    // Actual A marks the genuine Room/World on initial publication. Before
+    // publication the exact selected file permits only its old install or
+    // terminal attachments; cold reading separately requires A's root token.
+    if(state==='live')return fileView.ownsRoom(room,world)&&fileView.current(phase)&&selectedNativeMarker()==='live';
+    if(state==='installing')return mode==='fresh'&&fileView.installingRoomCurrent(room,world,phase)&&selectedNativeMarker()==='installing';
+    return state==='terminal'&&mode==='reopen'&&fileView.ownsRoom(room,world)&&
+      (phase==='active'||fileView.terminalConfirmed())&&selectedNativeMarker()==='terminal';
+  };
+  if(!ownerCurrent('idle'))throw Error('Missing selected original Orchard file phase');
   ownLocalColdContexts.set(room,selected);
   const current=(phase:'idle'|'active')=>selected.edition===wantedEdition&&selected.mode===mode&&
     selected.installation===installation&&selected.ownerId===ownerId&&ownLocalColdContexts.get(room)===selected&&
     room.db===db&&room.ownerId===ownerId&&room.worldSaveHost===world&&world.roomId===room.id&&
     world.grid===grid&&world.fluid===fluid&&db.connection()===sql&&
     readOriginalNodeSqliteNativeTransactionActive(sql)===(phase==='active')&&nativeFile()===file&&
-    currentHost(phase)===true&&readOriginalNodeSqliteNativeTransactionActive(sql)===(phase==='active');
+    ownerCurrent(phase)&&currentHost(phase)===true&&ownerCurrent(phase)&&
+    readOriginalNodeSqliteNativeTransactionActive(sql)===(phase==='active');
+  const installingCurrent=(phase:'idle'|'active')=>mode==='fresh'&&selectedNativeMarker()==='installing'&&
+    current(phase)&&selectedNativeMarker()==='installing';
+  // A provisional terminal restore is never a live business admission,
+  // even if an independent host callback or a leaf's coldReady says so.
+  const businessCurrent=(phase:'idle'|'active')=>selectedNativeMarker()==='live'&&current(phase)&&
+    selectedNativeMarker()==='live';
   const accepts=(seat:Readonly<{actorId:string;visit:number}>|null)=>seat!==null&&
     seat.actorId===ownerId&&seat.visit===ORIGINAL_ORCHARD_OWN_LOCAL_VISIT;
   const owns=(root:object,operation:OriginalOrchardOwnColdOperation)=>!!root&&typeof root==='object'&&
-    (operation!=='resume'||mode==='reopen')&&current('active')&&ownsHostRoot(root,operation)===true&&current('active');
+    (operation!=='resume'||mode==='reopen')&&current('active')&&selectedNativeMarker()===(operation==='capture'?'live':'terminal')&&
+    ownsOriginalOrchardPrivateWorldRoot(root,operation,world,sql)&&ownsHostRoot(root,operation)===true&&
+    ownsOriginalOrchardPrivateWorldRoot(root,operation,world,sql)&&current('active');
   function cut(root:object,operation:OriginalOrchardOwnColdOperation){
     if(!owns(root,operation)||room.status!==RoomStatus.OPEN||room.members.size!==1||world.playerCount!==1)return null;
     const native=room.pinOriginalDetachedLowlandsActor(db,world,ownerId),member=room.members.get(ownerId),
@@ -119,7 +154,7 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
     const same=()=>digest!==null&&local()&&bag()===digest&&local();
     return digest!==null&&same()?Object.freeze({frame,digest,same}):null;
   }
-  return Object.freeze({mode,roomId:room.id,installation,ownerId,visit:ORIGINAL_ORCHARD_OWN_LOCAL_VISIT,current,accepts,owns,cut});
+  return Object.freeze({mode,roomId:room.id,installation,ownerId,visit:ORIGINAL_ORCHARD_OWN_LOCAL_VISIT,current,installingCurrent,businessCurrent,accepts,owns,cut});
 }
 
 /** A closed cut preserves failed-attempt numbers as well as paid numbers. */

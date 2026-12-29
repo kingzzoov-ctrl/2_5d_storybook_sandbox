@@ -104,7 +104,9 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     sql.all('PRAGMA database_list',[]).find(r=>r.name==='main')?.file===file;
   const owner=()=>!cold?host.opened(ready?'ready':'fresh-install')&&localOwner():
     localOwner()&&(reopen&&!ready?cold.current('idle'):
-      host.opened(ready?'ready':'fresh-install')&&(active()?cold.current('active'):idle()&&cold.current('idle')));
+      host.opened(ready?'ready':'fresh-install')&&(ready?
+        (active()?cold.businessCurrent('active'):idle()&&cold.businessCurrent('idle')):
+        (active()?cold.installingCurrent('active'):idle()&&cold.installingCurrent('idle'))));
   if(!owner())throw Error('Changed original K dry owner');
   mounts.add(sql);
   const where='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?',args=[table,table];
