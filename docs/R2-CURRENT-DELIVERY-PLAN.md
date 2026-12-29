@@ -1,5 +1,7 @@
 # R2 当前交付路线 · 2026-12-28（UTC+8）
 
+**12-29 11:36（UTC+8）｜实际主干 [#1178](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1178) `b8b66e69`：** 原批准三类普通墙 #351–353 的真实穿山甲原滚动中途碰撞已合，原最后可行步、旧 4 秒自晕及原波及事件不变（旧事件仍可按原规则造成伤害）；World/Combat 独立源码复核，未运行。当前六路全部转入获批河原独立私档本人本地完整链与冷续作。
+
 **12-29 11:32（UTC+8）六路恢复：** 实际主干 `dc2590ce`，保留 #1175 后外部 56 个提交（含客户端、原玩法、文档和测试源码；本轮未运行）。12-28 23:42/23:43 用户窄批准仅原三种普通墙的穿山甲原碰撞及新独立河原私档本人本地完整链和原五田冷续作。旧选版不迁移、不改旧规则、不补发粮或奖励；不开放普通入口、运输、测试、美术或部署。R2 正常入口 0/9，任务板仍 9/61。
 
 以实际主干 [#1121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1121) `1f0df6f2` 为本轮清点基线；本轮已合 [#1115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1115) 本人溪湾两处原观察、[#1116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1116) 固定 #513 本人仓储及世代重置保护、[#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 现有规则修复、[#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 河原原里程碑读口，以及 #1121 原 #201 石斧确定双超预拒、30 级实际入账经验回执。源代码已合、原选项存在、实际房间安装/启用、真机验收是四个不同阶段。当前任务板仍 9/61，正常玩家 R2 入口 0/9；这份路线不新增任何授权、不勾卡、不恢复两个已暂停整包，不运行测试、构建或启用，不制作美术资产。
