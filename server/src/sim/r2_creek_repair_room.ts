@@ -1,7 +1,10 @@
 // Production host for D1. SQLite is the only durable commit owner for the
 // held lot, FLV1 projection, hydraulic gate words and all three outbox facts.
 import { BaseFluid, CHUNK_SIZE, Elevation, packTile, unpackTile } from '../../../shared/types/tile.ts';
-import { pinClaimedOriginalFormalLowlandsScope,type SqlConnection } from '../db/driver.sqlite.ts';
+import { isOriginalFormalD2NativeRaw, isOriginalFormalD2SelectedRaw, originalFormalClaimIsCurrent, pinClaimedOriginalFormalLowlandsScope,
+  type FormalOriginalFileProof,type SqlConnection } from '../db/driver.sqlite.ts';
+import { ORIGINAL_CREEK_OWN_D2_POST } from '../../../shared/types/r2_original_creek_own_d2_post.ts';
+import { isActualOriginalSelectedCourierWaterPin,isActualOriginalSelectedD2WaterAuthority } from '../net/r2_lowlands_runtime.ts';
 import { openCreekWorkshopSupply, type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, createCreekBayEcologyHydraulicTrial, createCreekBayCourierHydraulicTrial, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CAP, FluidField, FluidKind, applyFluidAmounts, packFluidAmounts, readFluidAmounts } from '../world/fluid.ts';
@@ -12,7 +15,7 @@ import { creekSolverIdentity, installCreekRepairWorks, isCreekD1ControlStand, ty
 import { WorldSim } from './world_sim.ts';
 import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
-import { hasCreekPostWorkVitals, type CreekPostValveProof } from './r2_creek_formal_post.ts';
+import { hasCreekPostWorkVitals, hasOriginalFormalCreekPostSchema, type CreekPostValveProof } from './r2_creek_formal_post.ts';
 import type { CreekEcologyWindow } from './r2_creek_beaver_shore.ts';
 import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
@@ -23,6 +26,12 @@ export interface CreekLiveWater {
   readonly scope:Save;readonly world:Runtime;
   publicRevision:number;terrainRevision:number;minimumSupply:boolean;
 }
+export type OriginalSelectedCourierWaterPin=Readonly<{
+  visit:1;
+  current(active:boolean):boolean;
+  published(publicRevision:number,terrainRevision:number):boolean;
+  holdUnconfirmed():void;
+}>;
 export interface CreekRepairRoomAuthority<S> {
   // Same opened SQLite object that owns the R2 character and work stock.
   openedSave():{connection:SqlConnection;scope:Save}|null;
@@ -35,6 +44,10 @@ export interface CreekRepairRoomAuthority<S> {
   ownEcologyWindow?(session:S):CreekEcologyWindow|null;
   ownCourierValveReceipt?(session:S):CreekPostValveProof|null;
   mayOperateCourierSluice?(actor:string):boolean;
+  /** Selected original private D2 only. Native current visit/command and the
+   * actual claimed file are both required; never inferred from public water. */
+  originalD2?:Readonly<{ownerId:string;file:FormalOriginalFileProof;
+    pin(session:S,actor:string,active:boolean):OriginalSelectedCourierWaterPin|null}>;
   registeredPostFixtures?():boolean;
 }
 type Port=CreekRepairWorksHost<unknown>;
@@ -123,6 +136,16 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     scope.mapVersion!==MAP||!id(scope.worldSaveId)||!id(scope.saveEpoch))throw Error('Wrong formal D1 room namespace');
   const expected=Object.freeze({...scope}), initial=host.room(), key=[scope.worldSaveId,scope.saveEpoch];
   const originalFormalWaterPhase=pinClaimedOriginalFormalLowlandsScope(db,expected);
+  const selectedD2=host.originalD2;
+  let selectedD2Held=false;
+  const d2FileCurrent=(active:boolean)=>selectedD2!==undefined&&initial!==null&&
+    selectedD2.file.ownerId===selectedD2.ownerId&&selectedD2.file.d2Edition===ORIGINAL_CREEK_OWN_D2_POST&&
+    originalFormalWaterPhase?.(active)===true&&isOriginalFormalD2NativeRaw(db)&&
+    originalFormalClaimIsCurrent(db,selectedD2.file,active)&&
+    isActualOriginalSelectedD2WaterAuthority(selectedD2,db,initial.world,initial,selectedD2.file,active);
+  if(isOriginalFormalD2SelectedRaw(db)!==(selectedD2!==undefined)||
+     (selectedD2!==undefined&&(!id(selectedD2.ownerId)||!d2FileCurrent(false))))
+    throw Error('Original selected D2 requires its actual separately selected private file');
   const same=(r:Save)=>r.worldNamespace===scope.worldNamespace&&r.contentRevision===scope.contentRevision&&
     r.mapVersion===scope.mapVersion&&r.worldSaveId===scope.worldSaveId&&r.saveEpoch===scope.saveEpoch;
   const matches=()=>{
@@ -133,8 +156,22 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   if(!initialRoom||!rev(initialRoom.publicRevision)||!rev(initialRoom.terrainRevision)||
     initialRoom.world.grid.objIdAt(...repairBench)!==502)throw Error('D1 room needs exact opened save and installed #502');
   if(db.isTransactionActive?.()!==false)throw Error('D1 projection requires a verified outermost SQLite connection');
-  const supply=openCreekWorkshopSupply(db,expected);
-  db.transaction(()=>db.exec(repairSchema));
+  // The selected private edition can install these existing source tables
+  // only from its actual native Room/live wrapper, including inside each
+  // original setup transaction. Keep both old nonselected calls unchanged.
+  const supply=selectedD2===undefined?openCreekWorkshopSupply(db,expected):db.transaction(()=>{
+    if(!d2FileCurrent(true))throw Error('Original selected D2 supply root unavailable');
+    const original=openCreekWorkshopSupply(db,expected);
+    if(!d2FileCurrent(true))throw Error('Original selected D2 supply root changed');
+    return original;
+  });
+  if(selectedD2!==undefined&&!d2FileCurrent(false))throw Error('Original selected D2 supply root unconfirmed');
+  db.transaction(()=>{
+    if(selectedD2!==undefined&&!d2FileCurrent(true))throw Error('Original selected D2 first-water root unavailable');
+    db.exec(repairSchema);
+    if(selectedD2!==undefined&&!d2FileCurrent(true))throw Error('Original selected D2 first-water root changed');
+  });
+  if(selectedD2!==undefined&&!d2FileCurrent(false))throw Error('Original selected D2 first-water root unconfirmed');
   const board=buildCreekBayHydraulicTerrain(), side=board.engineSize;
   const baseline=(x:number,y:number)=>board.cells[y*side+x]!;
   const registeredPostFixtures=host.registeredPostFixtures?.()===true;
@@ -208,6 +245,14 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     r.world.grid=next.grid;r.world.fluid=next.fluid;
     r.publicRevision=Number(saved.nextPublic);r.terrainRevision=Number(saved.nextTerrain);r.minimumSupply=true;
     return true;
+  }
+  if(selectedD2!==undefined){
+    // This separate first-WEST personal source is fresh only. An already
+    // committed/foreign winner is not a request to reapply old projection.
+    if(!d2FileCurrent(false)||!hasOriginalCreekFirstWaterSchema(db)||!registeredPostFixtures||
+       initialRoom.publicRevision!==0||initialRoom.minimumSupply||
+       waterRoutes.some(route=>db.get('SELECT 1 FROM main.'+minimumTables[route]+' LIMIT 1',[])!==undefined))
+      throw Error('Unknown original selected D2 initial first-water source');
   }
   if(!recover())throw Error('D1 room unavailable on reopen');
   const finishedOrder=(actor:string):Receipt|null=>{
@@ -344,7 +389,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     }catch{return null;}
   }
   const livePublicWorker=(r:CreekLiveWater,a:string)=>
-    host.mayOperatePublicWater(a)===true&&hasCreekPostWorkVitals(r.world,a);
+    selectedD2===undefined&&host.mayOperatePublicWater(a)===true&&hasCreekPostWorkVitals(r.world,a);
   function repairOperatorAtControl(s:S,r:CreekLiveWater,a:string){
     if(seatActor(s)!==a||host.ownRepairAccepted(a)!==true||!livePublicWorker(r,a)||seatActor(s)!==a)return false;
     const p=r.world.playerPosition(a);
@@ -391,7 +436,8 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   function courierOperatorAtSluice(s:S,r:CreekLiveWater):string|null {
     const a=seatActor(s);
     if(!a||!registeredPostFixtures||host.registeredPostFixtures?.()!==true||
-      (host.mayOperateCourierSluice?.(a)??host.mayOperatePublicWater(a))!==true||
+      (selectedD2!==undefined?(selectedD2Held||a!==selectedD2.ownerId||host.mayOperateCourierSluice?.(a)!==true):
+        (host.mayOperateCourierSluice?.(a)??host.mayOperatePublicWater(a))!==true)||
       seatActor(s)!==a||!hasCreekPostWorkVitals(r.world,a))return null;
     const p=r.world.playerPosition(a),f=r.world.fluid,[x,y]=CREEK_POST_STATIONS.receive.foot;
     if(!p||p.z!==0||Math.floor(p.x)!==x||Math.floor(p.y)!==y)return null;
@@ -427,6 +473,47 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       return {status:'courier-water-plan' as const,before,beforeTerrain,gates,blob,image};
     }catch{return reject('unable-to-build-d2-water-plan');}
   }
+  /** Read the genuine one same-owner original custody row. Prior returned
+   * parcels remain historical; neither a reclaimed stamp nor a second actor
+   * can become this operation's material. No new item or debit is introduced. */
+  function selectedParcel(actor:string,phase:'stamped'|'received'):number|null {
+    try{
+      if(!selectedD2||actor!==selectedD2.ownerId||!hasOriginalFormalCreekPostSchema(db)||
+         db.get('SELECT 1 FROM main.r2_creek_post_reclaim LIMIT 1',[])!==undefined)return null;
+      const installed=db.all('SELECT world_save,save_epoch,content_rev,map,station_pack FROM main.r2_creek_post_installation LIMIT 2',[]),install=installed[0];
+      if(installed.length!==1||install?.world_save!==scope.worldSaveId||install.save_epoch!==scope.saveEpoch||
+         install.content_rev!==scope.contentRevision||install.map!==MAP||install.station_pack!==CREEK_POST_STATIONS_VERSION)return null;
+      if(db.get('SELECT 1 FROM main.r2_creek_post_consignment WHERE world_save!=? OR save_epoch!=? OR content_rev!=? OR actor!=? LIMIT 1',
+          [...key,scope.contentRevision,actor])!==undefined)return null;
+      const rows=db.all(`SELECT c.seq,c.world_save,c.save_epoch,c.content_rev,c.actor,c.phase,r.seq AS reclaimed
+        FROM main.r2_creek_post_consignment c LEFT JOIN main.r2_creek_post_reclaim r ON r.seq=c.seq
+        WHERE c.phase!='returned' LIMIT 2`,[]),row=rows[0];
+      return rows.length===1&&row?.world_save===scope.worldSaveId&&row.save_epoch===scope.saveEpoch&&
+        row.content_rev===scope.contentRevision&&row.actor===actor&&row.phase===phase&&row.reclaimed===null&&
+        typeof row.seq==='number'&&Number.isSafeInteger(row.seq)&&row.seq>0?row.seq:null;
+    }catch{return null;}
+  }
+  /** A new own first-water root has exactly zero winners before its native
+   * operation; no foreign save, parallel repair or ecology row substitutes.
+   * The post-commit read is the same original native D2 row, not a marker. */
+  function selectedWinner(actor:string,receipt:Receipt|null,requestId:string,terrainRevision:number,
+      gatesBytes:string,water:Uint8Array|null){
+    try{
+      if(!selectedD2||actor!==selectedD2.ownerId||!hasOriginalCreekFirstWaterSchema(db))return false;
+      for(const route of waterRoutes){
+        const rows=db.all('SELECT * FROM main.'+minimumTables[route]+' LIMIT 2',[]);
+        if(!receipt||route!=='courier'){if(rows.length!==0)return false;continue;}
+        const row=rows[0],saved=row?.water;
+        if(rows.length!==1||row?.save!==scope.worldSaveId||row.epoch!==scope.saveEpoch||row.actor!==actor||
+           row.token!==receipt.orderId||row.content!==scope.contentRevision||row.map!==MAP||
+           row.priorPublic!==0||row.nextPublic!==1||row.priorTerrain!==terrainRevision||
+           row.nextTerrain!==terrainRevision+1||row.request!==requestId||row.gates!==gatesBytes||
+           row.outbox!==JSON.stringify(receipt)||!(saved instanceof Uint8Array)||!water||
+           saved.length!==water.length||!saved.every((n,i)=>n===water[i]))return false;
+      }
+      return true;
+    }catch{return false;}
+  }
   /** Same exact bounded dry run as the real opening, on a clone and a
    * prospective image only. No receipt, water, inventory or job is changed. */
   function canBeginCourierCommission(s:S,actorId:string):boolean {
@@ -434,9 +521,20 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       const r=matches();
       if(!r||r.minimumSupply||!rev(r.publicRevision)||!rev(r.terrainRevision)||durable()||
         courierOperatorAtSluice(s,r)!==actorId)return false;
+      const selected=selectedD2?.pin(s,actorId,true);
+      // The existing RECEIVE invokes this dry run while its own native post
+      // transaction is active and the same parcel is still truly stamped.
+      const seq=selectedD2!==undefined?selectedParcel(actorId,'stamped'):null;
+      const selectedCurrent=()=>selectedD2===undefined||(!selectedD2Held&&selected?.visit===1&&
+        isActualOriginalSelectedCourierWaterPin(selected,db,r.world,actorId,s,r)&&selected.current(true)&&
+        d2FileCurrent(true)&&r.publicRevision===0&&seq!==null&&selectedParcel(actorId,'stamped')===seq&&
+        selectedWinner(actorId,null,'',0,'',null)&&selected.current(true)&&
+        isActualOriginalSelectedCourierWaterPin(selected,db,r.world,actorId,s,r));
+      if(!selectedCurrent())return false;
       const priorPublic=r.publicRevision,plan=planCourierWater(r);
       return plan.status==='courier-water-plan'&&matches()===r&&!r.minimumSupply&&r.publicRevision===priorPublic&&
-        r.terrainRevision===plan.beforeTerrain&&r.world.fluid===plan.before&&hasCreekPostWorkVitals(r.world,actorId);
+        r.terrainRevision===plan.beforeTerrain&&r.world.fluid===plan.before&&hasCreekPostWorkVitals(r.world,actorId)&&
+        selectedCurrent();
     }catch{return false;}
   }
   function courierProof(s:S,r:CreekLiveWater):CreekPostValveProof|null {
@@ -456,7 +554,12 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       const r=matches();
       if(!r||r.minimumSupply)return false;
       const d=courierProof(s,r);
-      return d!==null&&pinFormalWaterFoot(s,r,d.actorId,'courier')?.(false)===true;
+      if(d===null||pinFormalWaterFoot(s,r,d.actorId,'courier')?.(false)!==true)return false;
+      if(selectedD2===undefined)return true;
+      const p=selectedD2.pin(s,d.actorId,false);
+      return p?.visit===1&&isActualOriginalSelectedCourierWaterPin(p,db,r.world,d.actorId,s,r)&&
+        p.current(false)&&d2FileCurrent(false)&&r.publicRevision===0&&selectedParcel(d.actorId,'received')===d.seq&&
+        selectedWinner(d.actorId,null,'',0,'',null)&&p.current(false)&&isActualOriginalSelectedCourierWaterPin(p,db,r.world,d.actorId,s,r);
     }catch{return false;}
   }
   /** Read only; both the normal wrapper and the owner of the water commit
@@ -480,6 +583,17 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       return reject('refresh-real-water-version');
     const proof=courierProof(session,r);
     if(!proof)return reject('need-own-signed-spare-at-actual-sluice-and-water-permission');
+    const selected=selectedD2?.pin(session,proof.actorId,false);
+    const selectedCurrent=(active:boolean)=>{
+      try{return selectedD2===undefined||(!selectedD2Held&&selected?.visit===1&&
+        isActualOriginalSelectedCourierWaterPin(selected,db,r.world,proof.actorId,session,r,input.requestId)&&selected.current(active)&&
+        d2FileCurrent(active)&&/^d2-own:[0-9a-f]{32}$/.test(input.requestId)&&input.expectedPublicRevision===0&&r.publicRevision===0&&
+        selectedParcel(proof.actorId,'received')===proof.seq&&selected.current(active)&&
+        isActualOriginalSelectedCourierWaterPin(selected,db,r.world,proof.actorId,session,r,input.requestId));}
+      catch{return false;}
+    };
+    if(!selectedCurrent(false)||(selectedD2!==undefined&&!selectedWinner(proof.actorId,null,'',0,'',null)))
+      return reject('need-actual-selected-d2-uncommissioned-own-parcel');
     const foot=pinFormalWaterFoot(session,r,proof.actorId,'courier');
     if(foot?.(false)!==true)return reject('need-original-settled-waterwork-foot');
     const plan=planCourierWater(r);
@@ -491,10 +605,19 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       work:{...event,stage:'work',kind:'seal-checked-and-received',mode:'original'},
       public:{...event,action:'minimum-supply-applied',priorRevision:input.expectedPublicRevision,revision:input.expectedPublicRevision+1,
         homesSupplied:true,nurserySupplied:true,nestProtected:true}};
+    const gatesBytes=JSON.stringify(gates);
+    let attemptedWrite=false;
+    const unconfirmed=()=>{
+      if(selectedD2!==undefined){
+        selectedD2Held=true;
+        try{selected?.holdUnconfirmed();}catch{/* Local hold remains sticky. */}
+      }
+      return {status:'verify-room-ledger' as const};
+    };
     try{
-      if(foot?.(false)!==true)return reject('need-original-settled-waterwork-foot');
+      if(foot?.(false)!==true||!selectedCurrent(false))return reject('need-original-settled-waterwork-foot');
       const done=db.transaction(()=>{
-        if(db.isTransactionActive?.()!==true||matches()!==r||r.minimumSupply||
+        if(db.isTransactionActive?.()!==true||matches()!==r||r.minimumSupply||!selectedCurrent(true)||
           r.publicRevision!==input.expectedPublicRevision||r.terrainRevision!==beforeTerrain||
           r.world.fluid!==before||durable()||!gates.every(g=>r.world.grid.cellAt(...g.at)===g.before))return false;
         const fresh=courierProof(session,r);
@@ -504,19 +627,42 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
         const held=db.get("SELECT seq FROM r2_creek_post_consignment WHERE world_save=? AND save_epoch=? AND content_rev=? AND actor=? AND seq=? AND phase='received'",
           [...key,scope.contentRevision,proof.actorId,proof.seq]);
         if(held?.seq!==proof.seq)return false;
-        if(foot?.(true)!==true)throw Error('Original formal sluice work foot lost');
+        if(foot?.(true)!==true||!selectedCurrent(true))throw Error('Original formal sluice work foot lost');
+        if(selectedD2!==undefined&&!selectedWinner(proof.actorId,null,'',0,'',null))return false;
+        attemptedWrite=true;
         const write=db.run('INSERT INTO r2_creek_d2_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           [...key,proof.actorId,proof.eventId,scope.contentRevision,MAP,input.expectedPublicRevision,input.expectedPublicRevision+1,
-            beforeTerrain,beforeTerrain+1,input.requestId,JSON.stringify(gates),blob,JSON.stringify(receipt)]);
+            beforeTerrain,beforeTerrain+1,input.requestId,gatesBytes,blob,JSON.stringify(receipt)]);
         if(write.changes!==1)throw Error('Missing committed D2 public water');
-        if(foot?.(true)!==true)throw Error('Original formal sluice work foot lost');
+        if(foot?.(true)!==true||!selectedCurrent(true)||(selectedD2!==undefined&&
+           !selectedWinner(proof.actorId,receipt,input.requestId,beforeTerrain,gatesBytes,blob)))
+          throw Error('Original formal sluice work foot or selected native write lost');
         return true;
       });
-      if(!done||db.isTransactionActive?.()!==false)return reject('d2-minimum-transaction-refused');
+      if(!done||db.isTransactionActive?.()!==false){
+        if(selectedD2!==undefined&&(attemptedWrite||!d2FileCurrent(false)))return unconfirmed();
+        return reject('d2-minimum-transaction-refused');
+      }
+      if(selectedD2!==undefined&&(!attemptedWrite||foot?.(false)!==true||!selectedCurrent(false)||
+        !selectedWinner(proof.actorId,receipt,input.requestId,beforeTerrain,gatesBytes,blob)))return unconfirmed();
       r.world.grid=image.grid;r.world.fluid=image.fluid;r.publicRevision=input.expectedPublicRevision+1;
       r.terrainRevision=beforeTerrain+1;r.minimumSupply=true;
+      if(selectedD2!==undefined&&(!selected||
+        !isActualOriginalSelectedCourierWaterPin(selected,db,r.world,proof.actorId,session,r,input.requestId)||!selected.published(r.publicRevision,r.terrainRevision)||
+        !d2FileCurrent(false)||matches()!==r||r.world.grid!==image.grid||r.world.fluid!==image.fluid||
+        selectedParcel(proof.actorId,'received')!==proof.seq||
+        !selectedWinner(proof.actorId,receipt,input.requestId,beforeTerrain,gatesBytes,blob)||
+        pinOriginalFirstCommissionImage('courier',proof.actorId,r.publicRevision,r.terrainRevision,input.requestId)?.(false)!==true||
+        !selected.published(r.publicRevision,r.terrainRevision)||
+        !isActualOriginalSelectedCourierWaterPin(selected,db,r.world,proof.actorId,session,r,input.requestId)))return unconfirmed();
       return {status:'courier-sluice-installed-and-flowing' as const,revision:r.publicRevision};
-    }catch{return {status:'verify-room-ledger' as const};}
+    }catch{
+      if(selectedD2!==undefined&&!attemptedWrite){
+        try{if(d2FileCurrent(false)&&selectedCurrent(false)&&selectedWinner(proof.actorId,null,'',0,'',null))
+          return reject('d2-minimum-transaction-refused');}catch{/* Uncertain native source remains held. */}
+      }
+      return unconfirmed();
+    }
   }
   /** Pure readback of the actual original courier opening. All external owner
    * callbacks in matches() finish before the returned root check can run. */
@@ -529,6 +675,16 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     const {grid,fluid}=r.world;
     const exact=(inside:boolean)=>{
       try{
+        if(selectedD2!==undefined&&(route!=='courier'||a!==selectedD2.ownerId||revision!==1||
+          !/^d2-own:[0-9a-f]{32}$/.test(requestId)||!d2FileCurrent(inside)||
+          !hasOriginalCreekFirstWaterSchema(db)||!hasOriginalFormalCreekPostSchema(db)||
+          waterRoutes.some(other=>other!==route&&db.get('SELECT 1 FROM main.'+minimumTables[other]+' LIMIT 1',[])!==undefined)))return false;
+        if(selectedD2!==undefined){
+          const winners=db.all('SELECT save,epoch,actor,token FROM main.'+minimumTables.courier+' LIMIT 2',[]),winner=winners[0];
+          const seq=selectedParcel(a,'received');
+          if(winners.length!==1||winner?.save!==scope.worldSaveId||winner.epoch!==scope.saveEpoch||winner.actor!==a||
+             seq===null||winner.token!=='d2-formal:'+seq)return false;
+        }
         if(db.isTransactionActive?.()!==inside||!r.minimumSupply||r.publicRevision!==revision||
            r.terrainRevision!==terrainRevision||r.world.grid!==grid||r.world.fluid!==fluid||
            fluid.pendingObj.length!==0||!formalPostTrialInput(fluid,route==='courier'||registeredPostFixtures))return false;
@@ -686,7 +842,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
      * Check every durable first-water winner in the caller's transaction. */
     canReclaimBeforeFirstWater(){
       const r=matches();
-      return db.isTransactionActive?.()===true&&!!r&&!r.minimumSupply&&
+      return (selectedD2===undefined||!selectedD2Held)&&db.isTransactionActive?.()===true&&!!r&&!r.minimumSupply&&
         r.publicRevision===0&&durable()===null;
     },
     readCourierSluiceRequest,
