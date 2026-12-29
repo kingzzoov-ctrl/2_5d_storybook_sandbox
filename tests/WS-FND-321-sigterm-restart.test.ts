@@ -5,7 +5,7 @@
  * ## 为什么必须是真子进程 + 真 WebSocket
  * 前三套(318 / 319 / 320)都在进程内 `assemble()`,「被杀」靠丢库连接模拟。本套把整条生产链走一遍:
  * ```text
- *   起 `scripts/play.ts`(真入口、真端口、真 sqlite 文件)→ 真 WS 握手 → 发 `move` 帧走远 → 发 `GATHER` 动作帧采集
+ *   起 `scripts/play.ts`(真入口、真端口、真 sqlite 文件)→ 走 HTTP 注册账号(G106:试玩服只认账号会话)→ 真 WS 握手 → 发 `move` 帧走远 → 发 `GATHER` 动作帧采集
  *   → 对子进程发真信号 → 等它退出 → 同一份库再起一个子进程 → 同一身份重连 → 只看下行帧(`decodePacket` / `mainline` / `inventory`)
  * ```
  * 子进程用 `process.execPath` + `process.execArgv` 直接起 node(不经 tsx 包装进程),SIGKILL 才杀得到真服务端。
@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { eq, near, ok, report, results } from '../shared/testing/harness.ts';
 import { applyPacket, decodePacket, PROTOCOL_VERSION } from '../shared/net/delta.ts';
 import { createRoomState, type RoomState } from '../server/src/net/schema.ts';
+import { accountsPathOf, openPlayAccounts } from '../server/src/auth/play_accounts.ts';
 
 const TREE = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const TMP_ROOT = mkdtempSync('/tmp/g35_321_');
@@ -125,10 +126,24 @@ function sendJson(ws: WebSocket, obj: unknown): void {
   out.set(body, 1);
   ws.send(out);
 }
-async function connect(port: number): Promise<Client> {
+interface Account { readonly userId: string; readonly session: string }
+/* 往存档旁边的账号库发一张邀请码,再走真 HTTP 注册。第二世沿用同一张会话,不重新登录。 */
+async function register(port: number, db: string): Promise<Account> {
+  const admin = await openPlayAccounts(accountsPathOf(db));
+  const invite = admin.createInvite();
+  admin.close();
+  const res = await fetch(`http://127.0.0.1:${port}/account/register`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: USER, password: 'g321-password', invite }),
+  });
+  const body = await res.json() as { ok?: boolean; userId?: string; session?: string; error?: string };
+  ok(body.ok === true && typeof body.userId === 'string' && typeof body.session === 'string', `注册账号失败:${res.status} ${body.error ?? ''}`);
+  return { userId: body.userId!, session: body.session! };
+}
+async function connect(port: number, account: Account): Promise<Client> {
   for (let i = 0; i < 120; i += 1) {
     const ws = await new Promise<WebSocket | null>((resolve) => {
-      const w = new WebSocket(`ws://127.0.0.1:${port}/ws?userId=${USER}`);
+      const w = new WebSocket(`ws://127.0.0.1:${port}/ws?userId=${account.userId}`);
       w.binaryType = 'arraybuffer';
       w.addEventListener('open', () => resolve(w));
       w.addEventListener('error', () => resolve(null));
@@ -138,7 +153,7 @@ async function connect(port: number): Promise<Client> {
       ws, state: createRoomState('play'), mainline: null, inventory: null, actionResults: [], welcomed: false, closed: false,
       tick: () => c.state.meta.tick,
       pos: () => {
-        const p = c.state.players.find((q) => q.id === USER);
+        const p = c.state.players.find((q) => q.id === account.userId);
         return p === undefined ? null : { x: p.x, y: p.y };
       },
     };
@@ -158,7 +173,7 @@ async function connect(port: number): Promise<Client> {
       if (bytes.byteLength === 0 || bytes[0] !== PROTOCOL_VERSION) return;
       c.state = applyPacket(c.state, decodePacket(bytes));
     });
-    sendJson(ws, { t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null });
+    sendJson(ws, { t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null, session: account.session });
     ok(await until(() => c.welcomed && c.mainline !== null && c.inventory !== null && c.pos() !== null, 30_000), '握手后 30 秒内没收齐 welcome / mainline / inventory / 位置');
     return c;
   }
@@ -197,11 +212,12 @@ async function walkTo(c: Client, tx: number, ty: number, budgetMs: number): Prom
 
 /* ═══════════════════ 一次「第一世」:起服 → 走远 → 采集 → 发信号 ═══════════════════ */
 
-interface FirstLife { readonly end: { x: number; y: number }; readonly elapsedMs: number; readonly exit: { code: number | null; signal: NodeJS.Signals | null }; readonly log: string }
+interface FirstLife { readonly account: Account; readonly end: { x: number; y: number }; readonly elapsedMs: number; readonly exit: { code: number | null; signal: NodeJS.Signals | null }; readonly log: string }
 
 async function firstLife(port: number, db: string, sig: 'SIGTERM' | 'SIGKILL'): Promise<FirstLife> {
   const p = await startServer(port, db);
-  const c = await connect(port);
+  const account = await register(port, db);
+  const c = await connect(port, account);
   eq(c.mainline?.step, 1, '前置:新号主线第 1 步');
   const spawnAt = c.pos()!;
   await walkTo(c, STAND.x, STAND.y, 40_000);
@@ -216,15 +232,15 @@ async function firstLife(port: number, db: string, sig: 'SIGTERM' | 'SIGKILL'): 
   const elapsedMs = Date.now() - p.readyAt;
   const exit = await stopServer(p, sig);
   c.ws.close();
-  return { end, elapsedMs, exit, log: p.log() };
+  return { account, end, elapsedMs, exit, log: p.log() };
 }
 
 interface SecondLife { readonly pos: { x: number; y: number }; readonly mainline: { step: number; stepId: string; done: boolean }; readonly inventory: Record<string, number> }
 
-async function secondLife(port: number, db: string): Promise<SecondLife> {
+async function secondLife(port: number, db: string, account: Account): Promise<SecondLife> {
   const p = await startServer(port, db);
   try {
-    const c = await connect(port);
+    const c = await connect(port, account);
     await sleep(500);
     const out: SecondLife = { pos: c.pos()!, mainline: c.mainline!, inventory: c.inventory! };
     c.ws.close();
@@ -246,7 +262,7 @@ await atest('FND321-1 ★★ SIGTERM:重启重连落在停机前的位置、主�
   assertFresh(a, 'SIGTERM 场景');
   eq(a.exit.code, 0, `SIGTERM 后正常退出(退出码 0;实际 code=${String(a.exit.code)} signal=${String(a.exit.signal)})`);
   ok(a.log.includes('存档统计'), '日志里有收尾的「存档统计」行(`shutdown` 真的跑完了)');
-  const b = await secondLife(18942, db);
+  const b = await secondLife(18942, db, a.account);
   near(b.pos.x, a.end.x, 0.3, '★ 重启后 x 回到停机前走到的位置(修前:出生点)');
   near(b.pos.y, a.end.y, 0.3, '★ 重启后 y 回到停机前走到的位置(修前:出生点)');
   eq(b.mainline.step, 2, '★ 重启后主线仍是第 2 步(修前:第 1 步)');
@@ -258,7 +274,7 @@ await atest('FND321-2 ★ SIGKILL 对照:同样的动作不给终存机会 ⇒ �
   const a = await firstLife(18943, db, 'SIGKILL');
   assertFresh(a, 'SIGKILL 场景');
   eq(a.exit.signal, 'SIGKILL', '子进程确实是被 SIGKILL 杀的');
-  const b = await secondLife(18944, db);
+  const b = await secondLife(18944, db, a.account);
   eq(b.mainline.step, 1, '★ 没有终存 ⇒ 主线回第 1 步(这条是对照:它为真,SIGTERM 那条的「第 2 步」才不是周期存档碰巧)');
   eq(b.inventory[String(WHEAT.itemId)] ?? 0, 0, '★ 没有终存 ⇒ 采到的小麦丢了');
 });
