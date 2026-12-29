@@ -216,7 +216,17 @@ export function bindOrchardOwnLocalStage<S>(host:OrchardOwnLocalStageHost<S>){
       const refs=known(s,at.frame),bag=host.ownBag(s);
       if(!refs||!bag||!ownLocalWorkInt(bag.wheat)||!ownLocalWorkInt(bag.flour))return finish('unknown',fields,[]);
       const {active,mills,handed}=refs;
-      const west=mills.west,east=mills.east;
+      const wheatNow=bag.wheat,west=mills.west,east=mills.east;
+      function cropOnlyOffers(){
+        const candidates:OrchardOwnWork[]=[];
+        for(const q of fields){
+          if(!field(q.plot))continue;
+          if(q.condition==='empty'&&wheatNow>0)candidates.push({op:'sow',plot:q.plot});
+          else if(q.condition==='ripe'&&q.plant!==null)candidates.push({op:'harvest',plot:q.plot,plant:q.plant});
+          else if(q.condition==='cut'&&q.plant!==null)candidates.push({op:'pickup',plot:q.plot,plant:q.plant});
+        }
+        return candidates;
+      }
       if(handed){
         if(count!==4||!west||!east)return finish('unknown',fields,[]);
         if(!see('K')){
@@ -231,14 +241,7 @@ export function bindOrchardOwnLocalStage<S>(host:OrchardOwnLocalStageHost<S>){
             return finish('dry-seal',fields,see('J')?[{op:'cancel-j',jRef:handed.jRef}]:[]);
           if(j.state!=='released'||active!==null||!refFrom('cancel-j',j.releaseRequest)||
              first!=='verified-taken'||supply?.status!=='own-crops')return finish('dry-seal',fields,[]);
-          const continued:OrchardOwnWork[]=[];
-          for(const q of fields){
-            if(!field(q.plot))continue;
-            if(q.condition==='empty'&&bag.wheat>0)continued.push({op:'sow',plot:q.plot});
-            else if(q.condition==='ripe'&&q.plant!==null)continued.push({op:'harvest',plot:q.plot,plant:q.plant});
-            else if(q.condition==='cut'&&q.plant!==null)continued.push({op:'pickup',plot:q.plot,plant:q.plant});
-          }
-          return finish('dry-seal',fields,continued);
+          return finish('dry-seal',fields,cropOnlyOffers());
         }
         const r=seal.readOwn(s,handed.row.request);
         if(r.status==='own-original-k-dry-seal-read'&&r.originalK===handed.row.request&&
@@ -250,6 +253,30 @@ export function bindOrchardOwnLocalStage<S>(host:OrchardOwnLocalStageHost<S>){
       }
 
       if(!active){
+        if((west||east)&&count===3&&!handed){
+          // One real original paid side plus a later real release of *that*
+          // filed J permanently stops the other side this visit. Only the
+          // original cultivation commands for the actual remaining bag stay.
+          const one=west??east;
+          if(!one||west&&east)return finish('unknown',fields,[]);
+          const originalJ=scopedNativeRef('reserve-j',one.jRef),j=crops.grainReservation?.lookup(s,originalJ);
+          if(!j||j.status!=='own-orchard-j-reservation'||j.visit!==ORCHARD_OWN_LOCAL_VISIT||
+             j.request!==originalJ||j.state!=='released'||!refFrom('cancel-j',j.releaseRequest)||
+             !ownLocalWorkInt(j.frame)||j.frame>one.row.frame)return finish('unknown',fields,[]);
+          const release=db.all('SELECT frame,release_request,release_frame FROM main.r2_orchard_j_first_grain_reservation_v1 '+
+            'WHERE installation=? AND room=? AND actor=? AND visit=? AND request=? LIMIT 2',
+            [installation,room,at.actor,ORCHARD_OWN_LOCAL_VISIT,originalJ]);
+          const r=release[0];
+          if(release.length!==1||r.frame!==j.frame||r.release_request!==j.releaseRequest||
+             !ownLocalWorkInt(r.release_frame,one.row.frame)||r.release_frame>at.frame)return finish('unknown',fields,[]);
+          const sameFile=chapter.compareOwnLocalKDisplayRefs(s,{
+            j:j.request,jFrame:j.frame,jStock:[...j.west,...j.east,j.seed]
+              .map(g=>JSON.stringify([g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit])),
+          });
+          if(sameFile?.visit!==ORCHARD_OWN_LOCAL_VISIT||sameFile.steps!==3||sameFile.j!=='matched-current-filed')
+            return finish('unknown',fields,[]);
+          return finish('mill-stopped',fields,first==='verified-taken'&&supply?.status==='own-crops'?cropOnlyOffers():[]);
+        }
         if(west||east||count===4)return finish('unknown',fields,[]); // no substituting an old paid reservation
         if(first==='verified-ready')return finish('grow',fields,field(3)?[{op:'take-first-wheat'}]:[]);
         if(first!=='verified-taken'||supply?.status!=='own-crops')return finish('unknown',fields,[]);
