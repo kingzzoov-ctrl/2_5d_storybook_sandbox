@@ -294,8 +294,10 @@ const S_ROOT = 'position:fixed;inset:0;pointer-events:none;z-index:20;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
 const S_CARD = 'position:absolute;background:rgba(62,39,35,.82);border:2px solid #f6d9a8;'
   + 'border-radius:14px;padding:8px 12px;box-shadow:0 3px 0 rgba(62,39,35,.5);';
-/** 文字卡两行封顶:2×18 行高 + 内边距 16 + 边框 4 = 56px;超出的裁掉(版面判据 WS-FND-226 按这个最坏高度量)。 */
+/** 文字卡两行封顶:2×18 行高 + 内边距 16 + 边框 4 = 56px;版面判据 WS-FND-226 按这个最坏高度量。 */
 const S_TEXT_CAP = 'max-height:56px;overflow:hidden;line-height:18px;';
+/** 卡里装文字的一层,不带内边距,正好裁在两行处。只靠卡本身的 `overflow:hidden` 会裁在内边距外沿,第 3 行从下内边距露半截。 */
+const S_TEXT_LINES = 'max-height:36px;overflow:hidden;';
 const S_BAR = 'height:12px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden;margin-top:5px;';
 
 type PhoneTeaExposure = { readonly paint: PhoneTeaPaint };
@@ -310,6 +312,7 @@ export function createGameHud(): GameHud {
     meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement; meMap: HTMLElement;
     target: HTMLElement; targetName: HTMLElement; targetFill: HTMLElement;
     prompt: HTMLElement; altarRead: HTMLElement; toast: HTMLElement;
+    promptLine: HTMLElement; altarLine: HTMLElement; toastLine: HTMLElement;
     hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
     actionBtns: HTMLElement[];
     tea: PhoneTeaElements | null;
@@ -580,6 +583,9 @@ export function createGameHud(): GameHud {
       // Do not suppress pointerup/move: an existing joystick that started outside must finish normally.
       toast.id = 'gh_toast';
       prompt.id = 'gh_prompt';
+      const toastLine = mk(S_TEXT_LINES, toast);
+      const promptLine = mk(S_TEXT_LINES, prompt);
+      const altarLine = mk(S_TEXT_LINES, altarRead);
       prompt.style.pointerEvents = 'auto';
       prompt.style.cursor = 'pointer';
       const restLabel = (rest: PhoneRestPrompt): string => rest.waiting ? '休息待确认' : '床边休息';
@@ -731,7 +737,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, meMap, target, targetName, targetFill, prompt, altarRead, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
+      els = { meName, meFill, meText, meMap, target, targetName, targetFill, prompt, altarRead, toast, promptLine, altarLine, toastLine, hotbar, bagText, heldText, pageButton, actionBtns, tea };
     },
 
     hitAt(x, y): boolean {
@@ -957,10 +963,10 @@ export function createGameHud(): GameHud {
           els.prompt.setAttribute('aria-disabled', String(rest.waiting));
         }
       }
-      els.prompt.textContent = promptText;
+      els.promptLine.textContent = promptText;
       const altarText = !keysDisposed && view.online && promptText === '' && rest === null
         && view.offerPrompt === undefined && view.talkPrompt === undefined ? view.originalBoboAltarRead ?? '' : '';
-      if (els.altarRead.textContent !== altarText) els.altarRead.textContent = altarText;
+      if (els.altarLine.textContent !== altarText) els.altarLine.textContent = altarText;
       els.altarRead.style.display = altarText === '' ? 'none' : 'block';
       paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
       const talk = view.talkPrompt;
@@ -973,11 +979,11 @@ export function createGameHud(): GameHud {
       if (view.toast !== lastToast) {
         lastToast = view.toast;
         toastUntil = view.toast === '' ? 0 : nowMs + TOAST_MS;
-        els.toast.textContent = view.toast;
+        els.toastLine.textContent = view.toast;
       } else if (missedTalk !== null && !keysDisposed) {
         // 本地点击提示只消费一次。同帧新回执优先，重复点旧卡仍可再次提示。
         toastUntil = nowMs + TOAST_MS;
-        els.toast.textContent = missedTalk === 'talk-sync'
+        els.toastLine.textContent = missedTalk === 'talk-sync'
           ? '居民信息还在同步，请稍后再点' : '说话目标已变，请靠近后再点';
       }
       missedTalk = null;
