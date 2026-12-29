@@ -45,7 +45,7 @@ import {
   decodePacket,
   type DecodedPacket,
 } from '../../../shared/net/delta.ts';
-import type { RoomState } from '../../../shared/types/wire.ts';
+import { EntityKind, type RoomState } from '../../../shared/types/wire.ts';
 
 /**
  * 空 base —— **与 `wire.ts` 的 `RoomState` 结构手工对齐**。
@@ -277,6 +277,15 @@ export class ClientStateStore {
        写成 `applyPacket(this.state_, pkt);`(丢弃返回值)会静默无效 ——
        状态不变、不报错、画面冻住而没有任何提示。 */
     this.state_ = applyPacket(this.state_, pkt);
+    // ROOM 的 id 在行头，applyPacket 只合入 meta 并沿用旧 roomId。
+    // 会话在进入 own-pose 前已核对本线 welcome、唯一 ROOM 和本人完整行。
+    // 只给合入后的新对象盖上该 FULL 的房间号，预览不得继承，增量不能换房。
+    if (publication !== 'own-pose') {
+      this.state_.roomId = '';
+    } else if (pkt.op === PacketOp.FULL) {
+      const rooms = pkt.upserts.filter(row => row.kind === EntityKind.ROOM);
+      this.state_.roomId = rooms.length === 1 ? rooms[0]!.id : '';
+    }
 
     /* ★ D-14:当前已欢迎物理连接的 ACK 是包头的事实，与这个包是否含本人姿态无关。
        ★ WS-FND-113:但**只进不退**。乱序帧的 ack 天然更旧,而 `ackedSeq_` 的

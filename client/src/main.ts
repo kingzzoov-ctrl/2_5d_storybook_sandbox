@@ -2165,7 +2165,14 @@ function main(): void {
     // clear a selection, submit an attack or use prediction for distance.
     const sel = selectedMob();
     const kept = sel !== null && resolveSelection(sel, store.state.wildlife, bossList, predictor.pos).kind === 'keep';
-    return planMainlineHud.huntBearing(mainlineView, me, store.state.wildlife, kept ? sel : null, coarsePointer, mapToStick);
+    const liveHunt = planMainlineHud.huntBearing(mainlineView, me, store.state.wildlife, kept ? sel : null, coarsePointer, mapToStick);
+    if (liveHunt !== null || kept || current.serverContentClaim !== 'v1-unverified') return liveHunt;
+    // Static camp positions only describe the ordinary island. Require the
+    // current personal play session and its own original carpenter frame.
+    const owner = currentTouchCraftWelcome();
+    if (owner?.roomId !== 'play' || current.store !== store || store.state.roomId !== owner.roomId || npcPromptWelcome() === null ||
+        !npcList.some(n => n.id === 'npc_carpenter' && n.quest?.id === 'quest_first_pick')) return null;
+    return planMainlineHud.huntCamp(mainlineView, me, mapToStick);
   });
 
   // The first ordinary shelf is at V1 Town's three native market stalls. Their

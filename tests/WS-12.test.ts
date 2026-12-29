@@ -267,7 +267,7 @@ test('判据二 · 空 base 的**键集**与真实 RoomState 一致', () => {
     JSON.stringify(Object.keys(real.meta).sort()),
     '★ meta 键集一致',
   );
-  ok(empty.roomId === '', '空 base 的 roomId 为空串(不进协议,由服务端 welcome 给)');
+  ok(empty.roomId === '', '空 base 的 roomId 为空串(等 welcome 与本人 FULL 的 ROOM 行一致)');
   eq(empty.players.length, 0, '空 base 无玩家');
 });
 
@@ -698,6 +698,50 @@ test('会话 · ★ 版本不符 ⇒ 明确失败,不静默继续(故障注入�
   eq(s.serverContentClaim, null, '★ 也不记指纹(握手没有成立)');
   ok(details.some((x) => x.includes('协议版本不匹配')),
     `失败原因被写明(实测:${details.join(' | ').slice(0, 70)})`);
+});
+
+test('会话 · 空底图只有在 welcome 与本人 FULL 相符时取得房间号，预览和换房不串用', () => {
+  const { sock, fire } = fakeSocket();
+  const store = new ClientStateStore();
+  const s = createSession({
+    url: 'ws://x/', makeSocket: () => sock as never, store,
+    events: { onFrame: () => {}, onInventory: () => {} },
+  });
+  const message = (data: ArrayBuffer) => fire('message', { data });
+  const welcome = (roomId: string) => message(textFrame({
+    t: 'welcome', playerId: 'p1', roomId, protocolVersion: PROTOCOL_VERSION, contentClaim: 'v1-unverified',
+  }));
+  const bag = () => message(textFrame({ t: 'inventory', items: {}, capacity: 30 }));
+  const play = { ...authState('p1', 12, 8), roomId: 'play' };
+  const other = { ...play, roomId: 'other' };
+  fire('open', {});
+  const empty = store.state;
+  message(binaryFrame(encodeFull(play, 1).bytes));
+  eq(store.state.roomId, '', '握手前可画但不认房间');
+  welcome('play');
+  bag();
+  eq(s.ordinaryActionViewReady, false, '只有背包不够');
+  message(binaryFrame(encodeFull(other, 2).bytes));
+  eq(store.state.roomId, '', '异房同名玩家不能替本人认房');
+  message(binaryFrame(encodeFull({ ...play, players: [] }, 3).bytes));
+  eq(store.state.roomId, '', '原房缺本人也不能认房');
+  message(binaryFrame(encodeFull(play, 4).bytes));
+  const own = store.state;
+  eq(own.roomId, 'play', '普通房间号实际到达交互读取的 store');
+  eq(s.ordinaryActionViewReady, true, '本线本人 FULL 与背包齐备');
+  eq(empty.roomId, '', '未改旧底图');
+  message(binaryFrame(encodeDelta(play, play, 5).bytes));
+  eq(store.state.roomId, 'play', '无 ROOM 行的增量保留原房');
+  message(binaryFrame(encodeFull(other, 6).bytes));
+  eq(store.state.roomId, '', '退回预览时不能借用先前的 play');
+  eq(s.ordinaryActionViewReady, false, '预览关掉交互');
+  welcome('other');
+  message(binaryFrame(encodeFull(other, 1).bytes));
+  eq(store.state.roomId, 'other', '新入席的更低帧按新房处理');
+  eq(s.ordinaryActionViewReady, false, '不续用上次背包');
+  bag();
+  eq(s.ordinaryActionViewReady, true, '本次重新齐备');
+  eq(own.roomId, 'play', '先前已发布的快照未被改写');
 });
 
 test('会话 · 二进制帧 ⇒ 字节进 store,状态真的推进', () => {
