@@ -60,6 +60,7 @@ function checkReferences(file, page) {
 
 const board = read('R2-TASK-BOARD.md');
 checkReferences('R2-TASK-BOARD.md', board);
+checkReferences('R2-CURRENT-DELIVERY-PLAN.md', read('R2-CURRENT-DELIVERY-PLAN.md'));
 for (const [, checked, id, line] of board.matchAll(/^- \[([ x])\] \*\*(R2-[A-Z]+-\d+)\b(.*)$/gm)) {
   requireLink(!tasks.has(id), id, '认领板重复');
   const anchor = id.toLowerCase();
@@ -67,6 +68,13 @@ for (const [, checked, id, line] of board.matchAll(/^- \[([ x])\] \*\*(R2-[A-Z]+
   tasks.set(id, { line, done: checked === 'x', anchor });
 }
 requireLink(tasks.size > 0, 'R2-TASK-BOARD.md', '没有任务行');
+// Only numbered cards are assignable. Count the shared submission checks separately.
+const checklist = board.split(/^## 提交前[ \t]*$/m)[1]?.split(/^## /m)[0] ?? '';
+const common = [...checklist.matchAll(/^- \[[ x]\] (?!\*\*R2-)/gm)].length;
+const boxes = [...board.matchAll(/^- \[[ x]\] /gm)].length;
+requireLink(common === 3, 'R2-TASK-BOARD.md', '请核对提交前的三项检查');
+requireLink(boxes === tasks.size + common, 'R2-TASK-BOARD.md', '有勾选框未对应编号任务或提交前检查');
+const doneCount = [...tasks.values()].filter(task => task.done).length;
 
 const cards = new Map();
 for (const file of readdirSync(docs).filter(n => /^R2-STEPS-.*\.md$/.test(n))) {
@@ -105,6 +113,8 @@ for (const [id, { line, done, anchor }] of tasks) {
   const steps = Array.from(section.matchAll(/^(\d+)\. /gm), m => Number(m[1]));
   requireLink(steps.length >= 3 && steps.every((n, i) => n === i + 1), id, '步骤不足或序号不连续');
 }
+console.log('编号任务已勾 %d，未勾 %d，另有提交前检查 %d，勾选框共 %d',
+  doneCount, tasks.size - doneCount, common, boxes);
 console.log('R2 认领行 %d，索引 %d，卡片 %d，本地链接 %d，发现 %d 处问题',
   tasks.size, rows.size, cards.size, localLinks, issues.length);
 if (issues.length) {
