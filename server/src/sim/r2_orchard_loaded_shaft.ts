@@ -19,8 +19,21 @@ export type OrchardShaftBinding=Readonly<{
   sameActiveRoot():boolean;
   sameLiveOperator():boolean;
 }>;
+export type OrchardShaftColdPaid=Readonly<{
+  side:Side; j:string; frame:number; units:string; from:number; to:number;
+}>;
+export type OrchardShaftColdOperation='capture'|'resume';
+export interface OrchardShaftColdAuthority {
+  readonly mode:'fresh'|'reopen';
+  readonly ownerId:string;
+  readonly visit:2;
+  /** The actual paid writer exposes this only while assembling or checking
+   * its own authenticated closed cut from the real native scale rows. */
+  paid(root:object,operation:OrchardShaftColdOperation):readonly OrchardShaftColdPaid[]|null;
+}
 export interface OrchardShaftAuthority {
   readonly version:typeof ORCHARD_LOADED_SHAFT;
+  readonly privateCold?:OrchardShaftColdAuthority;
   /** Must use the original active owner root and its live in-station load,
    * never a request payload or the previous diagnostic brake receipt. */
   readLoadedRoot(root:object,side:Side):OrchardShaftBinding|null;
@@ -79,13 +92,15 @@ function travel(side:Side,pulse:Pulse,from:number):OrchardShaftWork|null{
 export function bindOrchardLoadedShaft(authority:OrchardShaftAuthority,drive:Drive){
   if(authority.version!==ORCHARD_LOADED_SHAFT)throw Error('Unknown Orchard loaded-shaft profile');
   const location:Record<Side,number>={west:0,east:0};
+  const cold=authority.privateCold;
+  let coldReady=cold?.mode!=='reopen';
   let busy=false,pending:Pending|undefined,hopper:Hopper|undefined;
   const filledOrders=new Set<string>(),processedUnits=new Set<string>();
   const orderKey=(load:OrchardShaftLoad)=>JSON.stringify([load.actorId,load.visit,load.side,load.reservationRequest]);
   const unitKey=(load:OrchardShaftLoad,u:Unit)=>JSON.stringify([load.actorId,u.visit,u.issue,u.ordinal,u.pickupRequest,u.plant]);
   const blocked=()=>busy||pending!==undefined||hopper!==undefined;
   function stage(root:object,side:Side){
-    if(blocked()||(side!=='west'&&side!=='east'))return null;
+    if(!coldReady||blocked()||(side!=='west'&&side!=='east'))return null;
     busy=true;
     let unsafeWater=false;
     try{
@@ -150,5 +165,66 @@ export function bindOrchardLoadedShaft(authority:OrchardShaftAuthority,drive:Dri
       return Object.freeze({status:'shaft-work-published' as const,work:p.work});
     }finally{busy=false;}
   }
-  return Object.freeze({blocked,stage,recheckPrepared,finish});
+  /** Restore mechanical terminal state only. The original load, result and
+   * live operator guards are never recreated from this historical image. */
+  function coldState(root:object,operation:OrchardShaftColdOperation){
+    const paid=cold?.paid(root,operation),frame=drive.frame();
+    if(!cold||!paid||!key(cold.ownerId)||cold.visit!==2||paid.length>256||!int(frame)||
+        blocked()||!drive.current('west')||!drive.current('east'))return null;
+    const wanted={west:0,east:0},orders=new Set<string>(),units=new Set<string>();
+    let last=-1;
+    for(const row of paid){
+      if((row.side!=='west'&&row.side!=='east')||!key(row.j)||!int(row.frame)||row.frame<=last||row.frame>frame||
+          !int(row.from)||!int(row.to)||row.from!==wanted[row.side]||row.to!==row.from+sectors)return null;
+      const order=JSON.stringify([cold.ownerId,cold.visit,row.side,row.j]);
+      if(orders.has(order))return null;
+      orders.add(order);
+      const parsed:unknown=JSON.parse(row.units);
+      if(!Array.isArray(parsed)||parsed.length!==2||JSON.stringify(parsed)!==row.units)return null;
+      const pair:Unit[]=[];
+      for(const v of parsed){
+        if(!Array.isArray(v)||v.length!==5)return null;
+        const [issue,ordinal,pickupRequest,plant,visit]=v as unknown[];
+        if(!int(issue,3)||!int(plant,1)||plant>=issue||(ordinal!==1&&ordinal!==2)||
+            !key(pickupRequest)||visit!==cold.visit)return null;
+        const unit=JSON.stringify([cold.ownerId,cold.visit,issue,ordinal,pickupRequest,plant]);
+        if(units.has(unit))return null;
+        units.add(unit);
+        pair.push(Object.freeze({issue,ordinal,pickupRequest,plant,visit}));
+      }
+      const load=Object.freeze({actorId:cold.ownerId,visit:cold.visit,side:row.side,reservationRequest:row.j,
+        units:Object.freeze([pair[0]!,pair[1]!] as const)});
+      if(!validLoad(load,row.side))return null;
+      last=row.frame;
+      wanted[row.side]=row.to;
+    }
+    const image=(states:Readonly<Record<Side,number>>,a:Set<string>,b:Set<string>)=>
+      JSON.stringify(['orchard-loaded-shaft-cut@1',frame,states.west,states.east,[...a].sort(),[...b].sort()]);
+    const encoded=image(wanted,orders,units);
+    const unchanged=()=>!blocked()&&drive.frame()===frame&&drive.current('west')&&drive.current('east')&&
+      cold.paid(root,operation)===paid;
+    return unchanged()?{image:encoded,actual:()=>image(location,filledOrders,processedUnits),wanted,orders,units,unchanged}:null;
+  }
+  const privateCold=cold===undefined?undefined:Object.freeze({
+    captureInOwnerRoot(root:object){
+      try{
+        const state=coldReady?coldState(root,'capture'):null;
+        return state&&state.actual()===state.image&&state.unchanged()?state.image:null;
+      }catch{return null;}
+    },
+    resumeInOwnerRoot(root:object,image:unknown){
+      try{
+        if(coldReady||location.west!==0||location.east!==0||filledOrders.size||processedUnits.size)return false;
+        const state=coldState(root,'resume');
+        if(!state||state.image!==image||!state.unchanged())return false;
+        location.west=state.wanted.west;location.east=state.wanted.east;
+        for(const order of state.orders)filledOrders.add(order);
+        for(const unit of state.units)processedUnits.add(unit);
+        if(state.actual()!==image||!state.unchanged())return false;
+        coldReady=true;
+        return true;
+      }catch{return false;}
+    },
+  });
+  return Object.freeze({blocked,stage,recheckPrepared,finish,...(privateCold===undefined?{}:{privateCold})});
 }
