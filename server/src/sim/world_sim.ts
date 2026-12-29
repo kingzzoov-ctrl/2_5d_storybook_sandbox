@@ -4023,12 +4023,13 @@ export class WorldSim {
    * 真值来源是 **`VitalsSystem.downed`**(见下方闸 0b 的实现处注释:
    * 为什么不是 `DownedState`)。
    *
-   * @returns `hit === null` 且 `outcome === 'OK'` = 没有这只生物(不静默造伤害);
+   * @returns `hit === null`、`outcome === 'OK'` 且 `rejected === null` 才表示无有效目标。
+   *          `rejected === 'INTERNAL'` 表示即时受击全部异常，未确认命中。
    *          `outcome === 'OUT_OF_AOI'` = **未结算**(目标不在活跃区,或被闸拒绝 ——
    *          是哪种看 `rejected`);
    *          `rejected` = 显式拒绝的理由(`null` = 未被拒绝),取值:
    *          `NOT_A_PLAYER` / `DOWNED` / `STUNNED` / `TRAPPED` /
-   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `BOSS_NO_SKILL`。
+   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `NO_SKILL` / `BOSS_NO_SKILL` / `INTERNAL`。
    *          ★ WS-FND-225:`mobId` 是在场的 Boss(`boss_*`,或快照里下行的 `boss:boss_*`)⇒ 转给
    *          `attackBossAuthorized`:同样的 AOI / 视线闸、同一条八步公式,伤害落在 Boss 的护盾与血条上。
    *
