@@ -2,7 +2,7 @@
  * ordinary game. The protected composer serves it beside the same-origin WSS. */
 import {
   ORCHARD_OWN_PHONE_INPUT,ORCHARD_OWN_WIDTH,ORCHARD_OWN_HEIGHT,equalOriginalOrchardOwnCommand,
-  readOriginalOrchardOwnCommand,readOriginalOrchardPhoneOutput,
+  originalOrchardPhoneRef,readOriginalOrchardOwnCommand,readOriginalOrchardPhoneOutput,
   type OrchardOwnCommand,type OrchardOwnDirection,type OrchardOwnPhoneView,type OrchardOwnWork,
 } from '../../shared/types/r2_original_orchard_private_play.ts';
 
@@ -26,7 +26,16 @@ const fieldText={unknown:'待核',empty:'无作物',growing:'生长中',ripe:'�
 const landmarks=[[4,16,'G'],[10,16,'H'],[20,18,'F'],[18,10,'J'],[10,8,'M'],[26,6,'N'],[34,10,'K']] as const;
 const palette:Record<string,string>={R:'#514d43',D:'#ddd5aa',F:'#8e633a',W:'#397d91',S:'#bf874d'};
 type Payload=Readonly<{kind:'view'}|{kind:'move';direction:OrchardOwnDirection}|
-  {kind:'act'|'check'|'settle';command:OrchardOwnCommand}>;
+  {kind:'act'|'settle';command:OrchardOwnCommand}|{kind:'check';command:OrchardOwnCommand;attemptEpoch:string|null}>;
+type SavedAttempt=Readonly<{command:OrchardOwnCommand;attemptEpoch:string}>;
+function readSavedAttempt(value:unknown):SavedAttempt|null{
+  if(typeof value!=='object'||value===null||Object.getPrototypeOf(value)!==Object.prototype)return null;
+  const row=value as Record<string,unknown>;
+  if(Object.keys(row).length!==2||!Object.hasOwn(row,'command')||!Object.hasOwn(row,'attemptEpoch')||
+     !originalOrchardPhoneRef(row.attemptEpoch))return null;
+  const command=readOriginalOrchardOwnCommand(row.command);
+  return command?Object.freeze({command,attemptEpoch:row.attemptEpoch}):null;
+}
 
 function mount(root:HTMLElement){
   const wsPath=root.dataset.socket;
@@ -35,11 +44,11 @@ function mount(root:HTMLElement){
      wsPath!==location.pathname+'/socket')return;
   const cache='own-orchard-pending:'+location.pathname;
   let socket:WebSocket|null=null,epoch:string|null=null,seq=0,view:OrchardOwnPhoneView|null=null;
-  let outstanding:OrchardOwnCommand|null=null,checked:OrchardOwnCommand|null=null;
+  let outstanding:SavedAttempt|null=null,checked:OrchardOwnCommand|null=null;
   let moving:OrchardOwnDirection|null=null,waiting=false,operationWaiting=false;
   try{
     const saved=sessionStorage.getItem(cache);
-    if(saved!==null&&saved.length<=768)outstanding=readOriginalOrchardOwnCommand(JSON.parse(saved));
+    if(saved!==null&&saved.length<=768)outstanding=readSavedAttempt(JSON.parse(saved));
   }catch{/* The authoritative native read remains available. */}
 
   function node<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){
@@ -69,21 +78,22 @@ function mount(root:HTMLElement){
   document.head.append(cls);
   root.replaceChildren(title,status,word,canvas,chapter,inventory,fields,foot,actions,refresh,reconnect);
 
-  function persist(command:OrchardOwnCommand){
+  function persist(attempt:SavedAttempt){
     try{
-      const bytes=JSON.stringify(command);
+      const bytes=JSON.stringify(attempt);
       sessionStorage.setItem(cache,bytes);
       return sessionStorage.getItem(cache)===bytes;
     }catch{return false;}
   }
   function forget(command:OrchardOwnCommand){
-    if(outstanding===null||!equalOriginalOrchardOwnCommand(outstanding,command))return;
+    if(outstanding===null||!equalOriginalOrchardOwnCommand(outstanding.command,command))return;
     outstanding=null;
     try{sessionStorage.removeItem(cache);}catch{/* Readback remains safe if the old reference reappears. */}
   }
-  function enqueue(payload:Payload):'not-queued'|'queued'|'uncertain' {
+  function enqueue(payload:Payload,requireEpoch?:string):'not-queued'|'queued'|'uncertain' {
     const s=socket,current=epoch,next=seq+1;
-    if(!s||s.readyState!==WebSocket.OPEN||!current||!Number.isSafeInteger(next))return 'not-queued';
+    if(!s||s.readyState!==WebSocket.OPEN||!current||(requireEpoch!==undefined&&current!==requireEpoch)||
+       !Number.isSafeInteger(next))return 'not-queued';
     let bytes:string;
     try{bytes=JSON.stringify({type:ORCHARD_OWN_PHONE_INPUT,epoch:current,seq:next,...payload});}
     catch{return 'not-queued';}
@@ -101,13 +111,17 @@ function mount(root:HTMLElement){
   const send=(payload:Payload)=>enqueue(payload)==='queued';
   function act(work:OrchardOwnWork){
     if(!view||checked||outstanding||view.held||operationWaiting||waiting)return;
-    const command=typeof crypto?.randomUUID==='function'?
+    const attemptEpoch=epoch,command=typeof crypto?.randomUUID==='function'?
       readOriginalOrchardOwnCommand({...work,ref:crypto.randomUUID()}):null;
-    if(!command||!persist(command)){
+    if(!command||!originalOrchardPhoneRef(attemptEpoch)){
       status.textContent='未能为本次操作保留原号，未发送。';return;
     }
-    outstanding=command;moving=null;
-    const delivered=enqueue({kind:'act',command});
+    const saved=Object.freeze({command,attemptEpoch});
+    if(!persist(saved)){
+      status.textContent='未能为本次操作保留原号，未发送。';return;
+    }
+    outstanding=saved;moving=null;
+    const delivered=enqueue({kind:'act',command},attemptEpoch);
     if(delivered==='queued'){
       operationWaiting=true;status.textContent='正在核对本次原操作。';
     }else if(delivered==='not-queued'){
@@ -118,11 +132,11 @@ function mount(root:HTMLElement){
     }
     render();
   }
-  function check(command:OrchardOwnCommand,settle=false){
+  function check(command:OrchardOwnCommand,attemptEpoch:string|null,settle=false){
     if(checked||operationWaiting||waiting)return;
     if(settle&&(!view?.held||!equalOriginalOrchardOwnCommand(view.held,command)))return;
     moving=null;
-    if(send({kind:settle?'settle':'check',command})){
+    if(send(settle?{kind:'settle',command}:{kind:'check',command,attemptEpoch})){
       checked=command; operationWaiting=true;status.textContent='正在查这一笔原号。';render();
     }
   }
@@ -149,12 +163,16 @@ function mount(root:HTMLElement){
     inventory.textContent=view?.bag?'本人现包：麦 '+view.bag.wheat+'，粉 '+view.bag.flour+'。':'本人现包待核。';
     fields.textContent=view?view.fields.map(f=>f.plot+' 田 '+fieldText[f.condition]).join(' · '):'五田状态待核。';
     const links:HTMLButtonElement[]=[];
-    if(outstanding)links.push(button('查上次原号 · '+labels[outstanding.op],()=>{if(outstanding)check(outstanding);}));
+    if(outstanding)links.push(button('查上次原号 · '+labels[outstanding.command.op],()=>{
+      if(outstanding)check(outstanding.command,outstanding.attemptEpoch);
+    }));
     const held=view?.held;
     if(held){
-      if(!outstanding||!equalOriginalOrchardOwnCommand(outstanding,held))
-        links.push(button('查本站保留原号 · '+labels[held.op],()=>check(held)));
-      links.push(button('处理原待核回执 · 不重做',()=>check(held,true)));
+      // This browser may not possess the original attempt epoch. Ask only
+      // for a native receipt rather than inventing an epoch for a denial.
+      if(!outstanding||!equalOriginalOrchardOwnCommand(outstanding.command,held))
+        links.push(button('查本站保留原号 · '+labels[held.op],()=>check(held,null)));
+      links.push(button('处理原待核回执 · 不重做',()=>check(held,null,true)));
     }else if(view&&!outstanding)for(const work of view.offers){
       const label=work.op==='cancel-j'&&view.stage==='mill'?'撤签（若已磨，不退且本访不能续磨）':
         work.op==='cancel-j'&&view.stage==='dry-seal'?'释放原留种（不退已磨）':labels[work.op];
@@ -214,8 +232,9 @@ function mount(root:HTMLElement){
         view=null;moving=null;waiting=false;operationWaiting=false;checked=null;
         status.textContent='原现场暂未确认。保留原号，不重做。';
       }else{
-        const target=checked??outstanding;
-        if(!target||target.ref!==message.ref||target.op!==message.op){s.close();return;}
+        const target=checked??outstanding?.command;
+        if(!target||target.ref!==message.ref||target.op!==message.op||
+           (checked===null&&outstanding?.attemptEpoch!==message.epoch)){s.close();return;}
         checked=null;operationWaiting=false;
         const messages={committed:'已收到这一笔原操作。',historical:'查到这一笔旧收条，不代表此刻库存或到岗。',
           'not-run':'已确认这笔原操作未执行。',unconfirmed:'这笔原号仍待核，不要重做。'} as const;
