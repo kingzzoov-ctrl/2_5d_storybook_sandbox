@@ -55,7 +55,7 @@ type P={x:number;y:number;z:number};
 export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
 type CreekEarlyChapterMark='downstream'|'intake';
-type CreekOriginalD3Survey=Readonly<{kind:'d3-original-survey';token:string}>;
+type CreekOriginalD3Survey=Readonly<{kind:'d3-original-survey';token:string;sameFrameRetry?:true}>;
 export type CreekEarlyChapterOperation=Readonly<{kind:'observe';mark:CreekEarlyChapterMark}|{kind:'accept';route:R2Ch01Route}>;
 type CreekOriginalD2Sluice=Readonly<{kind:'d2-original-sluice';revision:number;requestId:string}>;
 type CreekOriginalD3Spill=Readonly<{kind:'d3-original-spill';revision:number;requestId:string;token:string}>;
@@ -1512,7 +1512,7 @@ export function installFormalCreekChapter<S>(options:{
   }
   /** Known absence of a committed first-water winner in all three original
    * native tables. Never infer it from the current public water projection. */
-  function noNativeFirstWaterForD2Preparation(inside:boolean) {
+  function noNativeFirstWaterForOriginalPreparation(inside:boolean) {
     if(db.isTransactionActive?.()!==inside||readOriginalNodeSqliteNativeTransactionActive(db)!==inside||
        !hasOriginalCreekFirstWaterSchema(db))return false;
     const winners=db.all(routeList.map(r=>'SELECT token FROM main.'+minimumTable[r]+
@@ -1536,7 +1536,7 @@ export function installFormalCreekChapter<S>(options:{
     };
     let parcel:string;
     try{
-      if(!eligible(replay(new Map()))||!noNativeFirstWaterForD2Preparation(false)||!hasOriginalFormalCreekPostSchema(db))return null;
+      if(!eligible(replay(new Map()))||!noNativeFirstWaterForOriginalPreparation(false)||!hasOriginalFormalCreekPostSchema(db))return null;
       const rows=db.all("SELECT seq FROM main.r2_creek_post_consignment WHERE world_save=? AND save_epoch=? AND content_rev=? AND actor=? AND phase='received' LIMIT 2",
         [...key,R2_REGION_CONTENT_REVISION,a]),seq=rows[0]?.seq;
       if(rows.length!==1||typeof seq!=='number'||!Number.isSafeInteger(seq)||seq<1)return null;
@@ -1555,7 +1555,7 @@ export function installFormalCreekChapter<S>(options:{
       const own=()=>pin.current(false)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
         actor(session)===a&&entered(a)&&actor(session)===a&&pin.current(false);
       const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&
-        noNativeFirstWaterForD2Preparation(inside)&&hasOriginalFormalCreekPostSchema(db)&&
+        noNativeFirstWaterForOriginalPreparation(inside)&&hasOriginalFormalCreekPostSchema(db)&&
         stillReceivedOriginalD2(a,parcel)&&pin.current(inside);
       const event={kind:'fixed',actor:a,proof:'prepare:'+parcel,action:{kind:'prepare',route:'courier'}} as const;
       const recorded=(s:Replay)=>{
@@ -1582,9 +1582,57 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
-  /** Fresh original bank survey only. An older prepared token still
-   * follows the existing re-survey journal semantics, not a new fact. */
-  function recordOwnNativeD3Survey(session:S,survey:CreekOriginalD3Survey) {
+  function ownD3PreparationHistory(a:string,expected?:string) {
+    // A route reversal can reset a derived personal value. Do not turn a
+    // genuinely older prepare/contribution into this first missing journal.
+    const prefix=quote('fixed',a).slice(0,-1)+',';
+    const rows=db.all('SELECT event_key,payload FROM main.'+journal+' WHERE '+where+
+      ' AND substr(event_key,1,length(?))=? ORDER BY seq LIMIT 2049',[...key,prefix,prefix]);
+    if(rows.length>2048)return false;
+    let found=0;
+    for(const row of rows){
+      if(typeof row.payload!=='string')return false;
+      const e=JSON.parse(row.payload) as Extract<Event,{kind:'fixed'}>;
+      if(e.kind!=='fixed'||e.actor!==a||row.event_key!==quote(e.kind,e.actor,e.proof))return false;
+      if(e.action.kind==='work'||e.action.kind==='team-work'||e.action.kind==='witness')return false;
+      if(e.action.kind==='prepare'){
+        if(expected===undefined||e.proof!==expected||e.action.route!=='ecology')return false;
+        found++;
+      }
+    }
+    return found===(expected===undefined?0:1);
+  }
+  function missingOriginalD3Preparation(s:Replay,a:string) {
+    const mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+    return !s.chapter.public.minimumSupply&&s.chapter.public.publicRev===0&&s.minimumSource===null&&
+      mine?.route==='ecology'&&mine.party===null&&mine.partyRev===0&&mine.preparedWith===null&&
+      mine.work===null&&mine.witnessedWith===null&&!s.reclaimedCouriers.has(a)&&
+      !personal?.preparedRoutes.length&&!personal?.contributedRoutes.length&&
+      !personal?.witnessedMinimum&&!personal?.firstRewardIntentKey&&ownD3PreparationHistory(a);
+  }
+  /** Same native hot survey retry, not a reconstructed historic visit.
+   * The actual selected Runtime must return its already-published,
+   * same-original-body/session survey proof; a journal row alone is insufficient. */
+  function ownNativeD3SameFramePreparationRetry(session:S,a:string) {
+    if(db.isTransactionActive?.()!==false||readOriginalNodeSqliteNativeTransactionActive(db)!==false||
+       !host.pinOwnD3JournalRetry||!host.pinOwnEarlyChapterAction)return null;
+    let survey:CreekOriginalD3Survey,pin:CreekEarlyChapterPin;
+    try{
+      if(!missingOriginalD3Preparation(replay(new Map()),a)||!noNativeFirstWaterForOriginalPreparation(false))return null;
+      const e=readOwnRoomEvidence(a,'ecology','prepare');
+      if(e?.mode!=='original'||!nativeMinimumId('ecology',e.eventId))return null;
+      survey=Object.freeze({kind:'d3-original-survey',token:e.eventId,sameFrameRetry:true});
+      const actual=host.pinOwnEarlyChapterAction(session,a,survey);
+      if(!actual||!Number.isSafeInteger(actual.visit)||actual.visit<1||!actual.current(false))return null;
+      pin=actual;
+    }catch{return null;}
+    return recordOwnNativeD3Survey(session,survey,Object.freeze({actorId:a,pin}));
+  }
+  /** Fresh original bank survey only, or the exact old same-frame hot
+   * journal retry. An older prepared token still follows the existing
+   * re-survey journal semantics, not a new fact. */
+  function recordOwnNativeD3Survey(session:S,survey:CreekOriginalD3Survey,
+      retry?:Readonly<{actorId:string;pin:CreekEarlyChapterPin}>) {
     const fail=()=>deny('recheck-own-d3-original-survey');
     if(earlyChapterInFlight||!nativeMinimumId('ecology',survey.token))return fail();
     earlyChapterInFlight=true;
@@ -1592,21 +1640,35 @@ export function installFormalCreekChapter<S>(options:{
       if(db.isTransactionActive?.()!==false)return fail();
       const a=actor(session);
       if(!a||!entered(a))return deny('no-active-owner');
+      const firstRetry=survey.sameFrameRetry===true;
+      if(retry!==undefined&&(!firstRetry||retry.actorId!==a))return fail();
       const prepared='prepare:'+survey.token,prior=replay().fixed.players.get(a);
       if(prior?.route!=='ecology')return deny('accept-first');
-      if(prior.preparedWith&&prior.preparedWith!==prepared)return null;
-      const pin=host.pinOwnEarlyChapterAction?.(session,a,survey);
+      if(prior.preparedWith&&prior.preparedWith!==prepared)return firstRetry?fail():null;
+      if(firstRetry&&(!host.pinOwnD3JournalRetry||!missingOriginalD3Preparation(replay(new Map()),a)||
+         !noNativeFirstWaterForOriginalPreparation(false)))return fail();
+      const pin=retry?.pin??host.pinOwnEarlyChapterAction?.(session,a,survey);
       if(!pin||!pin.current(false))return fail();
       const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
-      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted();
+      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&
+        (!firstRetry||noNativeFirstWaterForOriginalPreparation(inside)&&pin.current(inside));
       const event={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'ecology'}} as const;
-      const completed=(s:Replay)=>s.fixed.players.get(a)?.route==='ecology'&&
-        s.fixed.players.get(a)?.preparedWith===prepared&&s.chapter.players.get(a)?.preparedRoutes.includes('ecology')===true;
+      const completed=(s:Replay)=>{
+        const mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+        return mine?.route==='ecology'&&mine.preparedWith===prepared&&personal?.preparedRoutes.includes('ecology')===true&&
+          (!firstRetry||(!s.chapter.public.minimumSupply&&s.chapter.public.publicRev===0&&s.minimumSource===null&&
+            mine.party===null&&mine.partyRev===0&&mine.work===null&&mine.witnessedWith===null&&!s.reclaimedCouriers.has(a)&&
+            personal.preparedRoutes.length===1&&personal.contributedRoutes.length===0&&!personal.witnessedMinimum&&
+            !personal.firstRewardIntentKey&&ownD3PreparationHistory(a,prepared)));
+      };
       if(!own()||!exact(false))return fail();
       const staged=db.transaction(()=>{
         if(!exact(true))return fail();
         const s=replay(new Map()),mine=s.fixed.players.get(a);
         if(mine?.route!=='ecology'||(mine.preparedWith!==null&&mine.preparedWith!==prepared))return fail();
+        if(firstRetry&&(!missingOriginalD3Preparation(s,a)||
+           db.get('SELECT payload FROM main.'+journal+' WHERE world_save=? AND save_epoch=? AND event_key=?',
+             [...key,quote('fixed',a,event.proof)])!==undefined||!exact(true)))return fail();
         if(!append(s,event))return deny('preparation-or-current-work-required');
         if(!completed(s)||!durableD2Fixed(event)||!exact(true))throw Error('Native original D3 survey journal must roll back');
         return {status:'native-own-d3-survey-staged' as const};
@@ -1614,7 +1676,7 @@ export function installFormalCreekChapter<S>(options:{
       if(staged.status!=='native-own-d3-survey-staged')return staged;
       if(!own()||!exact(false)||!durableD2Fixed(event))return fail();
       const actual=replay(new Map());
-      return completed(actual)&&pin.current(false)?state(actual,a):fail();
+      return completed(actual)&&pin.current(false)&&(!firstRetry||exact(false)&&durableD2Fixed(event))?state(actual,a):fail();
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
@@ -1990,6 +2052,14 @@ export function installFormalCreekChapter<S>(options:{
       if(stage==='prepare'&&preparedAt===undefined&&installedAt===undefined&&rootAtEntry&&
          pair===undefined&&host.pinOwnD2JournalRetry!==undefined){
         const own=ownNativeD2PreWaterPreparationRetry(session,a);
+        if(own!==null)return own;
+      }
+      // A repeated same-revision D3 bank read does not mint another survey.
+      // Recover a first missing preparation only from the true still-hot
+      // original native survey, not an old row or a caller's savepoint.
+      if(stage==='prepare'&&preparedAt===undefined&&installedAt===undefined&&rootAtEntry&&pair===undefined&&
+         host.pinOwnD3JournalRetry!==undefined){
+        const own=ownNativeD3SameFramePreparationRetry(session,a);
         if(own!==null)return own;
       }
       const preparedD1Retry=stage==='work'&&preparedAt===undefined&&installedAt===undefined&&
