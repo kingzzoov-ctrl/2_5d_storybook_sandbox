@@ -8,8 +8,10 @@ import { ORCHARD_OWN_LOCAL_VISIT,equalOriginalOrchardOwnCommand,type OrchardOwnC
 import { EntityKind } from '../../../shared/types/wire.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { decodePacket,dequantizePos,quantizePos,PacketOp } from '../../../shared/net/delta.ts';
-import { RoomRole,RoomStatus,migrateRoomSystems,migrateRoomRuntime,migrateWorldPersistence,
-  observePlayerLedger,savePlayerLedgers } from '../db/repo.ts';
+import { checksumOf,loadPlayerEquipmentState,PLAYER_EQUIPMENT_MAX,PLAYER_EQUIPMENT_MAX_BYTES,readRoomRuntimeSql,
+  ROOM_RUNTIME_MIGRATION_NAME,ROOM_RUNTIME_MIGRATION_VERSION,RoomRole,RoomStatus,
+  migrateRoomSystems,migrateRoomRuntime,migrateWorldPersistence,observePlayerLedger,savePlayerLedgers } from '../db/repo.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
 import { SqliteDb } from '../db/driver.sqlite.ts';
 import { readOriginalOrchardPrivateFile,ownsOriginalOrchardPrivateWorldRoot,type OriginalOrchardPrivateFile }
   from '../db/r2_original_orchard_private_file.ts';
@@ -133,6 +135,32 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
   }
   const originImage=(a:Origin)=>JSON.stringify([installation,roomId,a.actorId,a.visit,a.request,a.frame]);
   const sameShot=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>b[i]===v);
+  function readOriginalEquipment() {
+    try{
+      const schema=readRoomRuntimeSql(),declaration=schema.replace(/\r\n/g,'\n')
+        .match(/^CREATE TABLE IF NOT EXISTS player_equipment_state \(\n[\s\S]*?^\);/m)?.[0];
+      const migration=raw.all('SELECT version,name,checksum FROM main.schema_migrations WHERE version=? OR name=?',
+        [ROOM_RUNTIME_MIGRATION_VERSION,ROOM_RUNTIME_MIGRATION_NAME]);
+      if(!declaration||!exactOriginalCreekWitnessTable(raw,'player_equipment_state',declaration,false,true)||
+         migration.length!==1||migration[0]?.version!==ROOM_RUNTIME_MIGRATION_VERSION||
+         migration[0].name!==ROOM_RUNTIME_MIGRATION_NAME||migration[0].checksum!==checksumOf(schema))return null;
+      const rows=raw.all('SELECT user_id,equipment_json,saved_at FROM main.player_equipment_state LIMIT 2',[]),r=rows[0];
+      if(rows.length!==1||r?.user_id!==ownerId||typeof r.equipment_json!=='string'||
+         r.equipment_json.length>PLAYER_EQUIPMENT_MAX_BYTES||!whole(r.saved_at))return null;
+      const decoded:unknown=JSON.parse(r.equipment_json);
+      if(!decoded||typeof decoded!=='object')return null;
+      const list=(decoded as {data?:{equipment?:unknown}}).data?.equipment;
+      if(!Array.isArray(list)||list.length>PLAYER_EQUIPMENT_MAX||
+         !list.every((v,i)=>whole(v)&&v>0&&(i===0||v>list[i-1]))||
+         r.equipment_json!==JSON.stringify({$v:1,data:{equipment:list}}))return null;
+      const old=loadPlayerEquipmentState(store as SqliteDb,ownerId);
+      if(old.corrupt||JSON.stringify(old.equipment)!==JSON.stringify(list))return null;
+      return Object.freeze({equipment:Object.freeze(list as number[]),equipmentJson:r.equipment_json,savedAt:r.saved_at,
+        schema:checksumOf(schema)});
+    }catch{return null;}
+  }
+  const sameEquipment=(a:readonly number[],b:readonly number[])=>a.length===b.length&&
+    [...a].sort((x,y)=>x-y).every((n,i)=>whole(n)&&n>0&&n===b[i]);
   function checkpointImage() {
     const rows=raw.all('SELECT '+durablePlayerColumns+' FROM main.users LIMIT 2',[]),u=rows[0];
     const rr=roomRow(),ps=raw.all('SELECT room_id,user_id,role,joined_at,last_seen_at,snapshot_blob FROM main.room_players LIMIT 2',[]),p=ps[0];
@@ -140,16 +168,38 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
        !whole(u.hp)||u.hp===0||!whole(u.level)||u.level===0||!whole(u.dir)||
        u.carrying_entity_id!==null||ps.length!==1||p?.room_id!==roomId||p.user_id!==ownerId||p.role!==RoomRole.OWNER||
        !whole(p.joined_at)||!whole(p.last_seen_at)||!(p.snapshot_blob instanceof Uint8Array))return null;
-    const cold=observePlayerLedger(store as SqliteDb,ownerId);
-    if((cold.kind!=='canonical-empty'&&cold.kind!=='canonical-positive')||!cold.ledger)return null;
+    const cold=observePlayerLedger(store as SqliteDb,ownerId),gear=readOriginalEquipment();
+    if(!gear||(cold.kind!=='canonical-empty'&&cold.kind!=='canonical-positive')||!cold.ledger)return null;
     const decoded=decodePacket(p.snapshot_blob),players=decoded.upserts.filter(e=>e.kind===EntityKind.PLAYER);
     if(decoded.op!==PacketOp.FULL||decoded.bytesConsumed!==p.snapshot_blob.length||decoded.tick!==rr.world_tick||
        players.length!==1||players[0]?.id!==ownerId||players[0].fields.z!==0||
        players[0].fields.x!==dequantizePos(quantizePos(u.pos_x))||players[0].fields.y!==dequantizePos(quantizePos(u.pos_y)))return null;
+    const f=players[0].fields,heldItem=u.held_item_id===null?0:u.held_item_id;
+    if(!whole(heldItem)||!whole(f.weaponId)||!whole(u.exp)||!whole(u.max_hp)||typeof u.talent_json!=='string'||
+       f.level!==u.level||f.hp!==u.hp||f.maxHp!==u.max_hp||f.dir!==u.dir||f.heldItemId!==heldItem)return null;
+    const talents:unknown=JSON.parse(u.talent_json);
+    if(!Array.isArray(talents)||talents.some(t=>typeof t!=='string'||t.length===0)||
+       new Set(talents).size!==talents.length||JSON.stringify(talents)!==u.talent_json)return null;
     return Object.freeze({body:Object.freeze({x:u.pos_x,y:u.pos_y,tick:decoded.tick,snapshot:p.snapshot_blob}),
+      profile:Object.freeze({level:u.level,exp:u.exp,hp:u.hp,maxHp:u.max_hp,dir:u.dir,heldItem,weapon:f.weaponId,
+        talents:Object.freeze(talents as string[]),equipment:gear.equipment}),
       image:JSON.stringify([installation,roomId,ownerId,world.frame,rr.world_tick,
-        durablePlayerColumns.split(',').map(k=>u[k]),p.joined_at,p.last_seen_at,Buffer.from(p.snapshot_blob).toString('base64')]),
+        durablePlayerColumns.split(',').map(k=>u[k]),p.joined_at,p.last_seen_at,Buffer.from(p.snapshot_blob).toString('base64'),
+        gear.schema,gear.equipmentJson,gear.savedAt]),
       bag:cold.ledger});
+  }
+
+  function actualProfileMatches(cold:NonNullable<ReturnType<typeof checkpointImage>>){
+    const exported=world.exportPlayerSnapshots(),hot=exported[0],body=world.physics.bodies.get(ownerId),
+      projection=room.playerState(ownerId),v=world.vitalsOf(ownerId),want=cold.profile;
+    return exported.length===1&&hot?.userId===ownerId&&!!body&&!!projection&&!!v&&
+      hot.x===cold.body.x&&hot.y===cold.body.y&&hot.z===0&&body.x===hot.x&&body.y===hot.y&&body.z===0&&
+      hot.level===want.level&&hot.exp===want.exp&&Math.trunc(hot.hp)===want.hp&&Math.trunc(v.hp)===want.hp&&
+      v.maxHp===want.maxHp&&projection.dir===want.dir&&projection.weaponId===want.weapon&&
+      (world.weaponOf(ownerId)??0)===want.weapon&&projection.heldItemId===want.heldItem&&
+      (hot.heldItemId??0)===want.heldItem&&!!hot.talent&&
+      JSON.stringify([...hot.talent].sort())===JSON.stringify([...want.talents].sort())&&
+      !!hot.equipment&&sameEquipment(hot.equipment,want.equipment);
   }
   function nativeBagMatches(cold:NonNullable<ReturnType<typeof checkpointImage>>['bag']) {
     const warm=room.exportPlayerLedgers().get(ownerId);
@@ -217,13 +267,13 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
         // read back the matching actual same-position users profile as well.
         RoomRuntime.prototype.checkpointVisit.call(room,store as SqliteDb,ownerId);
         const cold=checkpointImage();
-        if(!cold||!nativeBagMatches(cold.bag)||!landing.check('written')||
+        if(!cold||!actualProfileMatches(cold)||!nativeBagMatches(cold.bag)||!landing.check('written')||
            raw.run('INSERT INTO '+tag+' VALUES(1,?,?,?,?,?,?)',[installation,roomId,ownerId,
              ORCHARD_OWN_LOCAL_VISIT,r,frame]).changes!==1||readArrival()?.request!==r||!bindingCurrent(link,'active'))
           throw Error('Unconfirmed actual owner local G admission');
       });
       const origin=readArrival(),at=nativeActor(),saved=checkpointImage();
-      if(!origin||origin.request!==r||origin.frame!==frame||!at||!saved||!nativeBagMatches(saved.bag)||
+      if(!origin||origin.request!==r||origin.frame!==frame||!at||!saved||!actualProfileMatches(saved)||!nativeBagMatches(saved.bag)||
          !bindingCurrent(link,'idle'))return unsure();
       mounted=true;lastNativeMember=at;carrier=link;
       return Object.freeze({status:'bound' as const,handle});
@@ -256,13 +306,17 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       !physics.isBlockedAt(x,y,RADIUS_PLAYER)&&lastNativeMember?.()===true&&ownsOriginalOrchardPrivateWorldRoot(token,'capture',world,raw);
     if(!stable())return null;
     try{
+      const beforeGear=readOriginalEquipment(),hot=world.exportPlayerSnapshots();
+      if(!beforeGear||hot.length!==1||hot[0]?.userId!==ownerId||!hot[0].equipment||
+         !sameEquipment(hot[0].equipment,beforeGear.equipment)||!stable())return null;
       // Save the one original true profile/ledger; do NOT invoke the old removal
       // closure here, or run ordinary leave/save after marking the file terminal.
       RoomRuntime.prototype.checkpointVisit.call(room,store as SqliteDb,ownerId);
       if(raw.run('UPDATE main.rooms SET world_tick=? WHERE id=? AND owner_id=? AND status=?',
         [tick,roomId,ownerId,RoomStatus.CLOSED]).changes!==1)return null;
       const saved=checkpointImage();
-      return saved&&saved.body.x===x&&saved.body.y===y&&nativeBagMatches(saved.bag)&&stable()&&
+      return saved&&saved.body.x===x&&saved.body.y===y&&actualProfileMatches(saved)&&
+        sameEquipment(saved.profile.equipment,beforeGear.equipment)&&nativeBagMatches(saved.bag)&&stable()&&
         lastNativeMember?.()===true&&readArrival()?.request===a.request&&ownsOriginalOrchardPrivateWorldRoot(token,'capture',world,raw)?
         Object.freeze({player:saved.image,arrival:originImage(a)}):null;
     }catch{return null;}
@@ -285,7 +339,8 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       const joined=RoomRuntime.prototype.joinOriginalOwnOrchardSelected.call(room,file,world,landing,{root:token,tick,snapshot});
       const next=checkpointImage(),member=nativeActor(),v=world.vitalsOf(ownerId),body=world.physics.bodies.get(ownerId);
       if(!joined.ok||!sameShot(snapshot,next?.body.snapshot??new Uint8Array())||next?.image!==playerImage||
-         !member||!v||v.downed||v.hp<=0||!body||body.x!==x||body.y!==y||body.z!==0||!nativeBagMatches(saved.bag)||!current())
+         !member||!next||!actualProfileMatches(next)||!v||v.downed||v.hp<=0||!body||body.x!==x||body.y!==y||body.z!==0||
+         !nativeBagMatches(saved.bag)||!current())
         return false;
       lastNativeMember=member;mounted=true;good=true;return true;
     }catch{return false;}
