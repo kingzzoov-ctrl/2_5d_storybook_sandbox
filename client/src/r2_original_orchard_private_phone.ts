@@ -1,7 +1,7 @@
 /** Explicitly selected own Orchard mobile entry bundle. Never imported by the
  * ordinary game. The protected composer serves it beside the same-origin WSS. */
 import {
-  ORCHARD_OWN_PHONE_INPUT,ORCHARD_OWN_WIDTH,ORCHARD_OWN_HEIGHT,equalOriginalOrchardOwnCommand,
+  ORCHARD_OWN_PHONE_INPUT,ORCHARD_OWN_WIDTH,ORCHARD_OWN_HEIGHT,ORCHARD_OWN_J_AFTERWORD,equalOriginalOrchardOwnCommand,
   originalOrchardPhoneRef,readOriginalOrchardOwnCommand,readOriginalOrchardPhoneOutput,
   type OrchardOwnCommand,type OrchardOwnDirection,type OrchardOwnPhoneView,type OrchardOwnWork,
 } from '../../shared/types/r2_original_orchard_private_play.ts';
@@ -271,10 +271,13 @@ function mount(root:HTMLElement){
         if(!target||target.ref!==message.ref||target.op!==message.op||
            (checked===null&&outstanding?.attemptEpoch!==message.epoch)){hideOwnDuty();s.close();return;}
         hideOwnDuty();
+        const ownFreshJWord=checked===null&&outstanding!==null&&outstanding.attemptEpoch===message.epoch&&
+          outstanding.command.op==='reserve-j'&&message.outcome==='committed'?message.jAfterwordFrame:undefined;
         checked=null;operationWaiting=false;
         const messages={committed:'已收到这一笔原操作。',historical:'查到这一笔旧收条，不代表此刻库存或到岗。',
           'not-run':'已确认这笔原操作未执行。',unconfirmed:'这笔原号仍待核，不要重做。'} as const;
-        status.textContent=messages[message.outcome];
+        status.textContent=messages[message.outcome]+(ownFreshJWord===undefined?'':
+          ' 禾子（本次原分签，原帧 '+ownFreshJWord+'）：'+ORCHARD_OWN_J_AFTERWORD);
         if(message.outcome!=='unconfirmed')forget(target);
       }
       render();

@@ -8,6 +8,7 @@ import type { bindOrchardOwnLocalFirstChapter } from '../quests/r2_orchard_first
 import type { bindOrchardOwnLocalTerraces } from './r2_orchard_terraces.ts';
 import type { bindOrchardOwnLocalMills } from './r2_orchard_mills.ts';
 import type { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
+import { isActualNewOriginalJReserveReply } from './r2_orchard_j_reservation.ts';
 import type { bindNativeOrchardMillProduct } from './r2_orchard_native_mill_product.ts';
 import type { bindOriginalOrchardK } from './r2_orchard_native_k_custody.ts';
 import type { bindOriginalKDrySeal } from './r2_original_orchard_k_dry_seal.ts';
@@ -15,6 +16,7 @@ import { bindOrchardOwnLocalWorkRoot, ownLocalWorkInt, ownLocalWorkReadStamp,
   type OrchardOwnLocalWorkSelection } from './r2_orchard_own_local_work_root.ts';
 
 type Mode='act'|'check'|'settle';
+type OriginalFreshJObserver=(receipt:unknown,request:string,frame:number)=>void;
 type Chapter<S>=Pick<ReturnType<typeof bindOrchardOwnLocalFirstChapter<S>>,'actions'|'readOwnLocalRequest'>;
 type Terraces<S>=Pick<ReturnType<typeof bindOrchardOwnLocalTerraces<S>>,'actions'|'readOwnRequest'>;
 type Brakes<S>=Pick<ReturnType<typeof bindOrchardOwnLocalMills<S>>,'actions'|'readOwnRequest'>;
@@ -188,7 +190,7 @@ export function bindOrchardOwnLocalChain<S>(host:OrchardOwnLocalChainHost<S>){
       default:return null;
     }
   }
-  function run(s:S,input:unknown,mode:Mode):OrchardOwnOutcome{
+  function run(s:S,input:unknown,mode:Mode,observeFreshJ?:OriginalFreshJObserver):OrchardOwnOutcome{
     if(busy)return unsure;
     busy=true;
     let called=false;
@@ -211,6 +213,13 @@ export function bindOrchardOwnLocalChain<S>(host:OrchardOwnLocalChainHost<S>){
       const r=mode==='act'?work(s,c,request):settle(s,c,request);
       if(!current())return unsure;
       const result=classify(c,r,mode,host.frame());
+      // Only the native original freshly made J reply has this WeakMap
+      // attribution. Neither a historical lookup nor a repeated reserve
+      // result may enter the optional original NPC word read.
+      try{
+        if(observeFreshJ&&mode==='act'&&c.op==='reserve-j'&&result==='committed'&&
+           isActualNewOriginalJReserveReply(db,r)&&current())observeFreshJ(r,request,pin!.frame);
+      }catch{/* Optional words never alter the original receipt. */}
       if(result!=='unconfirmed'||!isRow(r)||r.status!=='own-orchard-first-milestones'||chapterStep(c.op)===null)return result;
       // The old journal returns a milestone view, not a per-request token.
       // A fresh affirmative answer needs the exact native filed row as well.
@@ -221,7 +230,7 @@ export function bindOrchardOwnLocalChain<S>(host:OrchardOwnLocalChainHost<S>){
     finally{busy=false;}
   }
   return Object.freeze({
-    dispatchOwn:(s:S,c:unknown)=>run(s,c,'act'),
+    dispatchOwn:(s:S,c:unknown,observeFreshJ?:OriginalFreshJObserver)=>run(s,c,'act',observeFreshJ),
     readOwnResult:(s:S,c:unknown)=>run(s,c,'check'),
     // Caller has already positively pinned this exact existing native hold.
     // This path cannot dispatch a fresh attempt, even if the read stays unknown.

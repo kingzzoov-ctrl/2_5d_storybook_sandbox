@@ -56,7 +56,7 @@ export interface OriginalOwnOrchardPhoneNative<H extends object> {
   confirmsOwn(handle:H,binding:OriginalOwnOrchardPhoneBinding):boolean;
   readOwn(handle:H):OrchardOwnPhoneView|null;
   moveOwn(handle:H,direction:OrchardOwnDirection):void;
-  dispatchOwn(handle:H,command:OrchardOwnCommand):OrchardOwnOutcome;
+  dispatchOwn(handle:H,command:OrchardOwnCommand,observeFreshJ?:(frame:number)=>void):OrchardOwnOutcome;
   /** Only one positively server-proven no-work turn, read/recorded through
    * this actual selected owner. Not a receipt synthesized from absent SQL. */
   beginOriginalAttempt(handle:H,binding:OriginalOwnOrchardPhoneBinding,command:OrchardOwnCommand):boolean;
@@ -230,6 +230,8 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepa
     }
     const command=message.command;
     let result:OrchardOwnOutcome,alreadyProvedNoWork=false;
+    // Ephemeral this exact direct ACT only, never a native lookup/cache.
+    const jWord:{fresh:number|null;confirmed:number|null}={fresh:null,confirmed:null};
     if(message.kind==='check'){
       // The browser's old epoch is only a selector for an exact server
       // receipt. The actual current C/H and native reader still own it.
@@ -260,7 +262,9 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepa
         // Do not suppress a positively read original historical receipt.
         const old=outcome(native.readOwnResult(h,command,l.epoch));
         result=old==='committed'||old==='historical'?old:'not-run';
-      }else try{result=outcome(native.dispatchOwn(h,command));}catch{result='unconfirmed';}
+      }else try{result=outcome(native.dispatchOwn(h,command,command.op==='reserve-j'?frame=>{
+        if(Number.isSafeInteger(frame)&&frame>=0)jWord.fresh=frame;
+      }:undefined));}catch{result='unconfirmed';}
     }
     if(result!=='unconfirmed'){
       // No SQL/historical receipt alone releases a retained live attempt.
@@ -270,6 +274,8 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepa
       const samePending=l.pending!==null&&equalOriginalOrchardOwnCommand(l.pending,command);
       const nativeHeld=now?.held!==null&&now?.held!==undefined&&equalOriginalOrchardOwnCommand(now.held,command);
       if(nativeHeld||(samePending&&(!now||now.held!==null)))result='unconfirmed';
+      else if(result==='committed'&&message.kind==='act'&&command.op==='reserve-j'&&jWord.fresh!==null&&
+          now?.frame===jWord.fresh&&now.held===null)jWord.confirmed=jWord.fresh;
       else if(result==='not-run'&&message.kind!=='check'&&!alreadyProvedNoWork){
         // Before replying, retain the exact actual denial. A lost result
         // may be read on a real later C/H; it must never rerun this action.
@@ -286,7 +292,8 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepa
     }
     if(result!=='unconfirmed'&&l.pending&&equalOriginalOrchardOwnCommand(l.pending,command))l.pending=null;
     return emit(l,peer,{type:ORCHARD_OWN_PHONE_OUTPUT,epoch:l.epoch,kind:'result',
-      ref:command.ref,op:command.op,outcome:result})&&pushView(l,peer);
+      ref:command.ref,op:command.op,outcome:result,
+      ...(jWord.confirmed!==null&&result==='committed'?{jAfterwordFrame:jWord.confirmed}:{})})&&pushView(l,peer);
   }
   if(!transport.bindConsumer({
     acceptedBefore101(opening){

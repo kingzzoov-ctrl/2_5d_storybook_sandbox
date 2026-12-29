@@ -4,6 +4,9 @@ export const ORCHARD_OWN_LOCAL_EDITION='orchard-valley-own-local-cold@1';
 export const ORCHARD_OWN_LOCAL_VISIT=2 as const; // Original ledger shape, not a crossing or earlier visit.
 export const ORCHARD_OWN_PHONE_INPUT='r2-original-own-orchard-input@1';
 export const ORCHARD_OWN_PHONE_OUTPUT='r2-original-own-orchard-output@1';
+// The one already authored and previously published #943 J receipt sentence.
+// This is only a display word, never a role or receipt authority.
+export const ORCHARD_OWN_J_AFTERWORD='这是你的原分签，留种袋量不算西、东两磨的进料。';
 export const ORCHARD_OWN_WIDTH=48,ORCHARD_OWN_HEIGHT=30;
 const dir=['north','east','south','west'] as const;
 const plain=['file-g','observe-h','observe-f','brake-m','brake-n','file-survey','take-first-wheat',
@@ -45,7 +48,7 @@ export type OrchardOwnPhoneInput=Readonly<{type:typeof ORCHARD_OWN_PHONE_INPUT;k
     {kind:'check';command:OrchardOwnCommand;attemptEpoch:string|null}))>;
 export type OrchardOwnPhoneOutput=Readonly<{type:typeof ORCHARD_OWN_PHONE_OUTPUT;epoch:string}&(
   {kind:'view';view:OrchardOwnPhoneView}|{kind:'wait'}|
-  {kind:'result';ref:string;op:OrchardOwnOperation;outcome:OrchardOwnOutcome})>;
+  {kind:'result';ref:string;op:OrchardOwnOperation;outcome:OrchardOwnOutcome;jAfterwordFrame?:number})>;
 
 function keys(x:Record<string,unknown>,expected:readonly string[]){
   const present=Object.keys(x);
@@ -183,8 +186,12 @@ export function readOriginalOrchardPhoneOutput(raw:unknown):OrchardOwnPhoneOutpu
     const view=readOriginalOrchardPhoneView(a.view);
     if(view)return Object.freeze({...envelope,kind:'view',view});
   }
-  if(a.kind==='result'&&keys(a,[...base,'ref','op','outcome'])&&originalOrchardPhoneRef(a.ref)&&
-     isOp(a.op)&&member(a.outcome,statuses))
-    return Object.freeze({...envelope,kind:'result',ref:a.ref,op:a.op,outcome:a.outcome});
+  if(a.kind==='result'&&originalOrchardPhoneRef(a.ref)&&isOp(a.op)&&member(a.outcome,statuses)){
+    const result={...envelope,kind:'result' as const,ref:a.ref,op:a.op,outcome:a.outcome};
+    if(keys(a,[...base,'ref','op','outcome']))return Object.freeze(result);
+    if(keys(a,[...base,'ref','op','outcome','jAfterwordFrame'])&&a.op==='reserve-j'&&
+       a.outcome==='committed'&&natural(a.jAfterwordFrame))
+      return Object.freeze({...result,jAfterwordFrame:a.jAfterwordFrame});
+  }
   return null;
 }

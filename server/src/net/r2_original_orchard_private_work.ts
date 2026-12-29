@@ -1,7 +1,7 @@
 /** Complete selected own-local Orchard work. The leaves here are the original
  * native writers/readers, all bound to one genuine A file, actual Room, World
  * and live phone H. No generic area/transport, old-file or startup entry. */
-import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,equalOriginalOrchardOwnCommand,
+import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,ORCHARD_OWN_J_AFTERWORD,equalOriginalOrchardOwnCommand,
   readOriginalOrchardOwnCommand,type OrchardOwnCommand,type OrchardOwnOutcome,
   type OrchardOwnDutyDesk,type OrchardOwnDutyStatus,type OrchardOwnDutyView } from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { WorldSim } from '../sim/world_sim.ts';
@@ -17,6 +17,8 @@ import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile } fr
 import { observePlayerLedger,RoomRole,RoomStatus } from '../db/repo.ts';
 import { dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
+import { isActualNewOriginalJReserveReply } from './r2_orchard_j_reservation.ts';
+import { r2RegionalResidentLifeFor } from '../npc/r2_regional_resident_life_content.ts';
 import { bindNativeOrchardMillProduct } from './r2_orchard_native_mill_product.ts';
 import { bindOriginalOrchardK } from './r2_orchard_native_k_custody.ts';
 import { bindOriginalKDrySeal,ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL,type OriginalKDryRoot } from './r2_original_orchard_k_dry_seal.ts';
@@ -214,6 +216,42 @@ export function bindOriginalOrchardPrivateWork(scope:OriginalOwnOrchardNativeSco
     const known=flight,p=pin(h);
     return p?Object.freeze({...p,current:()=>flight===known&&p.current()}):null;
   }
+  /** One optional #943 afterword, from the actual newly successful reserve.
+   * Same genuine selected File/Room, H, original listener foot and native
+   * resident on both sides; never redispatch work or read an old receipt. */
+  function pinFreshJListener(h:H,c:OrchardOwnCommand){
+    try{
+      const mounted=residents,p=pinCommand(h,'act',c),foot=geometry.pinOwnStationFoot(ownerId,'J'),
+        body=world.physics.bodies.get(ownerId);
+      if(c.op!=='reserve-j'||!mounted||!p||!foot||!body||foot.frame!==p.frame)return null;
+      const current=()=>ready()&&free()&&phase()==='idle'&&p.current()&&foot.current()&&
+        world.physics.bodies.get(ownerId)===body&&residents===mounted&&world.frame===p.frame;
+      if(!current())return null;
+      function afterword(receipt:unknown,request:string,frame:number):number|null{
+        try{
+          if(frame!==p!.frame||!current()||!isActualNewOriginalJReserveReply(raw,receipt)||
+             typeof receipt!=='object'||receipt===null)return null;
+          const r=receipt as Readonly<Record<string,unknown>>;
+          if(r.status!=='own-orchard-j-reservation'||r.state!=='reserved'||r.request!==request||
+             r.visit!==visit||r.frame!==frame||r.releaseRequest!==null)return null;
+          const duty=mounted!.readOwnedShiftConversation(h,'farm',ownerId,visit);
+          if(!duty||duty.status!=='on-duty'||duty.desk!=='farm'||duty.personId!=='r2-orchard-hezi'||
+             duty.revision!==1||duty.visit!==visit||duty.frame!==frame||!current())return null;
+          const speaker=mounted!.finalShiftConversation(duty,body!);
+          if(!speaker||speaker.id!==duty.personId||!current())return null;
+          const regional=r2RegionalResidentLifeFor(ORCHARD_CHAPTER,ORCHARD_MAP),site=ORCHARD_SITES.farmLedger;
+          const card=regional?.rows.find(r=>r.role==='orchard-grain-keeper'&&r.person===speaker.id);
+          return regional?.provenance==='original-seasonal-roster-only'&&card&&card.name===speaker.name&&
+            card.name==='禾子'&&card.clock==='original-orchard-shift'&&card.task==='stage-two-loads'&&
+            card.listener[0]===ORCHARD_NODES.farm[0]&&card.listener[1]===ORCHARD_NODES.farm[1]&&
+            card.post[0]===Math.floor(duty.x)&&card.post[1]===Math.floor(duty.y)&&
+            card.fixture[0]===site.at[0]&&card.fixture[1]===site.at[1]&&card.fixture[2]===site.obj&&
+            card.afterOwnProof===ORCHARD_OWN_J_AFTERWORD&&current()?frame:null;
+        }catch{return null;}
+      }
+      return Object.freeze({current,afterword});
+    }catch{return null;}
+  }
   function heldFor(h:H):OrchardOwnCommand|null|'unknown'{
     if(poisoned||!seatOf(h,'idle'))return 'unknown';
     return nativeHeld;
@@ -400,15 +438,25 @@ export function bindOriginalOrchardPrivateWork(scope:OriginalOwnOrchardNativeSco
   function mayBeginNativeAction(h:H,c:OrchardOwnCommand){
     return mayAdvanceNativeWork()&&!!readOriginalOrchardOwnCommand(c)&&!!pin(h);
   }
-  function run(h:H,c:OrchardOwnCommand,mode:Mode):OrchardOwnOutcome{
+  function run(h:H,c:OrchardOwnCommand,mode:Mode,observeFreshJ?:(frame:number)=>void):OrchardOwnOutcome{
     if(!ready()||!phone||flight||!seatOf(h,'idle')||!readOriginalOrchardOwnCommand(c))return unsure;
     if(mode==='act'&&!free())return unsure;
     if(mode==='settle'&&(poisoned||!nativeHeld||!equalOriginalOrchardOwnCommand(nativeHeld,c)))return unsure;
     const next=Object.freeze({h,command:Object.freeze({...c}),mode});
     flight=next;
     try{
-      const result=mode==='act'?phone.dispatchOwn(h,c):mode==='check'?phone.readOwnResult(h,c):phone.settleHeld(h,c);
-      return !poisoned&&flight===next&&seatOf(h,'idle')?result:unsure;
+      const listener=mode==='act'&&c.op==='reserve-j'&&observeFreshJ?pinFreshJListener(h,c):null;
+      const word:{frame:number|null}={frame:null};
+      const result=mode==='act'?phone.dispatchOwn(h,c,listener?(receipt,request,frame)=>{
+        word.frame=listener.afterword(receipt,request,frame);
+      }:undefined):mode==='check'?phone.readOwnResult(h,c):phone.settleHeld(h,c);
+      if(!poisoned&&flight===next&&seatOf(h,'idle')){
+        try{
+          if(result==='committed'&&listener&&word.frame!==null&&listener.current())observeFreshJ?.(word.frame);
+        }catch{/* Display cannot change the old result. */}
+        return result;
+      }
+      return unsure;
     }catch{return unsure;}
     finally{if(flight===next)flight=null;else poisoned=true;}
   }
@@ -425,7 +473,7 @@ export function bindOriginalOrchardPrivateWork(scope:OriginalOwnOrchardNativeSco
     ready,mayAdvanceNativeWork,mayBeginNativeAction,
     readOwnStage:(s:H)=>ready()&&!flight?phone?.readOwnStage(s)??null:null,
     readOwnDuty,
-    dispatchOwn:(s:H,c:OrchardOwnCommand)=>run(s,c,'act'),
+    dispatchOwn:(s:H,c:OrchardOwnCommand,observeFreshJ?:(frame:number)=>void)=>run(s,c,'act',observeFreshJ),
     readOwnResult:(s:H,c:OrchardOwnCommand)=>run(s,c,'check'),
     finishOriginalHeld:(s:H,c:OrchardOwnCommand)=>run(s,c,'settle'),
     captureTerrainInOwnerRoot:(root:object)=>canCapture(root)?terrain.captureInOwnerRoot(root,clock.nowMs()):null,
