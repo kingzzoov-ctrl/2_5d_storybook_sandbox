@@ -1,5 +1,8 @@
 /** Optional private J reservation. It holds existing units, never adds or removes them. */
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { isOriginalOrchardPrivateNativeRaw, type SqlConnection } from '../db/driver.sqlite.ts';
+import { ownsOriginalOrchardPrivateWorldRoot, readOriginalOrchardPrivateFile, type OriginalOrchardPrivateFile } from '../db/r2_original_orchard_private_file.ts';
+import type { RoomRuntime } from './room.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import { createHash } from 'node:crypto';
 import type { OrchardPrivateCropPhase } from './r2_orchard_private_crop_checkpoint.ts';
@@ -28,7 +31,8 @@ type Source<S>=Readonly<{
   keeper(s:S,root:object):Keeper|null;
   cropBusy():boolean;
   pause(value:boolean):void;
-  privateCold?:Readonly<{actorId:string;visit:2;mayRead():boolean;owns(root:object,phase:OrchardPrivateCropPhase):boolean}>;
+  privateCold?:Readonly<{file:OriginalOrchardPrivateFile;room:RoomRuntime;world:WorldSim;
+    actorId:string;visit:2;mayRead():boolean;owns(root:object,phase:OrchardPrivateCropPhase):boolean}>;
 }>;
 const table='r2_orchard_j_first_grain_reservation_v1';
 const liveIndex='r2_orchard_j_one_current_v1';
@@ -85,7 +89,43 @@ const reply=(h:Header)=>Object.freeze({status:'own-orchard-j-reservation' as con
 
 export function bindOrchardJReservation<S>(host:Source<S>){
   const {db,room,installation}=host;
+  const chosen=host.privateCold,ownerFile=chosen?.file;
+  const fileView=ownerFile===undefined?null:readOriginalOrchardPrivateFile(ownerFile);
+  const selectedFile=()=>!!chosen&&Object.isFrozen(chosen)&&chosen.visit===2&&host.privateCold===chosen&&ownerFile!==undefined&&
+    chosen.file===ownerFile&&!!fileView&&readOriginalOrchardPrivateFile(ownerFile)===fileView&&fileView.raw===db&&
+    isOriginalOrchardPrivateNativeRaw(db)&&fileView.installation===installation&&fileView.roomId===room&&
+    fileView.ownerId===chosen.actorId&&chosen.room.id===room&&chosen.world.roomId===room;
+  const installing=(phase:'idle'|'active')=>!!chosen&&selectedFile()&&
+    fileView?.installingRoomCurrent(chosen.room,chosen.world,phase)===true;
+  if(chosen&&(!selectedFile()||!(fileView?.ownsRoom(chosen.room,chosen.world)===true||installing('idle'))))
+    throw Error('Private Orchard J requires the actual selected native file and original Room');
+  const coldOwns=(root:object,phase:OrchardPrivateCropPhase)=>!!chosen&&!!fileView&&selectedFile()&&
+    fileView.ownsRoom(chosen.room,chosen.world)&&ownsOriginalOrchardPrivateWorldRoot(root,phase,chosen.world,db)&&
+    chosen.owns(root,phase)===true&&selectedFile()&&fileView.ownsRoom(chosen.room,chosen.world)&&
+    ownsOriginalOrchardPrivateWorldRoot(root,phase,chosen.world,db);
+  const coldReadable=()=>!!chosen&&!!fileView&&selectedFile()&&fileView.ownsRoom(chosen.room,chosen.world)&&
+    fileView.current('idle')&&chosen.mayRead()===true&&selectedFile()&&fileView.current('idle');
   const idle=()=>dawnCreekTransactionState(db)==='idle',active=()=>dawnCreekTransactionState(db)==='active';
+  // Ordinary selected J business must not use an unpublished terminal
+  // body or a structural caller callback. Cold history remains separate.
+  function liveBusinessPin(){
+    if(!chosen||!fileView||!selectedFile())return null;
+    const nativePhase=dawnCreekTransactionState(db),store=chosen.room.db;
+    if((nativePhase!=='idle'&&nativePhase!=='active')||!store)return null;
+    const body=chosen.room.pinOriginalDetachedLowlandsActor(store,chosen.world,chosen.actorId);
+    const current=()=>selectedFile()&&fileView.ownsRoom(chosen.room,chosen.world)&&fileView.current(nativePhase)&&
+      dawnCreekTransactionState(db)===nativePhase&&body?.()===true;
+    return current()?current:null;
+  }
+  function businessSeat(s:S,recovery:boolean){
+    if(!chosen)return host.current(s,recovery);
+    const current=liveBusinessPin();
+    if(!current)return null;
+    const a=host.current(s,recovery);
+    return a?.actorId===chosen.actorId&&a.visit===2&&current()?a:null;
+  }
+  const businessRow=(a:Seat)=>!chosen||
+    a.actorId===chosen.actorId&&a.visit===2&&liveBusinessPin()!==null;
   let busy=false,held:Pending|undefined,root:object|undefined,schemaPin:string|undefined;
   const schemaMatch='name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE=?';
   const schemaKeys=[table,liveIndex,table];
@@ -102,11 +142,12 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     return JSON.stringify(rows.map(row=>[row.name,row.rootpage]));
   }
   function install(){
-    if(!active()||shadow())throw Error('Missing original Orchard installation root or shadowed J schema');
+    if(!active()||shadow()||(chosen&&!installing('active')))
+      throw Error('Missing original Orchard installation root or shadowed J schema');
     db.exec(`CREATE TABLE main.${table}${tableBody};
       CREATE UNIQUE INDEX main.${liveIndex}${indexBody}`);
     schemaPin=schemaIdentity();
-    if(schemaPin===undefined||!active())throw Error('Unconfirmed original J schema');
+    if(schemaPin===undefined||!active()||(chosen&&!installing('active')))throw Error('Unconfirmed original J schema');
   }
   function requireOriginalSchema(){
     if(schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Original J schema changed');
@@ -134,7 +175,7 @@ export function bindOrchardJReservation<S>(host:Source<S>){
   // or grain reissuance occurs, nor can an old edition reach these methods.
   function readPrivateCold(root:object,phase:OrchardPrivateCropPhase,verifyCropStock:(j:JStock)=>boolean){
     const cold=host.privateCold;
-    const known=()=>!!cold&&!busy&&!held&&!rootBusy()&&active()&&cold.owns(root,phase)===true;
+    const known=()=>!!cold&&!busy&&!held&&!rootBusy()&&active()&&coldOwns(root,phase);
     if(!known()||!cold)return null;
     const schema=schemaIdentity();
     if(schema===undefined||(phase==='capture'?schemaPin!==schema:schemaPin!==undefined))return null;
@@ -178,22 +219,22 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     host.pause(false);
     return committed?reply(c.after):deny('orchard-j-reservation-rolled-back');
   }
-  function ownsActiveRoot(raw:object){return schemaPin!==undefined&&busy&&root===raw&&active();}
+  function ownsActiveRoot(raw:object){return schemaPin!==undefined&&busy&&root===raw&&active()&&(!chosen||liveBusinessPin()!==null);}
   /** Only a separately approved private mill root calls this, never the
    * player's reservation lookup or an old inactive row. */
   function readInOwnedMillRoot(a:Seat,request:string){
-    if(!active()||busy||held||!key(request))return null;
+    if(!active()||busy||held||!key(request)||!businessRow(a))return null;
     const r=read(a);
-    if(!r||r.request!==request||r.release!==null)return null;
+    if(!r||r.request!==request||r.release!==null||!businessRow(a))return null;
     return originalProjection(a,r);
   }
   /** Internally gated by the Orchard chapter reader, never a stock grant.
    * The first acknowledgement needs an active J row. A later proof may
    * refer to exactly that prior row and distinguish its actual release. */
   function readForOwnedChapter(a:Seat,request?:string){
-    if(!active()||busy||held||(request!==undefined&&!key(request)))return null;
+    if(!active()||busy||held||(request!==undefined&&!key(request))||!businessRow(a))return null;
     const r=read(a,request);
-    if(!r||(request===undefined?r.release!==null:r.request!==request))return null;
+    if(!r||(request===undefined?r.release!==null:r.request!==request)||!businessRow(a))return null;
     return originalProjection(a,r);
   }
   function originalProjection(a:Seat,r:Header){
@@ -206,8 +247,10 @@ export function bindOrchardJReservation<S>(host:Source<S>){
       seed:r.units[4]!});
   }
   function reservedForSow(a:Seat){
-    if(!active()||held||busy)throw Error('Unknown J allocation boundary');
-    return read(a)?.units??null;
+    if(!active()||held||busy||!businessRow(a))throw Error('Unknown J allocation boundary');
+    const units=read(a)?.units??null;
+    if(!businessRow(a))throw Error('Changed selected J allocation boundary');
+    return units;
   }
   function mutate(s:S,request:unknown,releasing:boolean,targetRequest?:unknown){
     if(held)return unknown();
@@ -217,9 +260,9 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     busy=true;
     const attempt:{pending?:Pending}={};
     try {
-      const a=host.current(s,false);
+      const a=businessSeat(s,false);
       if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
-      const current=()=>active()&&sameSeat(host.current(s,false),a);
+      const current=()=>active()&&sameSeat(businessSeat(s,false),a);
       const out=db.transaction(()=>{
         if(!current())return deny('no-own-orchard-visit');
         const before=read(a);
@@ -269,10 +312,10 @@ export function bindOrchardJReservation<S>(host:Source<S>){
       });
       root=undefined;
       const c=attempt.pending;
-      if(!c)return idle()&&sameSeat(host.current(s,false),a)?out:deny('orchard-j-unavailable');
+      if(!c)return idle()&&sameSeat(businessSeat(s,false),a)?out:deny('orchard-j-unavailable');
       held=c;
       host.pause(true);
-      const settled=finish(c,b=>sameSeat(host.current(s,true),b));
+      const settled=finish(c,b=>sameSeat(businessSeat(s,true),b));
       if(!releasing&&c.before===null&&settled.status==='own-orchard-j-reservation'&&settled.state==='reserved')
         actualNewReserveReads.set(settled,db);
       return settled;
@@ -285,36 +328,43 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     if(schemaPin===undefined||held||busy||host.cropBusy()||!idle()||!key(request))return deny('orchard-j-unavailable');
     busy=true;
     try {
-      const a=host.current(s,false),r=a&&read(a,request);
-      return r&&(request===r.request||request===r.release)&&idle()&&sameSeat(host.current(s,false),r)
+      const a=businessSeat(s,false),r=a&&read(a,request);
+      return r&&(request===r.request||request===r.release)&&idle()&&sameSeat(businessSeat(s,false),r)
         ?reply(r):deny('no-own-orchard-j-reservation');
     }catch{return deny('orchard-j-unavailable');}finally{busy=false;}
   }
   function readPrivateOwnCurrent(s:S){
     const selected=host.privateCold;
-    if(!selected||busy||held||host.cropBusy()||!idle()||!selected.mayRead())return null;
+    if(!selected||busy||held||host.cropBusy()||!idle()||!coldReadable())return null;
     busy=true;
     try{
-      const a=host.current(s,false);
+      const a=businessSeat(s,false);
       if(a?.actorId!==selected.actorId||a.visit!==selected.visit)return null;
       const r=read(a);
-      return r&&r.release===null&&sameSeat(host.current(s,false),a)&&idle()&&selected.mayRead()?reply(r):null;
+      return r&&r.release===null&&sameSeat(businessSeat(s,false),a)&&idle()&&coldReadable()?reply(r):null;
     }catch{return null;}finally{busy=false;}
   }
   function reconcile(s:S,request:unknown){
     const c=held;
     if(!c||busy||request!==c.request)return deny('no-held-orchard-j-reservation');
     busy=true;
-    try{return finish(c,a=>sameSeat(host.current(s,true),a));}
+    try{return finish(c,a=>sameSeat(businessSeat(s,true),a));}
     catch{return unknown();}finally{busy=false;}
   }
   function settleRevoked(actor:string,visit:number,verified:()=>boolean){
     const c=held;
-    if(!c||busy||c.after.actorId!==actor||c.after.visit!==visit)return false;
+    if(!c||busy||c.after.actorId!==actor||c.after.visit!==visit||!businessRow(c.after))return false;
     busy=true;
-    try{finish(c,verified);return !held;}catch{return false;}finally{busy=false;}
+    try{finish(c,chosen?()=>businessRow(c.after)&&verified()&&businessRow(c.after):verified);return !held;}
+    catch{return false;}finally{busy=false;}
   }
-  return {install,ownsActiveRoot,readInOwnedMillRoot,readForOwnedChapter,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
+  return {install,ownsActiveRoot,readInOwnedMillRoot,readForOwnedChapter,reservedForSow,
+    hidesFreeStock:(a:Seat)=>{
+      if(!chosen)return read(a)?.release===null;
+      if(!businessRow(a))return true;
+      const hidden=read(a)?.release===null;
+      return !businessRow(a)||hidden;
+    },
     ...(host.privateCold?{privateCold:Object.freeze({read:readPrivateCold,reopen:reopenPrivateCold,current:readPrivateOwnCurrent})}:{}),
     busy:()=>busy,held:()=>held!==undefined,reconcile,settleRevoked,
     actions:Object.freeze({reserve:(s:S,request:string)=>mutate(s,request,false),
