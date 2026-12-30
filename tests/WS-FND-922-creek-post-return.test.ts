@@ -22,14 +22,15 @@ function desk(path: string) {
   try {
     const db = file.connection();
     const body = { id: actor, x: px + .5, y: py + .5, z: 0, vz: 0, radius: RADIUS_PLAYER,
-      state: BodyState.NORMAL, carriedBy: null, carrying: null as string | null };
+      state: BodyState.NORMAL as BodyState, carriedBy: null, carrying: null as string | null };
+    const bodies = new Map([[actor, body], ['other', { ...body, id: 'other' }]]);
     const flags = { work: true, wet: false, down: false, loseAck: false, jumpOnWrite: false };
     const markers = new Map<string, number>();
     const world = {
       roomId: 'r2:creek:post922', worldSeed: 0x7258, frame: 1, sizeCells: 96, terrainCollision: true,
-      playerPosition: (a: string) => a === actor ? body : null, bodyStateOf: () => body.state,
-      isPlayerAfk: () => false, vitalsOf: () => ({ hp: 4, downed: flags.down }),
-      physics: { bodies: new Map([[actor, body]]), isBlockedAt: () => false, groundZAt: () => 0 },
+      playerPosition: (a: string) => bodies.get(a) ?? null, bodyStateOf: (a: string) => bodies.get(a)?.state,
+      isPlayerAfk: (a: string) => bodies.get(a)?.state === BodyState.AFK_SHIELD, vitalsOf: () => ({ hp: 4, downed: flags.down }),
+      physics: { bodies, isBlockedAt: () => false, groundZAt: () => 0 },
       grid: { fieldsAt: (x: number, y: number) => ({ elev: Elevation.GROUND, floor: 2, base: BaseFluid.GRASS,
         obj: markers.get(x + ',' + y) ?? 0, wire: 0, meta: 0 }), isSolidAt: () => false },
       setCell: (x: number, y: number, t: { obj: number }) => markers.set(x + ',' + y, t.obj),
@@ -41,7 +42,7 @@ function desk(path: string) {
     const changes = () => db.get('SELECT total_changes() AS n', [])?.n;
     const post = mountFormalCreekPost<string>(db, scope, world, {
       opened: () => ({ db, scope, world }),
-      seatOf: s => s === actor ? { actorId: actor, scope } : null,
+      seatOf: s => bodies.has(s) ? { actorId: s, scope } : null,
       installationApproved: () => flags.work, ownCourierAccepted: () => flags.work,
       authorizeOriginalSluiceReclaim: () => false,
       pinOriginalIntakeReturn: () => inside => {
@@ -85,14 +86,17 @@ test('FND922-1 丢回执后重开同档，空手本身不是退件凭据，按�
     eq(seq, 1);
     p.flags.work = false;
     p.flags.down = true; // 退回托管件不要求能工作。
+    p.body.state = BodyState.GHOST_BUBBLE;
     p.flags.loseAck = true;
     eq(p.actions.return(actor, seq), { status: 'denied', reason: 'post-return-commit-unconfirmed' });
     eq(p.phase(seq), 'returned', '原权限已撤仍能归还，提交后失去本人核验');
     const next = reopen();
     next.flags.work = false;
-    next.flags.down = true;
+    next.body.state = BodyState.AFK_SHIELD;
     const start = next.changes();
-    eq(next.actions.return('other', seq).status, 'denied');
+    eq(next.actions.read('other').status, 'own-registered-post', '另一人也有本房席位');
+    eq(next.actions.return('other', seq).status, 'denied', '同处原台的另一人不能查本人的单');
+    eq(next.actions.return('absent', seq).status, 'denied');
     eq(next.actions.return(actor, seq + 1).status, 'denied');
     eq(next.db.transaction(() => next.actions.return(actor, seq)).status, 'denied');
     const history = { status: 'already-returned-original-post', returnedSeq: seq } as const;
