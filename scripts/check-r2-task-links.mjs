@@ -35,7 +35,7 @@ function checkReferences(file, page) {
         }
         // Only the task IDs and source line ranges have a defined format here.
         // Leave free-form GitHub heading slugs to the manual review.
-        if (!/^(?:r2-|L\d)/i.test(fragment)) continue;
+        if (!/^(?:r2-|end-\d|L\d)/i.test(fragment)) continue;
         if (!linesByFile.has(target.href)) {
           linesByFile.set(target.href, readFileSync(target, 'utf8').replace(/\n$/, '').split('\n'));
         }
@@ -44,7 +44,7 @@ function checkReferences(file, page) {
         if (range) {
           const first = Number(range[1]), last = Number(range[2] ?? range[1]);
           requireLink(first > 0 && last >= first && last <= lines.length, where, '源码行号越界或倒序');
-        } else if (/^r2-/i.test(fragment)) {
+        } else if (/^(?:r2-|end-\d)/i.test(fragment)) {
           const found = lines.filter(s => s.trim().toLowerCase() === '## ' + fragment.toLowerCase() ||
             s.includes('name="' + fragment + '"'));
           requireLink(found.length === 1, where, '任务锚点缺失或重复');
@@ -75,6 +75,24 @@ const boxes = [...board.matchAll(/^- \[[ x]\] /gm)].length;
 requireLink(common === 3, 'R2-TASK-BOARD.md', '请核对提交前的三项检查');
 requireLink(boxes === tasks.size + common, 'R2-TASK-BOARD.md', '有勾选框未对应编号任务或提交前检查');
 const doneCount = [...tasks.values()].filter(task => task.done).length;
+
+// The closeout table uses status columns, not R2 checkboxes. Don't infer
+// completion from its wording or add it to the R2 denominator.
+const closeout = read('END-EXECUTION.md');
+checkReferences('END-EXECUTION.md', closeout);
+const owners = [...board.matchAll(/^\|\s*(END-\d+)\s*\|/gm)].map(m => m[1]);
+const index = [...closeout.matchAll(/^\| \[(END-\d+)\]\(#(end-\d+)\)/gm)];
+const pages = closeout.split(/^## /m).slice(1);
+requireLink(owners.length > 0 && owners.length === new Set(owners).size, 'END', '收尾认领行缺失或重复');
+requireLink(index.length === owners.length && pages.length === owners.length, 'END', '收尾认领、索引和分节数不一致');
+for (const id of owners) {
+  const page = pages.find(p => p.split('\n', 1)[0].trim() === id);
+  requireLink(index.some(([, label, slug]) => label === id && slug === id.toLowerCase()), id, '收尾索引目标有误');
+  requireLink(page, id, '收尾分节缺失');
+  if (!page) continue;
+  const steps = Array.from(page.matchAll(/^(\d+)\. /gm), m => Number(m[1]));
+  requireLink(steps.length >= 3 && steps.every((n, i) => n === i + 1), id, '收尾步骤不足或序号不连续');
+}
 
 const cards = new Map();
 for (const file of readdirSync(docs).filter(n => /^R2-STEPS-.*\.md$/.test(n))) {
@@ -113,6 +131,7 @@ for (const [id, { line, done, anchor }] of tasks) {
   const steps = Array.from(section.matchAll(/^(\d+)\. /gm), m => Number(m[1]));
   requireLink(steps.length >= 3 && steps.every((n, i) => n === i + 1), id, '步骤不足或序号不连续');
 }
+console.log('另计 END 收尾认领行 %d，索引 %d，分节 %d', owners.length, index.length, pages.length);
 console.log('编号任务已勾 %d，未勾 %d，另有提交前检查 %d，勾选框共 %d',
   doneCount, tasks.size - doneCount, common, boxes);
 console.log('R2 认领行 %d，索引 %d，卡片 %d，本地链接 %d，发现 %d 处问题',
