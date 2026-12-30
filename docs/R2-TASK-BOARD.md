@@ -102,7 +102,7 @@
 
 END-07 报告纠错 · [#1246](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1246) 已合 `15a8965d`。仅修正文案并补反例。三项分类仍待裁决，登记表、严格模式、计数和退出码未改。
 
-G92 居民名牌 · 12-30 09:40（UTC+8） · Codex 在 `fix/g92-resident-plates` 接手主角身体避让。基线 `15a8965d`，涉及 `stage/nameplates.ts`、`three/boot.ts` 名牌队列和 891 判据。保留 END-02 的样式与 END-03 的操作入口。
+G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:10（UTC+8） · Codex 在 `fix/g92-resident-plates` 交主角身体避让，visit_review 核至 `494e2f3b`，bench_review 核至 `cfc0ae46`，均静审通过，未实测。基线 `15a8965d`，涉及 `stage/nameplates.ts`、`three/boot.ts` 名牌队列和 891 判据。保留 END-02 的样式与 END-03 的操作入口。
 
 ## 当前六路认领
 
