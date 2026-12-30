@@ -107,6 +107,8 @@ G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:
 
 G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清主角) · 12-30 10:20（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 交居民前景处理，visit_review 静审通过 `401b6c9c`，已合 [#1249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1249) `c6911510`，未实测。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
 
+G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` 交[重连后的居民表与校时](WS-12-client-net-wiring.md#重连后的居民表与校时)。session_review 静审通过 `9cce42b3`，visit_review 复核至 `724fd3e9`，未执行测试。基线 `82673ca5`，同步至 `06f57732`，只改 `client/src/net/session.ts`、`tests/WS-12.test.ts` 和对应文档。保留 END-03 的界面和 END-06 的六步体验分工。
+
 ## 当前六路认领
 
 **12-30 17:52（UTC+8）｜核对实际 GitHub 主干 [#1263](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1263) `82673ca5`（外部溪湾河狸原批次及其判据）：** 云缆本人原空检具完整地方链 18 源码目标（16 新叶、2 共享现存文件）已交并独立联审冻结；实际 70 个完整原始源码/文档及17个真实不存在路径重算 Git blob 和 UTF-8，最终 18 全量后像及共享文件 14+28 完整正反补丁确证。真实同人原双牌各亲读/手选、湾标、原台签回且另行归还、同档冷续作；空包不发物，修正无发物专档误读未安装表，手机已知非移动回执保持原帧。静态依赖无缺失；非编译、非测试、非可玩验收。原 #711 首入原七件批准后独立复核现有取得候选范围通过；云缆、潮盐、木剑三包共享 Room/Driver 实际重叠，须等 END-04/05 真交接、依最新原生端口逐包重锚独审后正常合并，不直接串贴旧全文件。原炼金仍待 END-03。三包尚无运行源码合入，本组未占 Work/Codex、未测试/构建/安装/启用/美术/部署；编号 9/58，另3检查未勾，普通 R2 0/9，两整包暂停。
@@ -124,7 +126,7 @@ G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清�
 
 以下为 15:06 已交作者交接及其之前的历史快照，不表示现在施工。
 
-[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · 12-30 17:36（UTC+8） · Codex 在 `fix/cmb03-original-rack` 交[河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)。water_review 核 `2abc6ee2`、cold_review 核 `978ebcf8`、bench_review 核至 `93a5ada8` 均静审通过。未执行测试。基线 `c6911510`，同步至 `79468222`，限 `sim/r2_creek_beaver_shore.ts`、专用判据与文档。不改选线、回窝暂存、供水、工坊、数据库驱动和房间入口。
+[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · 12-30 17:36（UTC+8） · Codex 在 `fix/cmb03-original-rack` 交[河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)。water_review 核 `2abc6ee2`、cold_review 核 `978ebcf8`、bench_review 核至 `93a5ada8` 均静审通过，已合 [#1263](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1263) `82673ca5`。未执行测试。基线 `c6911510`，同步至 `79468222`，限 `sim/r2_creek_beaver_shore.ts`、专用判据与文档。不改选线、回窝暂存、供水、工坊、数据库驱动和房间入口。
 
 **12-30 15:13（UTC+8）｜实际 GitHub 主干 [#1259](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1259) `89b612ee`（仅文档）：** 潮盐原18源码目标已联审冻结，仍等真实共享源交接；未合运行源码。原本人 #711 主手/丢拾的窄批继续有效；取得候选首次入席却会真正发原普通七件（2木、2石、2草、1石斧），而此前只批原松木/#160/#502/#711及本人丢拾，不含新选档首入发料。真空包原松木需原生工具，旧石斧配方又需木石；未证另有已批原源。**取得层另持待裁**：是否只在该新本人木剑专档首次沿用原七件，或真空包且取得继续待审。不得因此重问/扩展原已批动作；无赠剑、无新开物资来源或权利。另云缆原空检具双牌、湾灯、原台签回及同一原检具归还、同档冷续作已经提出窄作者候选，待用户选择；原独立预览不暴露签后归具，空检具是原逻辑保管，不是真背包物件。未批不接，不含真实载荷/交通、物料/奖或正式章。任务计数保持 9/58 编号（另3提交检查）； ordinary R2 0/9，旧两个整包暂停。无本组测试/启用/上线或 Work/Codex。
 
