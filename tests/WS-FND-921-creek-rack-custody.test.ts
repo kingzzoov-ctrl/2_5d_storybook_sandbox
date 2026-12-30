@@ -127,14 +127,21 @@ test('FND921-3 TURN 拒绝等量换绳、额外物件和批次异常，失败保
     for (const replacement of [changed, extra]) {
       r.db.run('UPDATE r2_creek_supply_handoff SET parts=? WHERE actor=?', [JSON.stringify(replacement), actor]);
       const before = r.snapshot();
-      r.arrive(TURN);
+      eq(r.arrive(TURN), { status: 'denied', reason: 'work-not-committed' }, '已进入托管事务并拒绝');
       eq(r.snapshot(), before, '不认等量或多余材料');
     }
     r.db.run('UPDATE r2_creek_supply_handoff SET parts=? WHERE actor=?', [picked.parts, actor]);
     r.db.run('UPDATE r2_creek_supply_lot SET remaining=1 WHERE actor=? AND item=151', [actor]);
-    r.arrive(TURN);
+    eq(r.arrive(TURN), { status: 'denied', reason: 'work-not-committed' }, '复核时原批已有余量');
     eq(r.snapshot(), picked, '交料时也须复核已扣尽的原板批');
     r.db.run('UPDATE r2_creek_supply_lot SET remaining=0 WHERE actor=? AND item=151', [actor]);
+    eq(r.gather().status, 'gathered-work-material');
+    r.db.run('UPDATE r2_creek_supply_handoff SET stockRevision=stockRevision+1 WHERE actor=?', [actor]);
+    const swapped = r.snapshot();
+    eq(swapped.heldAt, swapped.revision, '新修订仍落在当前库存修订范围内');
+    eq(r.arrive(TURN), { status: 'denied', reason: 'work-not-committed' }, '托管修订已变');
+    eq(r.snapshot(), swapped, '不允许用当前总修订代替本次托管');
+    r.db.run('UPDATE r2_creek_supply_handoff SET stockRevision=stockRevision-1 WHERE actor=?', [actor]);
     r.arrive(TURN);
     eq(r.snapshot().stage, 'relocated', '原批恢复可在后一帧重核');
   } finally { r.close(); }
