@@ -1,5 +1,7 @@
 # WS-04 野生动物生态与零寻路 AI — 细化设计
 
+溪湾 D3 · [河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)。成体实际到站后核本人、原批与帧号，原回窝路径和水工授权保持原规则。
+
 > 对应设计手册 §2.1 / §2.2 / §4.2;消费冻结层 `shared/constants/mobs.ts` 的 24 种生物。
 > 实现文件:`server/src/mobs/{geometry,aoi,fsm,behaviors,taming,spawner}.ts`;测试:`tests/WS-04.test.ts`(53 条断言)。
 

@@ -310,6 +310,36 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       parts.some(p=>p?.item===151&&p.count===2&&p.event===j.boardEvent)&&
       parts.some(p=>p?.item===160&&p.count===1&&id(p.event)&&p.event!==j.boardEvent);
   }
+  // Only at the two real stations. A job records the plank batch, but the
+  // rope is identified by the original handoff. Re-read both exhausted lots
+  // under the same actor, save and epoch. A later stock change is legitimate.
+  function stationRack(j:Job,state:'held'|'used'){
+    if(db.isTransactionActive?.()!==true)return null;
+    const source=[...key,j.actor];
+    const row=db.get(`SELECT h.parts,h.stockRevision,r.rev FROM main.r2_creek_supply_handoff h
+      JOIN main.r2_creek_supply_revision r USING(save,epoch,actor)
+      WHERE h.save=? AND h.epoch=? AND h.actor=? AND h.id=? AND h.purpose='d3-branch-rack' AND h.state=?`,
+      [...source,j.token,state]);
+    if(!row||typeof row.parts!=='string'||!sameRackParts(j,row.parts)||
+       !finiteCount(row.stockRevision)||row.stockRevision<1||!finiteCount(row.rev)||row.rev<row.stockRevision||
+       (state==='used'&&row.rev===Number.MAX_SAFE_INTEGER))return null;
+    const parts=JSON.parse(row.parts) as {item:number;event:string}[];
+    const rope=parts.find(p=>p.item===160);
+    if(!rope||!id(j.boardEvent)||JSON.stringify(parts)!==row.parts)return null;
+    const lots=db.get(`SELECT b.rev AS boardRev,c.rev AS ropeRev FROM main.r2_creek_supply_lot b
+      JOIN main.r2_creek_supply_lot c USING(save,epoch,actor)
+      WHERE b.save=? AND b.epoch=? AND b.actor=? AND b.event=? AND b.item=151
+        AND b.kind='craft-two-boards' AND b.remaining=0
+        AND c.event=? AND c.item=160 AND c.kind='craft-rope' AND c.remaining=0`,
+      [...source,j.boardEvent,rope.event]);
+    if(!lots||!finiteCount(lots.boardRev)||!finiteCount(lots.ropeRev)||lots.boardRev===lots.ropeRev||
+       Math.min(lots.boardRev,lots.ropeRev)<1||Math.max(lots.boardRev,lots.ropeRev)>=row.stockRevision||
+       db.isTransactionActive?.()!==true)return null;
+    return {parts:row.parts,revision:row.stockRevision};
+  }
+  // Comparison only, never route permission. On a cold open reconcile()
+  // returns unfinished work to 'offered', so TAKE must be observed again.
+  let picked:{job:string;parts:string;revision:number}|null=null;
   function holdsOriginal(j:Job){
     if(!id(j.boardEvent))return false;
     const h=db.get(`SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=?
@@ -672,23 +702,33 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
           return;
         }
         if(j.stage==='offered'&&frame>j.surveyFrame&&station(j,TAKE,false)){
-          db.transaction(()=>{
-            const levels=verifyStation(j,TAKE,frame);
-            if(!levels)throw Error('Changed Creek pickup');
-            update({...j,stage:'carrying',pickFrame:frame,levels});
+          const proof=db.transaction(()=>{
+            const levels=verifyStation(j,TAKE,frame),rack=levels&&stationRack(j,'held');
+            if(!levels||!rack)throw Error('Changed Creek pickup');
+            const carrying:Job={...j,stage:'carrying',pickFrame:frame,levels};
+            update(carrying);
+            return {job:JSON.stringify(carrying),...rack};
           });
+          picked=db.isTransactionActive?.()===false?proof:null;
           return;
         }
         if(j.stage!=='carrying'||j.pickFrame===null||frame<=j.pickFrame||!station(j,TURN,false))return;
         // Independent durable ecology fact: the same adult crossed two real dry
         // stations on different authority ticks. Never consumes a D1 hold.
-        return supply.consumeForWork(j.actor,j.token,'d3-branch-rack',h=>{
-          const levels=verifyStation(j,TURN,frame);
-          if(!levels||!h.parts.some(x=>x.item===151&&x.count===2&&x.event===j.boardEvent)||
-            h.parts.filter(x=>x.item===160).reduce((sum,x)=>sum+x.count,0)!==1)return false;
+        const proof=picked;
+        if(!proof||proof.job!==JSON.stringify(j))return deny('shore-work-unconfirmed');
+        const result=supply.consumeForWork(j.actor,j.token,'d3-branch-rack',h=>{
+          // The supply transaction has just changed held -> used. Reject
+          // differences on either side of that write to roll both rows back.
+          if(h.state!=='held'||h.id!==j.token||h.stockRevision!==proof.revision||
+             JSON.stringify(h.parts)!==proof.parts)return false;
+          const levels=verifyStation(j,TURN,frame),rack=levels&&stationRack(j,'used');
+          if(!levels||!rack||rack.parts!==proof.parts||rack.revision!==proof.revision)return false;
           update({...j,stage:'relocated',levels,doneFrame:frame});
           return true;
         });
+        if(result.status==='consumed-by-authorized-work')picked=null;
+        return result;
       } catch {
         // A failed D3 journal or stock read cannot abort the whole room tick.
         // Keep the hint dirty. Re-read the single durable job on the next step.
