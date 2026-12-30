@@ -59,14 +59,14 @@ test('FND891-6 实际排布循环单独保护居民牌，主角隐去或空间�
   const start = boot.indexOf('for (const q of nameplateQueue)');
   const end = boot.indexOf('\n    }', start);
   ok(start >= 0 && end > start && boot.includes("npc: kind === 'npc'"), '真实队列区分居民');
-  const render = new Function('nameplateQueue', 'meBody', 'hudCards', 'nameplateBottomLimit',
+  const render = new Function('nameplateQueue', 'meBody', 'hudCards', 'nameplateBottomLimit', 'mainlineRect',
     'stackPlateY', 'clearMainlineY', 'clearHudY', 'window',
-    'const placed = [], mainlineRect = undefined;\n' + boot.slice(start, end + 6));
+    'const placed = [];\n' + boot.slice(start, end + 6));
   const el = { offsetWidth: W, offsetHeight: H, style: { transform: '' } };
   const q = { el, x: 195, y: 420, me: false, npc: true, mob: false };
   const busy = [0, 95, 190, 285].map(top => ({ left: 90, right: 290, top, bottom: top + 95 }));
   const frame = (box: PlateBox | null, height: number, cards: typeof busy) => {
-    render([q], box, cards, Infinity, stackPlateY, clearMainlineY, clearHudY, { innerWidth: 390, innerHeight: height });
+    render([q], box, cards, Infinity, undefined, stackPlateY, clearMainlineY, clearHudY, { innerWidth: 390, innerHeight: height });
     return el.style.transform;
   };
   eq(frame(body, 460, busy), 'translate(-110%,-110%)', '没快捷栏也不能摆到视口外');
@@ -80,6 +80,21 @@ test('FND891-6 实际排布循环单独保护居民牌，主角隐去或空间�
   q.y = 420;
   q.npc = false;
   ok(frame(body, 500, []).includes('195px,420px'), '其他玩家仍按原队列');
+
+  // 390×500 贴身交谈。「你」先绕开主线，再轮到居民越过人名、主线、血条和按钮。
+  const mainline = { left: 8, right: 382, top: 144, bottom: 188 };
+  const cards = [mainline, { left: 10, right: 189, top: 62, bottom: 136 },
+    { left: 242, right: 286, top: 8, bottom: 52 }];
+  const label = () => ({ offsetWidth: 68, offsetHeight: 20, style: { transform: '' } });
+  const me = { el: label(), x: 195, y: 206, me: true, npc: false, mob: false };
+  const npc = { el: label(), x: 214, y: 244, me: false, npc: true, mob: false };
+  const close = (limit: number) => render([me, npc], { l: 170, r: 220, t: 206, b: 266 }, cards,
+    limit, mainline, stackPlateY, clearMainlineY, clearHudY, { innerWidth: 390, innerHeight: 500 });
+  close(500);
+  ok(me.el.style.transform.includes('195px,212px'), '保留「你」先避让主线的结果');
+  ok(npc.el.style.transform.includes('214px,290px'), '上方被占，脚下仍能显示整行');
+  close(280);
+  eq(npc.el.style.transform, 'translate(-110%,-110%)', '脚下空间被快捷栏占用');
 });
 
 report('WS-FND-891');
