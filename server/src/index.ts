@@ -132,6 +132,8 @@ import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
 import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
+import { SETTLEMENT_LEDGER_CAPACITY } from './systems/idempotency.ts';
+import { COIN_ITEM_ID } from '../../shared/constants/items.ts';
 import { prepareOriginalNativeDepotCold,pinOriginalNativeDepotTerrainRoot,type OriginalNativeDepotTerrain } from './net/original_native_depot_cold.ts';
 import { mountOriginalTownStorageGeneration } from './net/original_town_storage_generation.ts';
 import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
@@ -142,7 +144,7 @@ import { bindExplicitMemoryV1BrickGallerySource, bindOrdinaryV1FixedAlchemyLedge
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd, bindOrdinaryV1NpcLedgerScope } from './net/actions/npc_talk.ts';
 import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
-import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
+import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser,observePlayerLedger,peekItemTotalOf } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
    接线前实测:`db/driver.sqlite.ts` 与 `db/memory_db.ts` 都只被**测试**引用
@@ -159,7 +161,7 @@ import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
    alchemy 自己不 import `db/`:连接以结构类型传进去。 */
 import { alchemySummary, assembleAlchemy, beginSqliteAlchemyShutdown, type AlchemyDrainReport } from './alchemy/assembly.ts';
-import type { Clock } from './net/anticheat.ts';
+import { AntiCheatRoom,InventoryReject,type Clock } from './net/anticheat.ts';
 /* ★ owner 裁定 2026-11-20(自动存档):默认文件库**先建目录再开库** ——
    `node:sqlite` 的 `DatabaseSync(path)` 不会替调用方建父目录,而默认路径
    `./.data/world.db` 的父目录在全新克隆里并不存在(开库当场 ENOENT)。
@@ -656,7 +658,8 @@ export function createHost(
           const birthArchiveConn = archiveDb.connection();
           if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
               ordinaryAssetTransactionActive !== undefined && !isV1SwordNativeDb(archiveDb)) {
-            bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn);
+            bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn,
+              roomId === 'play' && originalOrdinaryFormation === undefined ? breedOptions.nowMs : undefined);
             bindOrdinaryHotCraftRead(lazyStore, roomId, birthArchiveConn);
           }
           const grid = sim.grid;
@@ -691,8 +694,17 @@ export function createHost(
           const conn = archiveDb.connection();
           const readTransaction = ordinaryAssetTransactionActive;
           bindOrdinaryV1HotAdultTalkEnd(sim, (talkRoomId, npcId, x, y) => {
-            if (talkRoomId !== roomId || sim.roomId !== roomId ||
-                !presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
+            if (talkRoomId !== roomId || sim.roomId !== roomId) return false;
+            // The old default incumbent may retain a passive wire point
+            // while a genuine native operation is held. Do not query SQL
+            // for this negative proof; the original retirement read below
+            // remains a separate old path for a born adult.
+            try {
+              if (roomId==='play' && originalOrdinaryFormation===undefined &&
+                  SqliteDb.prototype.connection.call(archiveDb)===conn &&
+                  presence.heldOriginalAdultMatchesWire(npcId,sim.frame,conn,x,y)) return 'held-original-adult';
+            } catch { /* Unknown held proof does not replace the old retirement path. */ }
+            if (!presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
             try {
               if (readTransaction(archiveDb) !== false) return false;
               const archived = conn.get(
@@ -955,10 +967,122 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
         member !== undefined && member.userId === actorId && member.connected &&
         runtime.playerState(actorId)?.id === actorId;
     });
+    // Only below the original cap can the complete retained FIFO prefix
+    // positively exclude eviction in this unchanged native generation.
+    const recoveredBuy=coldFurnaceRecovered!==undefined&&
+      coldFurnaceRecovered.keys.size<SETTLEMENT_LEDGER_CAPACITY?coldFurnaceRecovered:undefined;
     bindOrdinaryV1LegacyBuyHold(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
-      host.ordinaryAssetCommitUnknownFor(db, roomId));
+      host.ordinaryAssetCommitUnknownFor(db, roomId),
+      recoveredBuy===undefined?undefined:(state,actorId,key,itemId,qty,charge,coins)=>{
+        try{
+          // finish() already proved the original default native V4/cold
+          // depot. This observes its exact existing key again; the legacy
+          // buy key is global and does not name an original buyer or item.
+          const at=recoveredBuy.keys.get(key);
+          const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
+          if(!positive(at)||!positive(itemId)||itemId===COIN_ITEM_ID||!positive(qty)||!positive(charge)||
+             !positive(coins)||coins<charge||qty>=charge||
+             typeof actorId!=='string'||actorId===''||Buffer.from(actorId,'utf8').toString('utf8')!==actorId)return null;
+          const {terrain,report,physics}=recoveredBuy,member=runtime.members.get(actorId),
+            player=runtime.playerState(actorId),body=physics.bodies.get(actorId),
+            frame=host.frame,tick=runtime.state.meta.tick,role=member?.role,
+            ac=runtime.ac;
+          if(Object.getPrototypeOf(ac)!==AntiCheatRoom.prototype||ac.get!==AntiCheatRoom.prototype.get||
+             ac.inventory!==AntiCheatRoom.prototype.inventory||
+             ac.readInventoryBounds!==AntiCheatRoom.prototype.readInventoryBounds)return null;
+          const source=AntiCheatRoom.prototype.get.call(ac,actorId),used=source?.usedSourceTokens;
+          if(!source||source.id!==actorId||!(used instanceof Set)||Object.getPrototypeOf(used)!==Set.prototype||
+             !Number.isSafeInteger(source.usedSourceTick)||source.usedSourceTick< -1)return null;
+          const usedTick=source.usedSourceTick,usedSize=used.size;
+          // With no already used token in this tick, the normal original
+          // bound source could not be rejected as reused. Do not issue one.
+          if(usedTick===tick&&usedSize!==0)return null;
+          if(!body||![body.x,body.y,body.z].every(Number.isFinite)||
+             !Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return null;
+          const pose=Object.freeze({x:body.x,y:body.y,z:body.z});
+          const current=()=>originalOrdinary===undefined&&swordSource===undefined&&
+            roomId==='play'&&runtime.id===roomId&&host.roomId===roomId&&
+            Object.getPrototypeOf(runtime)===RoomRuntime.prototype&&Object.getPrototypeOf(host)===WorldSim.prototype&&
+            runtime.status===RoomStatus.OPEN&&runtime.db===db&&runtime.worldSaveHost===host&&
+            runtime.state===recoveredBuy.state&&state===runtime.state&&state.roomId===roomId&&
+            runtime.lastRoomSystemsRestore===report&&report.applied&&report.reason==='ok'&&report.dropped===0&&
+            terrain.db===db&&terrain.world===host&&terrain.root.raw===ownConnection&&
+            SqliteDb.prototype.connection.call(db)===ownConnection&&terrain.root.current()&&
+            host.grid===terrain.grid&&host.fluid===terrain.fluid&&host.physics===physics&&
+            host.worldSeed===terrain.restored.seed&&host.frame===frame&&runtime.state.meta.tick===tick&&
+            host.purchaseQuote===WorldSim.prototype.purchaseQuote&&host.purchaseCommit===WorldSim.prototype.purchaseCommit&&
+            host.exportRoomSystemsSnapshot===WorldSim.prototype.exportRoomSystemsSnapshot&&
+            host.roomSystemsReplayBlocked===WorldSim.prototype.roomSystemsReplayBlocked&&
+            !WorldSim.prototype.roomSystemsReplayBlocked.call(host).blocked&&
+            host.ordinaryAssetCommitUnknownFor===WorldSim.prototype.ordinaryAssetCommitUnknownFor&&
+            !host.ordinaryAssetCommitUnknownFor(db,roomId)&&
+            member?.connected===true&&member.userId===actorId&&member.role===role&&runtime.members.get(actorId)===member&&
+            runtime.playerState===RoomRuntime.prototype.playerState&&
+            runtime.authoritativeItemCount===RoomRuntime.prototype.authoritativeItemCount&&
+            runtime.authoritativeItemIds===RoomRuntime.prototype.authoritativeItemIds&&
+            runtime.authoritativeItemTotal===RoomRuntime.prototype.authoritativeItemTotal&&
+            runtime.carryCapacityOf===RoomRuntime.prototype.carryCapacityOf&&runtime.applyInventory===RoomRuntime.prototype.applyInventory&&
+            runtime.projectInventoryTotalFor===RoomRuntime.prototype.projectInventoryTotalFor&&
+            runtime.grantItemSource===RoomRuntime.prototype.grantItemSource&&
+            host.inventoryDetailOf===WorldSim.prototype.inventoryDetailOf&&host.inventoryDetailOf(actorId)===null&&
+            db.get===SqliteDb.prototype.get&&db.select===SqliteDb.prototype.select&&
+            runtime.ac===ac&&ac.get===AntiCheatRoom.prototype.get&&ac.get(actorId)===source&&
+            ac.inventory===AntiCheatRoom.prototype.inventory&&ac.readInventoryBounds===AntiCheatRoom.prototype.readInventoryBounds&&
+            source.id===actorId&&source.usedSourceTick===usedTick&&source.usedSourceTokens===used&&used.size===usedSize&&
+            !!player&&player.id===actorId&&runtime.playerState(actorId)===player&&
+            body.id===actorId&&physics.bodies.get(actorId)===body&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+            terrain.root.current();
+          if(!current())return null;
+          const retained=()=>{
+            if(!current())return false;
+            const old=[...recoveredBuy.keys],live=WorldSim.prototype.exportRoomSystemsSnapshot.call(host).keys;
+            if(old.length===0||old.length>=SETTLEMENT_LEDGER_CAPACITY||live.length>=SETTLEMENT_LEDGER_CAPACITY||
+                live.length<old.length||new Set(live.map(e=>e.key)).size!==live.length||
+                !live.every(e=>typeof e.key==='string'&&e.key!==''&&Number.isSafeInteger(e.at)&&e.at>=0))return false;
+            // Actual same World can only append or evict when full; any
+            // reset replaces all three physical identities already pinned.
+            // No current cap/evicted/reappeared key can borrow this receipt.
+            return old.every(([k,v],n)=>live[n]?.key===k&&live[n]?.at===v)&&
+              live.some(e=>e.key===key&&e.at===at)&&current();
+          };
+          if(!retained())return null;
+          const readRow=()=>ownConnection.all('SELECT id,inventory_json FROM main.users WHERE id=? LIMIT 2',[actorId]),
+            first=readRow(),stored=first[0];
+          if(first.length!==1||!stored||stored.id!==actorId||typeof stored.inventory_json!=='string')return null;
+          const cold=observePlayerLedger(db,actorId);
+          if(cold.kind!=='canonical-positive'||cold.ledger.drift||!positive(cold.ledger.total)||
+             ![...cold.ledger.counts].every(([id,n])=>positive(id)&&positive(n)))return null;
+          const total=cold.ledger.total,cap=runtime.carryCapacityOf(actorId),what=cold.ledger.counts;
+          // Both actual old room items must be positive; a hidden malformed
+          // or zero-count alias cannot be evidence of the original AC legs.
+          const bought=what.get(itemId),money=what.get(COIN_ITEM_ID),net=qty-charge;
+          if(!positive(cap)||!positive(bought)||!Number.isSafeInteger(bought+qty)||money!==coins||
+             total<=cap||!Number.isSafeInteger(total+net)||total+net<0)return null;
+          const warm=()=>{
+            const ids=runtime.authoritativeItemIds(actorId);
+            return ids.length===what.size&&new Set(ids).size===ids.length&&
+              ids.every(id=>what.get(id)===runtime.authoritativeItemCount(actorId,id))&&
+              runtime.authoritativeItemCount(actorId,COIN_ITEM_ID)===coins&&
+              runtime.authoritativeItemCount(actorId,itemId)===bought&&
+              peekItemTotalOf(db,actorId)===0&&runtime.authoritativeItemTotal(actorId)===total;
+          };
+          if(!warm()||!current())return null;
+          const forward=ac.readInventoryBounds(actorId,total,net,cap),
+            reverse=ac.readInventoryBounds(actorId,total+net,-net,cap);
+          if(forward?.code!==null||forward.afterTotal!==total+net||
+             reverse?.code!==InventoryReject.OVERFLOW||reverse.afterTotal!==total)return null;
+          const quote=host.purchaseQuote(itemId,qty),later=readRow();
+          if(!quote.ok||quote.cost!==charge||later.length!==1||later[0]?.id!==actorId||
+             later[0].inventory_json!==stored.inventory_json||runtime.carryCapacityOf(actorId)!==cap||
+             !warm()||!retained()||!current())return null;
+          // Native positive original replay AND a known old forward fit /
+          // inverse overflow. A possible abnormal AC or an ordinary safe
+          // duplicate follows the original branch instead.
+          return at;
+        }catch{return null;}
+      });
     bindOrdinaryV1FlourBatch(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId);

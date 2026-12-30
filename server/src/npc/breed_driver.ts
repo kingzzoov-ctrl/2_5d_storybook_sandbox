@@ -38,7 +38,7 @@ import type { BedPortHooks } from './bed_port.ts';
 import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
-import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed, type OriginalBornExitProjection } from './npc_breed.ts';
+import { advanceStages, confirmsOrdinaryBornRosterRetiredConflict, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed, type OriginalBornExitProjection } from './npc_breed.ts';
 import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp, type OriginalMarkedApprenticeProjection } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
@@ -160,8 +160,10 @@ const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 type BredChildRowView = { child: BreedChild; stage: BreedChildDialogue['stage'] };
 
-/** 同房在世的原生子代必须同时有出生记录和可解的床格。 */
-function readBredRoster(store: LivingWorldStore, roomId: string): BredChildRowView[] {
+/** 同房在世的原生子代必须同时有出生记录和可解的床格。
+ * 冷开/新入册时，只有已证原本人的双冷退休冲突才不接入；旧热体不由此读口驱逐。 */
+function readBredRoster(store: LivingWorldStore, roomId: string, originalWall?: 'initial' | number,
+  delivered?: readonly BreedChild[], admissionCertain = true): BredChildRowView[] {
   const out: BredChildRowView[] = [];
   for (const r of store.listNpcs(roomId)) {
     if (r.roomId !== roomId || (r.stage !== 'CHILD' && r.stage !== 'ADULT')) continue;
@@ -169,6 +171,8 @@ function readBredRoster(store: LivingWorldStore, roomId: string): BredChildRowVi
     if (s.bornAtMs === undefined || s.bed === undefined) continue;
     const at = parseBedKey(s.bed.bedKey);
     if (at === null) continue;
+    if (originalWall !== undefined && admissionCertain && delivered?.some(child => child.npcId === r.npcId) !== true &&
+        confirmsOrdinaryBornRosterRetiredConflict(store, roomId, r, originalWall)) continue;
     out.push({ child: { npcId: r.npcId, name: r.name, home: { x: at.x, y: at.y } }, stage: r.stage });
   }
   return out.sort((a, b) => byString(a.child.npcId, b.child.npcId));
@@ -185,7 +189,7 @@ export function listBredChildren(store: LivingWorldStore, roomId: string): Breed
 
 /** 冷开时给生产台词表读取原生已存的阶段，不向原名册加字段。 */
 export function listBredChildDialogue(store: LivingWorldStore, roomId: string): BreedChildDialogue[] {
-  return dialogueRoster(readBredRoster(store, roomId));
+  return dialogueRoster(readBredRoster(store, roomId, 'initial'));
 }
 
 /** 库里被在世孩子占着的床(成年了的孩子仍占着,直到退隐)。 */
@@ -268,21 +272,27 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, onCommittedOrdinaryGrowth, newbornBedBlocked, originalExitProjection } = deps;
   const publishDialogue = options.onDialogueRoster;
   const publishNativeMixed = deps.onNativeMixedRoster;
-  const initial = readBredRoster(store, roomId);
+  const initial = readBredRoster(store, roomId, 'initial');
   let delivered = initial.map(({ child }) => child);
+  // A previous callback may have attached a body before throwing. In that
+  // uncertainty the old roster path, not this cold admission filter, owns it.
+  let rosterOutcomeUncertain = false;
   let dialogueKey = publishDialogue === undefined ? null : JSON.stringify(dialogueRoster(initial));
   let nextAt: number | null = null;
   const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, successions: 0, errors: 0, lastError: null };
 
-  function syncRoster(mixed?: NativeMixedBreedRoster): void {
-    /* 两个出口共用拍末一次读数。先交原名册，原生入册失败时不抢先更新台词。 */
-    const rows = readBredRoster(store, roomId);
+  function syncRoster(mixed: NativeMixedBreedRoster | undefined, nowMs: number): void {
+    /* 两个出口共用拍末一次读数。先交原名册，原生入册失败时不抢先更新台词。
+       既已交付的旧身体保留原热移除路径，避免双冷活冲突触发重载写回。 */
+    const rows = readBredRoster(store, roomId, nowMs, delivered, !rosterOutcomeUncertain);
     const next = rows.map(({ child }) => child);
     const dialogue = publishDialogue === undefined ? null : dialogueRoster(rows);
     if (JSON.stringify(next) !== JSON.stringify(delivered)) {
+      rosterOutcomeUncertain = true;
       if (mixed !== undefined && publishNativeMixed !== undefined) publishNativeMixed.call(deps, next, mixed);
       else options.onRoster(next);
       delivered = next;
+      rosterOutcomeUncertain = false;
     }
     if (publishDialogue !== undefined && dialogue !== null) {
       const key = JSON.stringify(dialogue);
@@ -375,7 +385,7 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
       const mixed = publishNativeMixed !== undefined && isBoundOrdinaryFileNpcRoom(store, roomId) && succession === null &&
         departed !== undefined && newbornId !== null && departed.npcId !== newbornId && Number.isSafeInteger(nowMs)
         ? Object.freeze({ retiredId: departed.npcId, newbornId, wallMs: nowMs }) : undefined;
-      syncRoster(mixed);
+      syncRoster(mixed, nowMs);
     } finally {
       // Growth committed on its own original root. Later independent lifecycle,
       // family, or view work must not keep that same still-live person a child.
