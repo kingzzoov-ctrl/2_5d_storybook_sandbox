@@ -692,8 +692,17 @@ export function createHost(
           const conn = archiveDb.connection();
           const readTransaction = ordinaryAssetTransactionActive;
           bindOrdinaryV1HotAdultTalkEnd(sim, (talkRoomId, npcId, x, y) => {
-            if (talkRoomId !== roomId || sim.roomId !== roomId ||
-                !presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
+            if (talkRoomId !== roomId || sim.roomId !== roomId) return false;
+            // The old default incumbent may retain a passive wire point
+            // while a genuine native operation is held. Do not query SQL
+            // for this negative proof; the original retirement read below
+            // remains a separate old path for a born adult.
+            try {
+              if (roomId==='play' && originalOrdinaryFormation===undefined &&
+                  SqliteDb.prototype.connection.call(archiveDb)===conn &&
+                  presence.heldOriginalAdultMatchesWire(npcId,sim.frame,conn,x,y)) return 'held-original-adult';
+            } catch { /* Unknown held proof does not replace the old retirement path. */ }
+            if (!presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
             try {
               if (readTransaction(archiveDb) !== false) return false;
               const archived = conn.get(
