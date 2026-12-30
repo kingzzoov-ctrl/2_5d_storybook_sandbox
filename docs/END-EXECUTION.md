@@ -66,7 +66,7 @@
 
 ## END-07
 
-1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。基线 `a74f5f35`，静态清点记录 39 个生产零引用模块，其中 3 个未登记。以机器行 `unlisted` 和逐文件引用为准。非严格模式的成功退出和「全部已登记」文案不能作为清零证据。
+1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。基线 `a74f5f35`，静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。脚本目录不在该扫描范围。以机器行 `unlisted` 和逐文件引用为准。非严格模式的成功退出和「全部已登记」文案不能作为清零证据。
 2. 逐项核对下表的运行入口与测试引用。区分生产目录扫描、命令行装配、仅有判据三种情况。保留定义者、真实调用者、需要的权限及未具备的前提。
 
 | 模块 | 当前证据 | 待决定 |
@@ -75,7 +75,7 @@
 | [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts) 验证纯结算决策。生产接入还依赖本人、预约、库存与回执同事务 | 是否保留为候选或另立生产接线任务。不能只接付款。 |
 | [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts) 验证只读展示。还需可信订单和当前查看者 | 明确上线范围，不能直接展示外部原始输出。 |
 
-3. 口径确定后才按所选方案调整。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。
+3. 口径确定后才按所选方案调整。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
 
 ## END-08
 
