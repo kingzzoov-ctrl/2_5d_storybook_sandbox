@@ -47,6 +47,7 @@ import {
 } from '../server/src/net/schema.ts';
 import {
   encodeFull, encodeDelta, decodePacket, PROTOCOL_VERSION,
+  encodeNpcFrame, NPC_WIRE_VERSION, type NpcWireDef,
 } from '../shared/net/delta.ts';
 
 /* ── 几何(判据一的**强**那半:两者都纯,WS-09 已在 import)── */
@@ -698,6 +699,85 @@ test('会话 · ★ 版本不符 ⇒ 明确失败,不静默继续(故障注入�
   eq(s.serverContentClaim, null, '★ 也不记指纹(握手没有成立)');
   ok(details.some((x) => x.includes('协议版本不匹配')),
     `失败原因被写明(实测:${details.join(' | ').slice(0, 70)})`);
+});
+
+test('会话 · 换线后旧居民表和钟点不能覆盖画面、抢走首次对时或污染诊断', () => {
+  const first = fakeSocket();
+  const next = fakeSocket();
+  const seen: NpcWireDef[][] = [];
+  const hours: [number, boolean][] = [];
+  const drops: string[] = [];
+  let dials = 0;
+  const s = createSession({
+    url: 'ws://x/', makeSocket: () => (dials++ === 0 ? first.sock : next.sock) as never,
+    connectTimeoutMs: 0, handshakeTimeoutMs: 0,
+    events: {
+      onFrame: () => {}, onNpcs: rows => seen.push(rows),
+      onClock: (hour, initial) => hours.push([hour, initial]), onDrop: reason => drops.push(reason),
+    },
+  });
+  const deliver = (to: typeof first, data: ArrayBuffer) => to.fire('message', { data });
+  const welcome = (to: typeof first) => deliver(to, textFrame({
+    t: 'welcome', playerId: 'p1', roomId: 'play', protocolVersion: PROTOCOL_VERSION, contentClaim: 'v1-unverified',
+  }));
+  const full = (to: typeof first, tick: number) =>
+    deliver(to, binaryFrame(encodeFull({ ...authState('p1', 12, 8), roomId: 'play' }, tick).bytes));
+  // 居民表按服务端实际发送的裸二进制投递。
+  const residents = (rows: NpcWireDef[]) => new Uint8Array(encodeNpcFrame(rows)).buffer;
+  const resident = (x: number) => residents([{ id: 'r1', name: '阿榫', x, y: 8 }]);
+  const bad = encodeNpcFrame([]);
+  bad[1] = NPC_WIRE_VERSION + 1;
+  const late = (to: typeof first) => {
+    deliver(to, resident(6));
+    deliver(to, binaryFrame(bad));
+    deliver(to, textFrame({ t: 'clock', hour: 23 }));
+    deliver(to, textFrame({ t: 'clock', hour: 24 }));
+  };
+  try {
+    first.fire('open', {});
+    welcome(first);
+    deliver(first, resident(11));
+    eq(seen[0]?.[0]?.x, 11, '欢迎后先收到居民表可以显示');
+    eq(s.npcActionView, null, '本人全量未到不能交谈');
+    full(first, 1);
+    deliver(first, textFrame({ t: 'clock', hour: 5 }));
+    ok(s.npcActionView !== null && s.npcActionView.npcs === seen[0], '本人全量到达后使用欢迎后的同一张表');
+    first.sock.close = () => {}; // 模拟换线后旧连接仍报告 OPEN。
+    s.reconnect();
+    next.fire('open', {});
+    deliver(next, resident(10));
+    eq(seen[1]?.[0]?.x, 10, '当前连接仍可预览');
+    eq(s.npcActionView, null, '预览不放行交谈');
+    welcome(next);
+    full(next, 2);
+    eq(s.npcActionView, null, '即便同人同房，欢迎前的表也不能升级为动作依据');
+    deliver(next, resident(13));
+    const current = s.npcActionView;
+    ok(current !== null && current.npcs === seen[2], '新连接显示和交谈共用同一张表');
+
+    late(first);
+    eq(seen.length, 3, '旧表不重新绘制');
+    eq(s.npcFrames, 3, '迟到表不计入收到的居民表');
+    eq(s.lastNpcError, null, '过期坏帧不写错误');
+    eq(drops.length, 0, '过期坏帧不触发提示');
+    eq(s.clockFrames, 1, '过期钟点不计数');
+    ok(s.npcActionView === current, '迟到帧不替换交谈目标');
+    deliver(next, textFrame({ t: 'clock', hour: 8 }));
+    deliver(next, textFrame({ t: 'clock', hour: 9 }));
+    eq(hours, [[5, true], [8, true], [9, false]], '仅新连接首帧直接校时');
+    deliver(next, residents([]));
+    eq(seen[3], [], '当前连接的空表仍能清空居民');
+    ok(s.npcActionView?.npcs === seen[3], '交谈也读到新空表');
+    deliver(next, binaryFrame(bad));
+    ok(s.lastNpcError !== null && drops.length === 1, '当前连接的坏表照常留痕');
+
+    next.sock.close(); // close 回调尚未投递，引用仍指向这条连接。
+    late(next);
+    eq([seen.length, s.npcFrames, drops.length, hours.length, s.clockFrames], [4, 4, 1, 3, 3],
+      '已关连接不再绘制、计数、报错或对时');
+  } finally {
+    s.close();
+  }
 });
 
 test('会话 · 空底图只有在 welcome 与本人 FULL 相符时取得房间号，预览和换房不串用', () => {
