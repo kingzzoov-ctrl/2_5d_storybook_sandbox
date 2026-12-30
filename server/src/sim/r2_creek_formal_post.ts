@@ -190,7 +190,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
    * or memory caller must retain its old physical work behavior. Losing
    * native proof never falls back to that old implementation. */
   const selectedFormalWork=host.pinOriginalIntakeReturn!==undefined&&host.authorizeOriginalSluiceReclaim!==undefined;
-  function pinSettledFormalPostWork(a:string,k:CreekPostStation){
+  function pinSettledFormalPostFoot(a:string,k:CreekPostStation,purpose:'work'|'return'){
     if(!selectedFormalWork||!hasOriginalNodeSqliteAdapter(db)||!world.terrainCollision||
        !/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(world.roomId)||world.worldSeed!==0x7258||world.sizeCells!==96)return null;
     const {grid,fluid,physics}=world,body=physics.bodies.get(a),at=world.playerPosition(a),frame=world.frame;
@@ -202,9 +202,12 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
          world.frame!==frame||fluid.width!==96||fluid.height!==96||!world.terrainCollision||
          !v||![p.x,p.y,p.z].every(Number.isFinite)||v.x!==p.x||v.y!==p.y||v.z!==p.z||
          physics.bodies.get(a)!==body||body!.id!==a||body!.x!==p.x||body!.y!==p.y||body!.z!==p.z||
-         p.z!==0||body!.vz!==0||body!.radius!==r||body!.state!==BodyState.NORMAL||world.bodyStateOf(a)!==BodyState.NORMAL||
-         body!.carriedBy!==null||body!.carrying!==null||world.isPlayerAfk(a)||!hasCreekPostWorkVitals(world,a)||
-         !physical(a,k)||physics.groundZAt(p.x,p.y)!==0||physics.isBlockedAt(p.x,p.y,r))return false;
+         p.z!==0||body!.vz!==0||body!.radius!==r||body!.carriedBy!==null||body!.carrying!==null)return false;
+      // A return releases custody. It shares the physical station check,
+      // but must remain possible without work eligibility or a vitals row.
+      if(purpose==='work'&&(body!.state!==BodyState.NORMAL||world.bodyStateOf(a)!==BodyState.NORMAL||
+         world.isPlayerAfk(a)||!hasCreekPostWorkVitals(world,a)))return false;
+      if(!physical(a,k)||physics.groundZAt(p.x,p.y)!==0||physics.isBlockedAt(p.x,p.y,r))return false;
       // Keep the original entire station cell service range, but prove all
       // cells actually touched by the original native .35 foot circle.
       // No bridge, wet shoulder or fixture may stand in for a dry work foot.
@@ -270,7 +273,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       // The old return remains possible if postal-work permission has been
       // withdrawn. Only the same still-authorized native claimant may return.
       const originalDesk=selectedFormalWork&&!newD2;
-      const foot=originalDesk?pinSettledFormalPostWork(a,'intake'):null;
+      const foot=originalDesk?pinSettledFormalPostFoot(a,'intake','return'):null;
       if(originalDesk&&!foot)return no('need-original-settled-post-foot');
       const body=host.pinOriginalIntakeReturn?.(s,a);
       if(!body)return no('need-current-owner-at-original-post-intake');
@@ -345,7 +348,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
         const a=actor(s);
         if(!a||!physical(a,loc)||newD2&&(a!==ownD2Actor||!selectedWork(s,a,op,true)))return no('go-to-registered-station');
         const newFormalWork=selectedFormalWork&&op!=='return';
-        const foot=newFormalWork?pinSettledFormalPostWork(a,loc):null;
+        const foot=newFormalWork?pinSettledFormalPostFoot(a,loc,'work'):null;
         if(newFormalWork&&!foot)return no('need-original-settled-post-foot');
         const workCurrent=()=>selectedWork(s,a,op,true)&&(!newFormalWork||(foot!==null&&foot()&&actor(s)===a&&foot()));
         if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');

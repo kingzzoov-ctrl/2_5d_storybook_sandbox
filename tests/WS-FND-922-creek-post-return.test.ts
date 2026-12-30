@@ -84,11 +84,13 @@ test('FND922-1 丢回执后重开同档，空手本身不是退件凭据，按�
     const seq = p.pickup();
     eq(seq, 1);
     p.flags.work = false;
+    p.flags.down = true; // 退回托管件不要求能工作。
     p.flags.loseAck = true;
     eq(p.actions.return(actor, seq), { status: 'denied', reason: 'post-return-commit-unconfirmed' });
     eq(p.phase(seq), 'returned', '原权限已撤仍能归还，提交后失去本人核验');
     const next = reopen();
     next.flags.work = false;
+    next.flags.down = true;
     const start = next.changes();
     eq(next.actions.return('other', seq).status, 'denied');
     eq(next.actions.return(actor, seq + 1).status, 'denied');
@@ -106,9 +108,6 @@ test('FND922-2 退件时复核身体与整圈干脚，写后起跳则回滚', ()
     p.body.vz = 1;
     eq(p.actions.return(actor, seq).status, 'denied', '起跳当帧仍在地面高度');
     p.body.vz = 0;
-    p.flags.down = true;
-    eq(p.actions.return(actor, seq).status, 'denied');
-    p.flags.down = false;
     p.body.carrying = 'crate';
     eq(p.actions.return(actor, seq).status, 'denied');
     p.body.carrying = null;
@@ -132,6 +131,9 @@ test('FND922-2 退件时复核身体与整圈干脚，写后起跳则回滚', ()
 
 test('FND922-3 已追回的原号保留标记，下一件在手或已退均不回前号', () => {
   withDesk(p => {
+    p.flags.down = true;
+    eq(p.actions.pickup(actor).status, 'denied', '新作业仍核生命状态');
+    p.flags.down = false;
     const first = p.pickup();
     // 只构造 U 已取回的邮站后像，不验证 C1 或模拟撤权服务。
     p.db.transaction(() => {
