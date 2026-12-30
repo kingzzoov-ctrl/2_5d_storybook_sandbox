@@ -70,7 +70,7 @@ import type { ActionOutcome, CarryCapacityPort, WorldSaveHost } from '../room.ts
 import type { ActionContext, ActionHandler } from './types.ts';
 import type { RoomState } from '../schema.ts';
 
-type OrdinaryHotAdultTalkEnd = (roomId: string, npcId: string, x: number, y: number) => boolean;
+type OrdinaryHotAdultTalkEnd = (roomId: string, npcId: string, x: number, y: number) => boolean | 'held-original-adult';
 const ordinaryHotAdultTalkEnds = new WeakMap<WorldSaveHost, OrdinaryHotAdultTalkEnd>();
 
 /** 仅由普通文件房权威装配提供；不能由搭话载荷或展示名册声明。 */
@@ -583,11 +583,14 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
-  // 仍以原近距胜者为准：确证旧出生身体已经退出，只拒这次搭话，不改选别人。
+  // 仍以原近距胜者为准：原出生身体已确证退出，或原成人操作
+  // 已明确挂起、仅保留被动显示坐标。只拒这次搭话，不改选别人。
   const host = ctx.host ?? null;
-  if (found.fromLive === true && host !== null &&
-      ordinaryHotAdultTalkEnds.get(host)?.(roomIdOf(ctx), requested, found.x, found.y) === true) {
-    return { ok: false, kind: 'INVALID', reason: '这位居民已不在此处，不能继续搭话' };
+  if (found.fromLive === true && host !== null) {
+    const ended=ordinaryHotAdultTalkEnds.get(host)?.(roomIdOf(ctx), requested, found.x, found.y);
+    if(ended===true)return { ok: false, kind: 'INVALID', reason: '这位居民已不在此处，不能继续搭话' };
+    if(ended==='held-original-adult'&&hasOrdinaryV1NpcLedgerScope(ctx.state,host))
+      return { ok:false,kind:'INVALID',reason:'这位居民的当前原生状态待核，暂不能继续搭话' };
   }
 
   /* ── 5 库存读口(fail-closed:报价里的 have 不许编)── */
