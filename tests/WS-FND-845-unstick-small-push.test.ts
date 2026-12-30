@@ -8,6 +8,7 @@
 import { ok, report, test } from '../shared/testing/harness.ts';
 import { DEFAULT_PLAYER_RADIUS } from '../server/src/physics/world.ts';
 import { WorldSim } from '../server/src/sim/world_sim.ts';
+import { BaseFluid, Elevation } from '../shared/types/tile.ts';
 
 const CELL = 12;
 const R = DEFAULT_PLAYER_RADIUS;
@@ -44,6 +45,39 @@ for (const along of [CELL + 0.2, CELL + 0.6, CELL + 0.95]) {
 
 test('FND845 没压到身体的放置不挪人', () => {
   expectAt([CELL + 0.6, CELL - R - PRESS], [CELL + 0.6, CELL - R - PRESS], '没压到');
+});
+
+/** 下面两条是圆心已经在实心格里的情况:先摆好地形,再把人直接挪进 (CELL,CELL),走一拍物理。 */
+function stepInside(x: number, y: number, prepare: (sim: WorldSim) => void): { x: number; y: number } {
+  const sim = new WorldSim({ sizeCells: 24, mobs: false, wiring: false });
+  sim.addPlayer('p1', CELL + 0.5, CELL - 3);
+  ok(sim.placeBlock(CELL, CELL, 106).ok, '前提:脚下那格放得下方块');
+  prepare(sim);
+  const body = sim.physics.bodies.get('p1')!;
+  body.x = x;
+  body.y = y;
+  sim.physics.step();
+  return { x: body.x, y: body.y };
+}
+
+function near(got: { x: number; y: number }, x: number, y: number, label: string): void {
+  ok(Math.hypot(got.x - x, got.y - y) < 1e-6, `${label}:应到 (${x},${y}),实际 (${got.x},${got.y})`);
+}
+
+test('FND845 圆心在实心格里、四个斜角都是墙时仍能从边上出来', () => {
+  const got = stepInside(CELL + 0.9, CELL + 0.8, (sim) => {
+    for (const x of [CELL - 1, CELL + 1]) {
+      for (const y of [CELL - 1, CELL + 1]) ok(sim.placeBlock(x, y, 106).ok, `斜角墙 (${x},${y}) 应放得下`);
+    }
+  });
+  near(got, CELL + 1 + R, CELL + 1 - R, '东侧');
+});
+
+test('FND845 最近的一侧是深水时不往水里推', () => {
+  const got = stepInside(CELL + 0.2, CELL + 0.4, (sim) => {
+    sim.setCell(CELL - 1, CELL, { elev: Elevation.DEEP, base: BaseFluid.SHALLOW_WATER });
+  });
+  near(got, CELL + 0.2, CELL - R, '北侧');
 });
 
 report('WS-FND-845-unstick-small-push');

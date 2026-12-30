@@ -10739,6 +10739,7 @@ export class WorldSim {
         floorSlotAt: (x: number, y: number) => this.grid.floorSlotAt(x, y),
         objIdAt: (x: number, y: number) => this.grid.objIdAt(x, y),
         elevAt: (x: number, y: number) => this.grid.elevAt(x, y),
+        baseAt: (x: number, y: number) => this.grid.fieldsAt(x, y).base,
         faceDirAt: (x: number, y: number) => this.grid.faceDirAt(x, y),
         poweredAt: (x: number, y: number) => this.grid.poweredAt(x, y),
         roofAt: (x: number, y: number) => this.grid.roofAt(x, y),

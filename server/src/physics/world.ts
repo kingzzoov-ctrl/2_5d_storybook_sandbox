@@ -33,7 +33,8 @@ import {
   floorSlotOfId,
   muOfSlot,
 } from '../world/chunk.ts';
-import { isSolidObj } from '../../../shared/world/passable.ts';
+import { blockedAt, canEnter, isSolidObj, type CellView } from '../../../shared/world/passable.ts';
+import { BaseFluid } from '../../../shared/types/tile.ts';
 
 /* ═══════════════════════ 0. 质量守卫 ═══════════════════════ */
 
@@ -158,6 +159,11 @@ export interface PhysTerrain {
   faceDirAt(wx: number, wy: number): number;
   poweredAt?(wx: number, wy: number): boolean;
   roofAt?(wx: number, wy: number): number;
+  /**
+   * 基底类型(`BaseFluid`)。只有脱困判深水时读它;没给时按流体算,
+   * 即深层且没铺装、没桥的格一律当深水(宁可不往干沟里推)。
+   */
+  baseAt?(wx: number, wy: number): number;
 }
 
 /** 全平地形的兜底实现(测试夹具)。 */
@@ -1286,18 +1292,24 @@ export class PhysicsWorld {
    *
    * ## 为什么是「最小平移」
    *
-   * 取位移最小且 `isBlockedAt` 判为合法的候选;全都不合法 ⇒ **不动**(留给下一次 step
+   * 取位移最小且落点合法的候选;全都不合法 ⇒ **不动**(留给下一次 step
    * 继续试),绝不挑一个更坏的落点。候选有两组:
    *
-   * 1. 圆心所在格的**四条边外侧** —— 圆心已经落进实心格时靠这一组出来;
-   * 2. 每个压到的实心格里、**圆心那一侧**的边外侧(两轴可以同时退)—— 圆心还在空格、
-   *    只是圆边压进邻格时(典型:在身边放了一块方块)靠这一组。只有第 1 组的话,
+   * 1. 圆心所在格的**四条边外侧**,另一轴照旧或收进本格那一行 / 列 —— 圆心已经落进实心格时靠
+   *    这一组出来。只照旧不收的话,斜邻是墙时四个落点会全部压墙,旁边有空格也出不来;
+   * 2. 每个压到的实心格里、**圆心那一侧**的边外侧(两轴可以同时退),再加整个圆收进本格 ——
+   *    圆心还在空格、只是圆边压进邻格时(典型:在身边放了一块方块)靠这一组。只有第 1 组的话,
    *    压进 0.05 格就会被甩出 0.40~0.75 格。这一组每轴最多挪 `radius`,不会越过一整格墙。
    *
-   * 第 2 组的落点要比 `radius` 多留一点余量:`212 - (212 - 0.35)` 在浮点里小于 `0.35`,
-   * 刚好贴边的候选会被自己判成仍在墙里。第 1 组**没有**加这个余量,所以圆心在实心格里的人
-   * 有时会因为同一个舍入误差推不出来。这是原有行为,`WS-FND-229` 的参考模型按它写成;
-   * 要改得连那份模型一起改,本次不动。
+   * 落点要比 `radius` 多留一点余量:`212 - (212 - 0.35)` 在浮点里小于 `0.35`,
+   * 刚好贴边的候选会被自己判成仍在墙里。客户端 `terrain_cells.ts` 还原贴边坐标用的也是这个 1e-9。
+   *
+   * 落点合法 = 不压实心物件、不出界,并且按 `shared/world/passable.ts`(服务端移动裁决与客户端
+   * 预测用的同一份)走得进:不上高出半格以上的台、不下深水,圆边也不压着这两样。
+   *
+   * 候选只在圆心所在格与它的四个正邻格里:不走斜角、不跨过整格墙。位移上界
+   * `hypot(1 + radius, radius)`。四个正邻格全是墙(或台、深水)且圆心格本身是墙 ⇒ 没处可去,原地不动。
+   * 一格厚的墙两面都空时出到近的那一面,不记人是从哪一面进来的。
    *
    * @returns 是否真的推出来了。
    */
@@ -1306,15 +1318,17 @@ export class PhysicsWorld {
     const r = b.radius;
     const cx = Math.floor(b.x);
     const cy = Math.floor(b.y);
-    const candidates: { x: number; y: number }[] = [
-      { x: cx - r, y: b.y },
-      { x: cx + 1 + r, y: b.y },
-      { x: b.x, y: cy - r },
-      { x: b.x, y: cy + 1 + r },
-    ];
-    /* 第 2 组只给圆心还在空格的情况;圆心已在实心格里的照旧(见上面的说明)。 */
+    const out = r + 1e-9;
+    /* 收进第 c 格(整个圆落在格内);半径超过半格放不下时退到格心。 */
+    const pad = Math.min(out, 0.5);
+    const inside = (v: number, c: number): number => Math.min(Math.max(v, c + pad), c + 1 - pad);
+    const ix = inside(b.x, cx);
+    const iy = inside(b.y, cy);
+    const candidates: { x: number; y: number }[] = [];
+    for (const x of [cx - out, cx + 1 + out]) candidates.push({ x, y: b.y }, { x, y: iy });
+    for (const y of [cy - out, cy + 1 + out]) candidates.push({ x: b.x, y }, { x: ix, y });
+    /* 第 2 组只给圆心还在空格的情况。 */
     if (!this.isSolidCell(cx, cy)) {
-      const out = r + 1e-9;
       const xs = [b.x];
       const ys = [b.y];
       for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
@@ -1330,16 +1344,27 @@ export class PhysicsWorld {
         }
       }
       for (const x of xs) for (const y of ys) candidates.push({ x, y });
+      candidates.push({ x: ix, y: iy });
     }
+    const cellAt = (x: number, y: number): CellView => ({
+      elev: this.terrain.elevAt(x, y),
+      base: this.terrain.baseAt?.(x, y) ?? BaseFluid.SHALLOW_WATER,
+      floor: this.terrain.floorSlotAt(x, y),
+      obj: this.terrain.objIdAt(x, y),
+    });
+    const here = cellAt(cx, cy);
     let best: { x: number; y: number } | null = null;
     let bestDist = Infinity;
     for (const c of candidates) {
-      if (this.isBlockedAt(c.x, c.y, b.radius)) continue;
       const d = Math.hypot(c.x - b.x, c.y - b.y);
-      if (d < bestDist) {
-        best = c;
-        bestDist = d;
-      }
+      if (d >= bestDist || this.isBlockedAt(c.x, c.y, r)) continue;
+      const tx = Math.floor(c.x);
+      const ty = Math.floor(c.y);
+      const there = cellAt(tx, ty);
+      if ((tx !== cx || ty !== cy) && !canEnter(here, there, b.z)) continue;
+      if (blockedAt(c.x, c.y, r, b.z, there, cellAt)) continue;
+      best = c;
+      bestDist = d;
     }
     if (best === null) return false;
     b.x = best.x;

@@ -408,6 +408,10 @@ function differential(seed: number, regrowSec: number): { regrown: number; retri
     }
     sim.advance(1);
     f += 1;
+    // 脱困会把圆心在实心格里的人推出去,所以人占着哪一格不能只按上次传送的目标记,
+    // 要在这一帧推进之后按实际位置读;长回和下一步的放置看的都是它。
+    const pos = sim.playerPosition('p1');
+    who = pos === null ? null : key(Math.floor(pos.x), Math.floor(pos.y));
     if (f % 16 === 0) {
       for (const [k, d] of due) {
         if (d > f) continue;
