@@ -160,4 +160,26 @@ test('FND890-8 居民在本帧滑动与材质克隆之后才参加遮挡计算',
   ok(start >= 0 && moved > start && cloned > moved && end > cloned && applied > end, '使用同帧居民和相机');
 });
 
+test('FND890-9 主角换图当帧立即按新宽度判断居民遮挡', () => {
+  const me = sprite(0, 0);
+  const resident = sprite(1.9, 1);
+  const localFx = createSpriteFx();
+  const localArt = createActorArtLayer({ character: 2, mob: 2, boss: 4 });
+  const tick = () => {
+    localFx.beginFrame();
+    localFx.step('local-player:self', me, 0, 0, Number.NaN, 0, 0.016);
+    localFx.step('npc:postman', resident, 1.9, 0, Number.NaN, 0, 0.016);
+    localFx.endFrame();
+    localArt.step(me, 'me', new Map(), new Map(), camera, tint, new Map([['postman', resident]]));
+  };
+  tick();
+  eq(me.scale.x, 1, '原画首次请求暂用图集');
+  eq(resident.material.opacity, 1, '旧宽度不相交');
+  tick();
+  ok(me.userData.dressed === true && me.scale.x > 3, '原画换上');
+  eq(resident.material.opacity, COVER_OPACITY, '换上原画的这一帧已经相交');
+  localFx.dispose();
+  localArt.dispose();
+});
+
 report('WS-FND-890');

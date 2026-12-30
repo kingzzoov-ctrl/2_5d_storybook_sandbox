@@ -244,7 +244,11 @@ export function createActorArtLayer(size: { character: number; mob: number; boss
 
   return {
     step: (player, playerId, entities, bosses, camera, tint, residents): void => {
-      /* 先调透明度(此刻 Boss 与野怪的材质是特效层的逐立牌克隆),再换皮。
+      // 先确定本人本帧的实际尺寸。换上原画时宽高和脚底锚点会同时改变。
+      if (playerId !== '' && player.userData.dressed !== true) {
+        dress(player, playerArt(playerId), size.character, tint);
+      }
+      /* 本人以外的立牌先调透明度(此刻 Boss 与野怪的材质是特效层的逐立牌克隆),再换皮。
          野怪只动换过原画的(色块自带 0.9,不归这一层管);别的玩家不淡。 */
       camera.updateMatrixWorld();
       const me = player.visible ? cardOf(player, camera) : null;
@@ -259,9 +263,6 @@ export function createActorArtLayer(size: { character: number; mob: number; boss
       for (const sp of bosses.values()) fade(sp);
       for (const sp of entities.values()) {
         if (sp.userData.dressed === true && sp.userData.kind !== 'player') fade(sp);
-      }
-      if (playerId !== '' && player.userData.dressed !== true) {
-        dress(player, playerArt(playerId), size.character, tint);
       }
       for (const [key, sp] of entities) {
         if (sp.userData.dressed === true) continue;
