@@ -38,13 +38,13 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 三档判据的**定义**在 `scripts/coverage-matrix.ts` 文件头(含优先级与边界),这里只抄结果:
 
 <!-- GEN:STATS:BEGIN -->
-total = 4184
-behavior = 2002
+total = 4343
+behavior = 2004
 symbol-only = 31
-none = 2151
-none-prodref-positive = 1002
-none-prodref-zero = 1149
-src-files = 309
+none = 2308
+none-prodref-positive = 1119
+none-prodref-zero = 1189
+src-files = 331
 <!-- GEN:STATS:END -->
 
 读法:
@@ -97,7 +97,7 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 5 | `server/src/index.ts:errorText` | value | 0 | 待补 |
 | 6 | `server/src/mobs/behaviors.ts:DamageResult` | type | 17 | 无需(类型导出:无可断言的运行时行为,只作类型标注位) |
 | 7 | `server/src/mobs/behaviors.ts:TAMEABLE_AI_IDS` | value | 0 | 待补 |
-| 8 | `server/src/mobs/behaviors.ts:WorldPlayer` | type | 10 | 待补 |
+| 8 | `server/src/mobs/behaviors.ts:WorldPlayer` | type | 12 | 待补 |
 | 9 | `server/src/net/actions/breed_tame.ts:PetEntry` | type | 0 | 待补 |
 | 10 | `server/src/net/actions/gather.ts:GATHER_RADIUS` | value | 0 | 待补 |
 | 11 | `server/src/net/actions/not-implemented.ts:notImplemented` | value | 13 | 无需(WS-FND-38 断言该登记行的依据文本含 notImplemented( —— 判登记与源码一致) |
@@ -106,7 +106,7 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 14 | `server/src/net/actions/open_chest.ts:forgetChests` | value | 4 | 待补 |
 | 15 | `server/src/net/actions/place_automation.ts:forgetPlacements` | value | 4 | 待补 |
 | 16 | `server/src/net/anticheat.ts:Verdict` | type | 3 | 待补 |
-| 17 | `server/src/net/room.ts:RoomRuntimeOptions` | type | 5 | 待补 |
+| 17 | `server/src/net/room.ts:RoomRuntimeOptions` | type | 11 | 待补 |
 | 18 | `server/src/net/ws_server.ts:HelloFrame` | type | 2 | 待补 |
 | 19 | `server/src/net/ws_server.ts:WsConn` | type | 0 | 待补 |
 | 20 | `server/src/net/ws_server.ts:WsRoomLike` | type | 0 | 待补 |
@@ -207,19 +207,19 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 115 | `server/src/alchemy/prompt.ts:describeMaterials` | value | 1 | 待补 |
 | 116 | `server/src/alchemy/r2_generated_recipe_policy.ts:R2ReviewedRecipe` | type | 3 | 待补 |
 | 117 | `server/src/alchemy/r2_generated_recipe_policy.ts:R2_RECIPE_MATERIALS` | value | 7 | 待补 |
-| 118 | `server/src/auth/original_local_account_http.ts:LocalAccountHttpController` | type | 8 | 待补 |
+| 118 | `server/src/auth/original_local_account_http.ts:LocalAccountHttpController` | type | 17 | 待补 |
 | 119 | `server/src/auth/original_local_account_http.ts:configureLocalAccountHttp` | value | 3 | 待补 |
-| 120 | `server/src/auth/original_local_account_http.ts:isLocalAccountControllerOf` | value | 4 | 待补 |
+| 120 | `server/src/auth/original_local_account_http.ts:isLocalAccountControllerOf` | value | 8 | 待补 |
 | 121 | `server/src/auth/original_local_account_http_turn.ts:OriginalLocalAccountRequestTurn` | type | 3 | 待补 |
 | 122 | `server/src/auth/original_local_account_http_turn.ts:originalLocalAccountRequestIsCurrent` | value | 3 | 待补 |
 | 123 | `server/src/auth/original_local_account_http_turn.ts:pinOriginalLocalAccountRequestTurn` | value | 2 | 待补 |
-| 124 | `server/src/auth/original_local_accounts.ts:LocalAccountAuthenticator` | type | 14 | 待补 |
+| 124 | `server/src/auth/original_local_accounts.ts:LocalAccountAuthenticator` | type | 23 | 待补 |
 | 125 | `server/src/auth/original_local_accounts.ts:LocalAccountObservation` | type | 4 | 待补 |
 | 126 | `server/src/auth/original_local_accounts.ts:LocalAccountPrincipal` | type | 2 | 待补 |
-| 127 | `server/src/auth/original_local_accounts.ts:LocalAuthSession` | type | 12 | 待补 |
+| 127 | `server/src/auth/original_local_accounts.ts:LocalAuthSession` | type | 18 | 待补 |
 | 128 | `server/src/auth/original_local_accounts.ts:LocalCharacterCustody` | type | 2 | 待补 |
-| 129 | `server/src/auth/original_local_accounts.ts:isOriginalLocalAccountAuthenticator` | value | 5 | 待补 |
-| 130 | `server/src/auth/r2_lowlands_direct_tls_observation.ts:isOriginalDirectTlsHttp1Socket` | value | 26 | 待补 |
+| 129 | `server/src/auth/original_local_accounts.ts:isOriginalLocalAccountAuthenticator` | value | 9 | 待补 |
+| 130 | `server/src/auth/r2_lowlands_direct_tls_observation.ts:isOriginalDirectTlsHttp1Socket` | value | 31 | 待补 |
 | 131 | `server/src/bosses/breaks.ts:BreakResult` | type | 4 | 待补 |
 | 132 | `server/src/bosses/ordinary_meadow_bobo_first_ring.ts:OrdinaryMeadowBoboP1Timeline` | value | 4 | 待补 |
 | 133 | `server/src/bosses/phases.ts:BREAK_CRIT_BONUS` | value | 2 | 待补 |
@@ -277,852 +277,969 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 185 | `server/src/coop/rush_order.ts:RushOrderSession` | type | 6 | 待补 |
 | 186 | `server/src/coop/rush_order.ts:RushOrderState` | type | 3 | 待补 |
 | 187 | `server/src/coop/rush_order.ts:RushSessionSettlement` | type | 4 | 待补 |
-| 188 | `server/src/db/driver.sqlite.ts:FormalOriginalFileProof` | type | 16 | 待补 |
+| 188 | `server/src/db/driver.sqlite.ts:FormalOriginalFileProof` | type | 24 | 待补 |
 | 189 | `server/src/db/driver.sqlite.ts:FreshK8T1DryAllocation` | type | 2 | 待补 |
-| 190 | `server/src/db/driver.sqlite.ts:FreshOriginalFormalLowlandsFile` | type | 6 | 待补 |
+| 190 | `server/src/db/driver.sqlite.ts:FreshOriginalFormalLowlandsFile` | type | 8 | 待补 |
 | 191 | `server/src/db/driver.sqlite.ts:FreshOriginalOrdinaryPlayAllocation` | type | 3 | 待补 |
 | 192 | `server/src/db/driver.sqlite.ts:FreshR2CreekPairAllocation` | type | 2 | 待补 |
 | 193 | `server/src/db/driver.sqlite.ts:FreshR2DawnResidentAllocation` | type | 2 | 待补 |
-| 194 | `server/src/db/driver.sqlite.ts:FreshR2TerrainAllocation` | type | 4 | 待补 |
+| 194 | `server/src/db/driver.sqlite.ts:FreshR2TerrainAllocation` | type | 8 | 待补 |
 | 195 | `server/src/db/driver.sqlite.ts:OriginalOrdinaryPlayWriterLease` | type | 3 | 待补 |
 | 196 | `server/src/db/driver.sqlite.ts:OriginalOrdinaryPlayWriterView` | type | 8 | 待补 |
-| 197 | `server/src/db/driver.sqlite.ts:R2_PRIVATE_DAWN_RESIDENTS_EDITION` | value | 4 | 待补 |
-| 198 | `server/src/db/driver.sqlite.ts:R2_PRIVATE_REGIONAL_WORKSHOP_MARKER` | value | 9 | 待补 |
-| 199 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalCreekKilnSouthNativeSqlite` | value | 2 | 待补 |
-| 200 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalOrchardChapterNativeSqlite` | value | 2 | 待补 |
-| 201 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalOrdinaryPlaySqlite` | value | 2 | 待补 |
-| 202 | `server/src/db/driver.sqlite.ts:assertNotK8T1DryAllocationForOldLowlands` | value | 12 | 待补 |
-| 203 | `server/src/db/driver.sqlite.ts:assertOrdinaryR2RegionalDb` | value | 5 | 待补 |
-| 204 | `server/src/db/driver.sqlite.ts:canFenceOriginalOrdinaryNpcJamConnection` | value | 19 | 待补 |
-| 205 | `server/src/db/driver.sqlite.ts:claimFreshOriginalFormalLowlandsFile` | value | 2 | 待补 |
-| 206 | `server/src/db/driver.sqlite.ts:claimFreshR2CreekPairAllocation` | value | 2 | 待补 |
-| 207 | `server/src/db/driver.sqlite.ts:claimFreshR2DawnResidentAllocation` | value | 2 | 待补 |
-| 208 | `server/src/db/driver.sqlite.ts:claimFreshR2TerrainAllocation` | value | 2 | 待补 |
-| 209 | `server/src/db/driver.sqlite.ts:claimMountedOriginalOrdinaryPlayWriter` | value | 2 | 待补 |
-| 210 | `server/src/db/driver.sqlite.ts:fenceOriginalOrdinaryNpcJamConnection` | value | 17 | 待补 |
-| 211 | `server/src/db/driver.sqlite.ts:hasOriginalNodeSqliteAdapter` | value | 95 | 待补 |
-| 212 | `server/src/db/driver.sqlite.ts:isPrivateFreshDawnResidentSource` | value | 4 | 待补 |
-| 213 | `server/src/db/driver.sqlite.ts:isV1SwordNativeDb` | value | 10 | 待补 |
-| 214 | `server/src/db/driver.sqlite.ts:mustHoldOriginalFormalLowlandsOutsideService` | value | 8 | 待补 |
-| 215 | `server/src/db/driver.sqlite.ts:openPrivateSwordNodeSqlite` | value | 2 | 待补 |
-| 216 | `server/src/db/driver.sqlite.ts:originalFormalClaimIsCurrent` | value | 11 | 待补 |
-| 217 | `server/src/db/driver.sqlite.ts:originalOrdinaryManagedSqlScope` | value | 22 | 待补 |
-| 218 | `server/src/db/driver.sqlite.ts:originalOrdinaryPlayFormationIsCurrent` | value | 3 | 待补 |
-| 219 | `server/src/db/driver.sqlite.ts:pinClaimedOriginalFormalLowlandsScope` | value | 2 | 待补 |
-| 220 | `server/src/db/driver.sqlite.ts:pinFreshK8T1DryAllocationRead` | value | 2 | 待补 |
-| 221 | `server/src/db/driver.sqlite.ts:pinOriginalOrdinaryWriter` | value | 3 | 待补 |
-| 222 | `server/src/db/driver.sqlite.ts:readOriginalNodeSqliteNativeTransactionActive` | value | 113 | 待补 |
-| 223 | `server/src/db/livingworld_lazy_store.ts:carryOriginalLivingBountyRead` | value | 2 | 待补 |
-| 224 | `server/src/db/livingworld_lazy_store.ts:isLazyLivingWorldStoreOf` | value | 16 | 待补 |
-| 225 | `server/src/db/livingworld_lazy_store.ts:matchesOriginalLivingBountyRead` | value | 3 | 待补 |
-| 226 | `server/src/db/livingworld_lazy_store.ts:originalNativeLivingBountyOwnCold` | value | 2 | 待补 |
-| 227 | `server/src/db/livingworld_lazy_store.ts:originalNativeLivingBountyRead` | value | 3 | 待补 |
-| 228 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyKey` | type | 2 | 待补 |
-| 229 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyRead` | type | 9 | 待补 |
-| 230 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyRows` | type | 3 | 待补 |
-| 231 | `server/src/db/livingworld_native_bounty_read.ts:createNativeBountyRead` | value | 2 | 待补 |
-| 232 | `server/src/db/livingworld_native_bounty_read.ts:packNativeBountyRows` | value | 4 | 待补 |
-| 233 | `server/src/db/livingworld_sqlite_store.ts:SqliteLivingWorldStoreOptions` | type | 2 | 待补 |
-| 234 | `server/src/db/livingworld_sqlite_store.ts:encodeOriginalLivingWorldNpcState` | value | 16 | 待补 |
-| 235 | `server/src/db/livingworld_sqlite_store.ts:isSqliteLivingWorldStoreOf` | value | 4 | 待补 |
-| 236 | `server/src/db/original_town_own_storage_ledger.ts:ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND` | value | 3 | 待补 |
-| 237 | `server/src/db/original_town_own_storage_ledger.ts:ORIGINAL_TOWN_STORAGE_LEDGER_KEY` | value | 6 | 待补 |
-| 238 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageBasis` | type | 5 | 待补 |
-| 239 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageField` | type | 3 | 待补 |
-| 240 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageGeneration` | type | 2 | 待补 |
-| 241 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageWire` | type | 3 | 待补 |
-| 242 | `server/src/db/original_town_own_storage_ledger.ts:draftOriginalTownStorageTransfer` | value | 4 | 待补 |
-| 243 | `server/src/db/original_town_own_storage_ledger.ts:emptyOriginalTownStorage` | value | 2 | 待补 |
-| 244 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageField` | value | 10 | 待补 |
-| 245 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageFieldMatches` | value | 3 | 待补 |
-| 246 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageForBasis` | value | 3 | 待补 |
-| 247 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStoragePreserved` | value | 4 | 待补 |
-| 248 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageRevisionOf` | value | 3 | 待补 |
-| 249 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageRowsOf` | value | 2 | 待补 |
-| 250 | `server/src/db/original_town_own_storage_ledger.ts:readOriginalTownStorageGeneration` | value | 3 | 待补 |
-| 251 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE` | value | 4 | 待补 |
-| 252 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE_EXISTS_SQL` | value | 4 | 待补 |
-| 253 | `server/src/db/quest_counters.ts:parseQuestSeq` | value | 2 | 待补 |
-| 254 | `server/src/db/r2_creek_bay_store.ts:R2CreekBayStoreOptions` | type | 2 | 待补 |
-| 255 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyPortion` | type | 7 | 待补 |
-| 256 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyProduct` | type | 2 | 待补 |
-| 257 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyScope` | type | 2 | 待补 |
-| 258 | `server/src/db/r2_creek_workshop_supply.ts:CreekWorkSite` | type | 2 | 待补 |
-| 259 | `server/src/db/r2_creek_workshop_supply.ts:OriginalFormalCreekWorkshopTurn` | type | 5 | 待补 |
-| 260 | `server/src/db/r2_creek_workshop_supply.ts:hasOriginalCreekSupplyHandoffSchema` | value | 7 | 待补 |
-| 261 | `server/src/db/r2_creek_workshop_supply.ts:hasOriginalCreekSupplyLotSchema` | value | 6 | 待补 |
-| 262 | `server/src/db/r2_creek_workshop_supply.ts:openCreekWorkshopSupply` | value | 8 | 待补 |
-| 263 | `server/src/db/r2_first_tool_ledger.ts:R2FirstToolLedgerStart` | type | 2 | 待补 |
-| 264 | `server/src/db/r2_first_tool_ledger.ts:R2StarterForageWrite` | type | 4 | 待补 |
-| 265 | `server/src/db/r2_first_tool_ledger.ts:createR2FirstToolLedger` | value | 2 | 待补 |
-| 266 | `server/src/db/r2_first_tool_ledger.ts:createR2StarterForageLedger` | value | 2 | 待补 |
-| 267 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:K8T1DryScope` | type | 7 | 待补 |
-| 268 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:PRIVATE_K8_T1_DRY_PAIR` | value | 4 | 待补 |
-| 269 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:selectK8T1DryScope` | value | 5 | 待补 |
-| 270 | `server/src/db/r2_native_creek_witness_schema.ts:exactOriginalCreekWitnessTable` | value | 43 | 待补 |
-| 271 | `server/src/db/r2_native_creek_witness_schema.ts:pinOriginalCreekWitnessFile` | value | 24 | 待补 |
-| 272 | `server/src/db/repo.ts:KeyParts` | type | 14 | 待补 |
-| 273 | `server/src/db/repo.ts:MIGRATION_BASELINE_NAME` | value | 4 | 待补 |
-| 274 | `server/src/db/repo.ts:NativePlayerLedgerWriteObserver` | type | 2 | 待补 |
-| 275 | `server/src/db/repo.ts:ORDINARY_FINALE_REPORT_ID` | value | 7 | 待补 |
-| 276 | `server/src/db/repo.ts:OrderBy` | type | 4 | 待补 |
-| 277 | `server/src/db/repo.ts:PLAYER_LEDGER_ITEM_MAX` | value | 8 | 待补 |
-| 278 | `server/src/db/repo.ts:PlayerLedgerObservation` | type | 7 | 待补 |
-| 279 | `server/src/db/repo.ts:PlayerSnapshotRow` | type | 9 | 待补 |
-| 280 | `server/src/db/repo.ts:QUEST_COUNTERS_MIGRATION_VERSION` | value | 7 | 待补 |
-| 281 | `server/src/db/repo.ts:ROOM_RUNTIME_MIGRATION_NAME` | value | 2 | 待补 |
-| 282 | `server/src/db/repo.ts:ROOM_SYSTEMS_MAX_KEYS` | value | 2 | 待补 |
-| 283 | `server/src/db/repo.ts:ROOM_SYSTEMS_MIGRATION_NAME` | value | 2 | 待补 |
-| 284 | `server/src/db/repo.ts:RoomRuntimeRead` | type | 2 | 待补 |
-| 285 | `server/src/db/repo.ts:RoomRuntimeSection` | type | 2 | 待补 |
-| 286 | `server/src/db/repo.ts:RoomRuntimeSnapshot` | type | 2 | 待补 |
-| 287 | `server/src/db/repo.ts:RoomSystemsBootCheck` | type | 2 | 待补 |
-| 288 | `server/src/db/repo.ts:RoomSystemsRead` | type | 2 | 待补 |
-| 289 | `server/src/db/repo.ts:RoomSystemsSnapshot` | type | 4 | 待补 |
-| 290 | `server/src/db/repo.ts:Row` | type | 123 | 待补 |
-| 291 | `server/src/db/repo.ts:StartingInventoryBootCheck` | type | 2 | 待补 |
-| 292 | `server/src/db/repo.ts:StartingInventoryGrantRecord` | type | 2 | 待补 |
-| 293 | `server/src/db/repo.ts:WORLD_PERSISTENCE_MIGRATION_NAME` | value | 5 | 待补 |
-| 294 | `server/src/db/repo.ts:WORLD_PERSISTENCE_MIGRATION_VERSION` | value | 5 | 待补 |
-| 295 | `server/src/db/repo.ts:WORLD_STATE_TABLE` | value | 2 | 待补 |
-| 296 | `server/src/db/repo.ts:WorldArchiveBootCheck` | type | 2 | 待补 |
-| 297 | `server/src/db/repo.ts:WorldStateRecord` | type | 9 | 待补 |
-| 298 | `server/src/db/repo.ts:assertMigrationVersionSupported` | value | 4 | 待补 |
-| 299 | `server/src/db/repo.ts:draftOrdinaryFinaleTownColdReturn` | value | 2 | 待补 |
-| 300 | `server/src/db/repo.ts:draftOriginalNativeTownOwnStorageBagDelta` | value | 2 | 待补 |
-| 301 | `server/src/db/repo.ts:forgetRoomWorldSave` | value | 3 | 待补 |
-| 302 | `server/src/db/repo.ts:isOrdinaryFinaleTownRoomId` | value | 2 | 待补 |
-| 303 | `server/src/db/repo.ts:listRoomChunkCoords` | value | 9 | 待补 |
-| 304 | `server/src/db/repo.ts:loadPlayerEquipmentState` | value | 2 | 待补 |
-| 305 | `server/src/db/repo.ts:loadRoomRuntimeState` | value | 2 | 待补 |
-| 306 | `server/src/db/repo.ts:markDepartedOrdinaryRoomAssetLedger` | value | 2 | 待补 |
-| 307 | `server/src/db/repo.ts:markOrdinaryFinaleTownLedger` | value | 2 | 待补 |
-| 308 | `server/src/db/repo.ts:markRoomAssetMetadataLedger` | value | 2 | 待补 |
-| 309 | `server/src/db/repo.ts:migrateRoomRuntime` | value | 2 | 待补 |
-| 310 | `server/src/db/repo.ts:migrateRoomSystems` | value | 2 | 待补 |
-| 311 | `server/src/db/repo.ts:migrateRoomSystemsIfInstalled` | value | 4 | 待补 |
-| 312 | `server/src/db/repo.ts:migrateStartingInventoryIfInstalled` | value | 2 | 待补 |
-| 313 | `server/src/db/repo.ts:migrateWorldPersistence` | value | 4 | 待补 |
-| 314 | `server/src/db/repo.ts:observePlayerLedger` | value | 43 | 待补 |
-| 315 | `server/src/db/repo.ts:ordinaryFinaleTownFactOf` | value | 4 | 待补 |
-| 316 | `server/src/db/repo.ts:ordinaryFinaleTownNativeUsers` | value | 15 | 待补 |
-| 317 | `server/src/db/repo.ts:originalNativeBountyBagDelta` | value | 2 | 待补 |
-| 318 | `server/src/db/repo.ts:peekItemTotalOf` | value | 9 | 待补 |
-| 319 | `server/src/db/repo.ts:readOriginalTownOwnStorageCold` | value | 6 | 待补 |
-| 320 | `server/src/db/repo.ts:readRoomRuntimeSql` | value | 2 | 待补 |
-| 321 | `server/src/db/repo.ts:readRoomSystemsSql` | value | 2 | 待补 |
-| 322 | `server/src/db/repo.ts:readWorldPersistenceSql` | value | 6 | 待补 |
-| 323 | `server/src/db/repo.ts:releaseStartingInventoryGrant` | value | 2 | 待补 |
-| 324 | `server/src/db/repo.ts:saveOriginalFinaleTownImmediate` | value | 2 | 待补 |
-| 325 | `server/src/db/repo.ts:saveWorldState` | value | 2 | 待补 |
-| 326 | `server/src/db/repo.ts:worldPersistenceInstalled` | value | 2 | 待补 |
-| 327 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT` | value | 3 | 待补 |
-| 328 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_OWNER_KEY` | value | 3 | 待补 |
-| 329 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_OWNER_KEY_SQL` | value | 2 | 待补 |
-| 330 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_SQL` | value | 2 | 待补 |
-| 331 | `server/src/db/v1_sword_closed_slot.ts:ClosedSwordSlot` | type | 2 | 待补 |
-| 332 | `server/src/db/v1_sword_closed_slot.ts:openClosedSwordSlot` | value | 2 | 待补 |
-| 333 | `server/src/db/v1_sword_custody.ts:CurrentSwordUnits` | type | 2 | 待补 |
-| 334 | `server/src/db/v1_sword_custody.ts:SwordCustody` | type | 2 | 待补 |
-| 335 | `server/src/db/v1_sword_custody.ts:SwordCustodyLayout` | type | 3 | 待补 |
-| 336 | `server/src/db/v1_sword_custody.ts:SwordLedgerWrite` | type | 2 | 待补 |
-| 337 | `server/src/db/v1_sword_custody.ts:installSwordCustody` | value | 2 | 待补 |
-| 338 | `server/src/db/v1_sword_custody.ts:openSwordCustody` | value | 2 | 待补 |
-| 339 | `server/src/db/v1_sword_custody.ts:readSwordCustodyLayout` | value | 2 | 待补 |
-| 340 | `server/src/db/v1_sword_issues.ts:SwordCheckpoint` | type | 9 | 待补 |
-| 341 | `server/src/db/v1_sword_issues.ts:SwordIssueDraft` | type | 5 | 待补 |
-| 342 | `server/src/db/v1_sword_issues.ts:SwordSaveMode` | type | 4 | 待补 |
-| 343 | `server/src/db/v1_sword_issues.ts:SwordSourceStamp` | type | 2 | 待补 |
-| 344 | `server/src/db/v1_sword_issues.ts:SwordSourceWriter` | type | 5 | 待补 |
-| 345 | `server/src/db/v1_sword_issues.ts:V1_SWORD_SAVE_MARKER` | value | 2 | 待补 |
-| 346 | `server/src/db/v1_sword_issues.ts:claimSwordSourceResume` | value | 2 | 待补 |
-| 347 | `server/src/db/v1_sword_issues.ts:isSwordSourceWriter` | value | 2 | 待补 |
-| 348 | `server/src/db/v1_sword_issues.ts:openSwordSourceWriter` | value | 2 | 待补 |
-| 349 | `server/src/db/v1_sword_issues.ts:readSwordSourceStamp` | value | 3 | 待补 |
-| 350 | `server/src/events/bus.ts:EventPayload` | type | 3 | 待补 |
-| 351 | `server/src/events/bus.ts:GameEvent` | type | 3 | 待补 |
-| 352 | `server/src/gm/gm_page.ts:GM_PAGE_HTML` | value | 2 | 待补 |
-| 353 | `server/src/mobs/behaviors.ts:BaseMobAi` | value | 2 | 待补 |
-| 354 | `server/src/mobs/behaviors.ts:BoarAi` | value | 4 | 待补 |
-| 355 | `server/src/mobs/behaviors.ts:DefaultMobAi` | value | 2 | 待补 |
-| 356 | `server/src/mobs/behaviors.ts:GroundItemTarget` | type | 10 | 待补 |
-| 357 | `server/src/mobs/behaviors.ts:LavaElemAi` | value | 3 | 待补 |
-| 358 | `server/src/mobs/behaviors.ts:MimicCogAi` | value | 3 | 待补 |
-| 359 | `server/src/mobs/behaviors.ts:PangolinAi` | value | 3 | 待补 |
-| 360 | `server/src/mobs/behaviors.ts:SlimeAi` | value | 5 | 待补 |
-| 361 | `server/src/mobs/behaviors.ts:originalCrabPinchSerial` | value | 2 | 待补 |
-| 362 | `server/src/mobs/camps.ts:CAMP_SPAWN_MIN_PLAYER_DIST` | value | 2 | 待补 |
-| 363 | `server/src/mobs/camps.ts:CAMP_SPAWN_TRIES` | value | 2 | 待补 |
-| 364 | `server/src/mobs/camps.ts:CampSeat` | type | 4 | 待补 |
-| 365 | `server/src/mobs/camps.ts:campSeatsOf` | value | 3 | 待补 |
-| 366 | `server/src/mobs/drops.ts:MobDropResult` | type | 2 | 待补 |
-| 367 | `server/src/mobs/fsm.ts:FsmConfig` | type | 1 | 待补 |
-| 368 | `server/src/mobs/fsm.ts:PROBE_LEN` | value | 1 | 待补 |
-| 369 | `server/src/mobs/geometry.ts:DEG` | value | 15 | 待补 |
-| 370 | `server/src/mobs/host.ts:CREEK_PROTECTED_ADULT` | value | 14 | 待补 |
-| 371 | `server/src/mobs/host.ts:MobHostWorld` | type | 3 | 待补 |
-| 372 | `server/src/mobs/host.ts:MobTickResult` | type | 2 | 待补 |
-| 373 | `server/src/mobs/spawner.ts:MOB_INSTANCE_SEP` | value | 4 | 待补 |
-| 374 | `server/src/mobs/spawner.ts:SpawnContext` | type | 3 | 待补 |
-| 375 | `server/src/mobs/spawner.ts:bindOriginalCenteredSpawnLightRead` | value | 2 | 待补 |
-| 376 | `server/src/mobs/spawner.ts:mobDefOf` | value | 33 | 待补 |
-| 377 | `server/src/mobs/spawner.ts:mobSpeciesId` | value | 11 | 待补 |
-| 378 | `server/src/mobs/spawner.ts:spawnsPerCheck` | value | 2 | 待补 |
-| 379 | `server/src/net/actions/breed_tame.ts:NativeInitialWildFeedPort` | type | 3 | 待补 |
-| 380 | `server/src/net/actions/buy_item.ts:StorefrontActionContext` | type | 2 | 待补 |
-| 381 | `server/src/net/actions/buy_item.ts:bindOrdinaryV1LegacyBuyHold` | value | 2 | 待补 |
-| 382 | `server/src/net/actions/craft.ts:NativeToastOvenReadPort` | type | 3 | 待补 |
-| 383 | `server/src/net/actions/craft.ts:NativeToastOvenRelightPort` | type | 2 | 待补 |
-| 384 | `server/src/net/actions/craft.ts:bindOrdinaryV1FlourBatch` | value | 2 | 待补 |
-| 385 | `server/src/net/actions/item_source.ts:ownedItemIds` | value | 5 | 待补 |
-| 386 | `server/src/net/actions/material.ts:PickupFullReadPort` | type | 3 | 待补 |
-| 387 | `server/src/net/actions/material.ts:PickupGroundPrefixPort` | type | 3 | 待补 |
-| 388 | `server/src/net/actions/material.ts:bindOrdinaryV1LiveAdultPlacement` | value | 2 | 待补 |
-| 389 | `server/src/net/actions/material.ts:bindOrdinaryV1ObjectOnlyPlacement` | value | 2 | 待补 |
-| 390 | `server/src/net/actions/material.ts:pickupItem` | value | 2 | 待补 |
-| 391 | `server/src/net/actions/modify_town.ts:modifyTown` | value | 2 | 待补 |
-| 392 | `server/src/net/actions/npc_talk.ts:NativeNpcMain3RewardOverflowPort` | type | 2 | 待补 |
-| 393 | `server/src/net/actions/npc_talk.ts:NativeNpcMain3RewardRead` | type | 3 | 待补 |
-| 394 | `server/src/net/actions/npc_talk.ts:NpcRewardHoldPort` | type | 3 | 待补 |
-| 395 | `server/src/net/actions/npc_talk.ts:bindOrdinaryV1HotAdultTalkEnd` | value | 2 | 待补 |
-| 396 | `server/src/net/actions/npc_talk.ts:bindOrdinaryV1NpcLedgerScope` | value | 2 | 待补 |
-| 397 | `server/src/net/actions/npc_talk.ts:hasOrdinaryV1NpcLedgerScope` | value | 9 | 待补 |
-| 398 | `server/src/net/actions/open_chest.ts:originalTownStorageHasWarmAlias` | value | 2 | 待补 |
-| 399 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
-| 400 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
-| 401 | `server/src/net/actions/place_automation.ts:bindOrdinaryV1LightPlateHold` | value | 2 | 待补 |
-| 402 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
-| 403 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
-| 404 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
-| 405 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
-| 406 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
-| 407 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
-| 408 | `server/src/net/actions/use_alchemy_furnace.ts:NativeBrickOverflowReadPort` | type | 3 | 待补 |
-| 409 | `server/src/net/actions/use_alchemy_furnace.ts:NativeLegacyBottleAlchemyOverflowReadPort` | type | 2 | 待补 |
-| 410 | `server/src/net/actions/use_alchemy_furnace.ts:NativeStoneAxeAlchemyOverflowReadPort` | type | 2 | 待补 |
-| 411 | `server/src/net/actions/use_alchemy_furnace.ts:bindExplicitMemoryV1BrickGallerySource` | value | 2 | 待补 |
-| 412 | `server/src/net/actions/use_alchemy_furnace.ts:bindOrdinaryV1FixedAlchemyLedgerHold` | value | 2 | 待补 |
-| 413 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
-| 414 | `server/src/net/actions/use_item.ts:bindOrdinaryV1PolePrankNoop` | value | 2 | 待补 |
-| 415 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
-| 416 | `server/src/net/anticheat.ts:Clock` | type | 31 | 待补 |
-| 417 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
-| 418 | `server/src/net/anticheat.ts:InventoryOp` | type | 17 | 待补 |
-| 419 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
-| 420 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 2 | 待补 |
-| 421 | `server/src/net/original_native_depot_cold.ts:OriginalNativeDepotTerrain` | type | 5 | 待补 |
-| 422 | `server/src/net/original_native_depot_cold.ts:pinOriginalNativeDepotTerrainRoot` | value | 2 | 待补 |
-| 423 | `server/src/net/original_native_depot_cold.ts:prepareOriginalNativeDepotCold` | value | 3 | 待补 |
-| 424 | `server/src/net/original_ordinary_play_writer_mount.ts:bindOriginalOrdinaryPlayWriterRoom` | value | 2 | 待补 |
-| 425 | `server/src/net/original_ordinary_play_writer_mount.ts:isOriginalOrdinaryPlayWriterRoom` | value | 2 | 待补 |
-| 426 | `server/src/net/original_ordinary_play_writer_mount.ts:originalOrdinaryPlayFrameMayAdvance` | value | 9 | 待补 |
-| 427 | `server/src/net/original_ordinary_play_writer_mount.ts:originalOrdinaryPlayWriterRoom` | value | 39 | 待补 |
-| 428 | `server/src/net/original_ordinary_play_writer_mount.ts:pinOriginalOrdinaryPlayMountedWriter` | value | 2 | 待补 |
-| 429 | `server/src/net/original_owned_direct_ws.ts:OwnedDirectPlayPeer` | type | 15 | 待补 |
-| 430 | `server/src/net/original_owned_direct_ws.ts:chooseOwnedDirectPlayTransport` | value | 4 | 待补 |
-| 431 | `server/src/net/original_owned_private_https.ts:OriginalPrivateHttpsChoice` | type | 2 | 待补 |
-| 432 | `server/src/net/original_owned_private_https.ts:prepareOwnedOriginalHttps` | value | 2 | 待补 |
-| 433 | `server/src/net/original_town_storage_generation.ts:bindOriginalTownStorageResetContext` | value | 2 | 待补 |
-| 434 | `server/src/net/original_town_storage_generation.ts:mountOriginalTownStorageGeneration` | value | 2 | 待补 |
-| 435 | `server/src/net/original_town_storage_generation.ts:originalTownStorageSelected` | value | 9 | 待补 |
-| 436 | `server/src/net/original_town_storage_generation.ts:pinOriginalTownStorage` | value | 4 | 待补 |
-| 437 | `server/src/net/original_town_storage_generation.ts:prepareOriginalTownStorageReset` | value | 2 | 待补 |
-| 438 | `server/src/net/original_town_storage_generation.ts:registerOriginalTownStorageRoomPrototype` | value | 2 | 待补 |
-| 439 | `server/src/net/original_town_storage_transport.ts:originalTownStorageVerifiedActorOf` | value | 2 | 待补 |
-| 440 | `server/src/net/original_town_storage_transport.ts:originalTownStorageWelcomeOf` | value | 2 | 待补 |
-| 441 | `server/src/net/r2_creek_kiln_south_first_loop.ts:CREEK_KILN_SOUTH_ACTIVE_DDL` | value | 2 | 待补 |
-| 442 | `server/src/net/r2_creek_kiln_south_first_loop.ts:CREEK_KILN_SOUTH_LOOP_DDL` | value | 3 | 待补 |
-| 443 | `server/src/net/r2_creek_kiln_south_first_loop.ts:bindCreekKilnSouthFirstLoop` | value | 3 | 待补 |
-| 444 | `server/src/net/r2_creek_kiln_south_first_loop.ts:readOriginalCreekKilnSouthWestArrival` | value | 3 | 待补 |
-| 445 | `server/src/net/r2_dawn_bench.ts:DawnBenchAuthority` | type | 2 | 待补 |
-| 446 | `server/src/net/r2_dawn_bench.ts:bindDawnBench` | value | 2 | 待补 |
-| 447 | `server/src/net/r2_dawn_bench.ts:dawnBenchRequest` | value | 2 | 待补 |
-| 448 | `server/src/net/r2_dawn_creek_formal_host.ts:CREEK_WINDPASS_FIRST_LOOP` | value | 3 | 待补 |
-| 449 | `server/src/net/r2_dawn_creek_formal_host.ts:FormalDawnCreekDomain` | type | 58 | 待补 |
-| 450 | `server/src/net/r2_dawn_creek_formal_host.ts:FormalDawnWorkReceipt` | type | 2 | 待补 |
-| 451 | `server/src/net/r2_dawn_creek_formal_host.ts:TrustedDawnCreekRuntime` | type | 2 | 待补 |
-| 452 | `server/src/net/r2_dawn_creek_formal_host.ts:TrustedDawnCreekSeat` | type | 49 | 待补 |
-| 453 | `server/src/net/r2_dawn_creek_formal_host.ts:WINDPASS_FIRST_VISIT_MAP` | value | 6 | 待补 |
-| 454 | `server/src/net/r2_dawn_creek_formal_host.ts:bindCreekWindpassFirstLoop` | value | 3 | 待补 |
-| 455 | `server/src/net/r2_dawn_creek_formal_host.ts:dawnCreekTransactionState` | value | 169 | 待补 |
-| 456 | `server/src/net/r2_dawn_creek_formal_host.ts:installR2FormalDawnCreek` | value | 3 | 待补 |
-| 457 | `server/src/net/r2_dawn_creek_preview_endpoint.ts:createDawnCreekPreviewEndpoint` | value | 2 | 待补 |
-| 458 | `server/src/net/r2_dawn_opening_room.ts:DawnOpeningRoomOptions` | type | 7 | 待补 |
-| 459 | `server/src/net/r2_dawn_opening_room.ts:assembleFormalDawnAndCreekOpening` | value | 3 | 待补 |
-| 460 | `server/src/net/r2_dawn_residents.ts:DAWN_NATIVE_RESIDENTS_EDITION` | value | 5 | 待补 |
-| 461 | `server/src/net/r2_dawn_residents.ts:DawnNativeRoster` | type | 3 | 待补 |
-| 462 | `server/src/net/r2_dawn_residents.ts:isDawnNativeRoster` | value | 2 | 待补 |
-| 463 | `server/src/net/r2_dawn_residents.ts:mountDawnNativeResidents` | value | 3 | 待补 |
-| 464 | `server/src/net/r2_lowlands_connections.ts:LowlandsConnectionHost` | type | 6 | 待补 |
-| 465 | `server/src/net/r2_lowlands_connections.ts:LowlandsGrant` | type | 9 | 待补 |
-| 466 | `server/src/net/r2_lowlands_connections.ts:LowlandsHandle` | type | 3 | 待补 |
-| 467 | `server/src/net/r2_lowlands_connections.ts:assembleOriginalFormalLowlandsConnections` | value | 4 | 待补 |
-| 468 | `server/src/net/r2_lowlands_creek_kiln_allocation.ts:FreshCreekKilnSouthAllocation` | type | 2 | 待补 |
-| 469 | `server/src/net/r2_lowlands_creek_kiln_allocation.ts:claimFreshCreekKilnSouthAllocation` | value | 2 | 待补 |
-| 470 | `server/src/net/r2_lowlands_creek_kiln_room.ts:installPrivateCreekKilnSouthNativeRoom` | value | 3 | 待补 |
-| 471 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:CREEK_KILN_SOUTH_FIRST_LOOP` | value | 13 | 待补 |
-| 472 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:CREEK_KILN_SOUTH_LANDINGS` | value | 12 | 待补 |
-| 473 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:KILN_SOUTH_LANDING_MAP` | value | 9 | 待补 |
-| 474 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:KILN_SOUTH_NATIVE_SEED` | value | 4 | 待补 |
-| 475 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:pinPrivateCreekKilnLiveTerrain` | value | 3 | 待补 |
-| 476 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:preparePrivateKilnSouthLanding` | value | 2 | 待补 |
-| 477 | `server/src/net/r2_lowlands_gates.ts:LowlandsArea` | type | 6 | 待补 |
-| 478 | `server/src/net/r2_lowlands_gates.ts:dryBankPaths` | value | 2 | 待补 |
-| 479 | `server/src/net/r2_lowlands_gates.ts:gateAt` | value | 4 | 待补 |
-| 480 | `server/src/net/r2_lowlands_runtime.ts:CreekKilnSouthAuthority` | type | 2 | 待补 |
-| 481 | `server/src/net/r2_lowlands_runtime.ts:CreekKilnSouthSelection` | type | 3 | 待补 |
-| 482 | `server/src/net/r2_lowlands_runtime.ts:R2LowlandsAuthority` | type | 3 | 待补 |
-| 483 | `server/src/net/r2_lowlands_runtime.ts:assembleOriginalFormalExclusiveLowlandsRuntime` | value | 2 | 待补 |
-| 484 | `server/src/net/r2_lowlands_runtime.ts:assembleR2LowlandsCreekKilnSouth` | value | 2 | 待补 |
-| 485 | `server/src/net/r2_lowlands_runtime.ts:assembleR2LowlandsRuntime` | value | 3 | 待补 |
-| 486 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:OriginalFormalSelectedMiddleware` | type | 9 | 待补 |
-| 487 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:OriginalLowlandsUpgradeAuthority` | type | 2 | 待补 |
-| 488 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:createOriginalLowlandsTrustedUpgradeBridge` | value | 2 | 待补 |
-| 489 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:originalFormalMiddlewareIsCurrent` | value | 5 | 待补 |
-| 490 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:originalFormalMiddlewarePolicy` | value | 4 | 待补 |
-| 491 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:selectOriginalFormalDirectMiddleware` | value | 2 | 待补 |
-| 492 | `server/src/net/r2_lowlands_verified_provider.ts:OriginalLowlandsProviderSelection` | type | 2 | 待补 |
-| 493 | `server/src/net/r2_lowlands_verified_provider.ts:OriginalLowlandsTrustedIdentity` | type | 2 | 待补 |
-| 494 | `server/src/net/r2_lowlands_verified_provider.ts:createOriginalLowlandsVerifiedProvider` | value | 2 | 待补 |
-| 495 | `server/src/net/r2_lowlands_verified_provider.ts:pinOriginalLowlandsVerifiedTransport` | value | 9 | 待补 |
-| 496 | `server/src/net/r2_lowlands_writer.ts:bindLowlandsWriters` | value | 2 | 待补 |
-| 497 | `server/src/net/r2_orchard_chapter_allocation.ts:FreshOrchardChapterAllocation` | type | 2 | 待补 |
-| 498 | `server/src/net/r2_orchard_chapter_allocation.ts:FreshOrchardPersonalLocalKAllocation` | type | 2 | 待补 |
-| 499 | `server/src/net/r2_orchard_chapter_allocation.ts:claimFreshOrchardChapterAllocation` | value | 2 | 待补 |
-| 500 | `server/src/net/r2_orchard_chapter_allocation.ts:claimFreshOrchardPersonalLocalKAllocation` | value | 2 | 待补 |
-| 501 | `server/src/net/r2_orchard_chapter_allocation.ts:isFreshOrchardPersonalLocalKSource` | value | 2 | 待补 |
-| 502 | `server/src/net/r2_orchard_crop_cycle.ts:OrchardJHost` | type | 2 | 待补 |
-| 503 | `server/src/net/r2_orchard_crop_cycle.ts:bindOrchardCrops` | value | 2 | 待补 |
-| 504 | `server/src/net/r2_orchard_first_roster.ts:ORCHARD_FIRST_ROSTER` | value | 8 | 待补 |
-| 505 | `server/src/net/r2_orchard_first_wheat.ts:bindOrchardFirstWheat` | value | 2 | 待补 |
-| 506 | `server/src/net/r2_orchard_foot.ts:pinOrchardFoot` | value | 14 | 待补 |
-| 507 | `server/src/net/r2_orchard_j_reservation.ts:JGrain` | type | 4 | 待补 |
-| 508 | `server/src/net/r2_orchard_j_reservation.ts:JStock` | type | 2 | 待补 |
-| 509 | `server/src/net/r2_orchard_j_reservation.ts:ORCHARD_FIRST_GRAIN_RESERVATION` | value | 7 | 待补 |
-| 510 | `server/src/net/r2_orchard_j_reservation.ts:bindOrchardJReservation` | value | 2 | 待补 |
-| 511 | `server/src/net/r2_orchard_j_reservation.ts:isActualNewOriginalJReserveReply` | value | 2 | 待补 |
-| 512 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardInventoryOwner` | type | 2 | 待补 |
-| 513 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardInventoryScope` | type | 2 | 待补 |
-| 514 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKBag` | type | 2 | 待补 |
-| 515 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKInventoryOwner` | type | 2 | 待补 |
-| 516 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKLoad` | type | 3 | 待补 |
-| 517 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardMillBag` | type | 3 | 待补 |
-| 518 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardMillLoad` | type | 2 | 待补 |
-| 519 | `server/src/net/r2_orchard_mill_inventory_scope.ts:bindOriginalOrchardKInventory` | value | 2 | 待补 |
-| 520 | `server/src/net/r2_orchard_mill_inventory_scope.ts:bindOriginalOrchardMillInventory` | value | 2 | 待补 |
-| 521 | `server/src/net/r2_orchard_mill_inventory_scope.ts:claimOriginalOrchardKInventory` | value | 2 | 待补 |
-| 522 | `server/src/net/r2_orchard_mill_inventory_scope.ts:claimOriginalOrchardMillInventory` | value | 2 | 待补 |
-| 523 | `server/src/net/r2_orchard_mill_inventory_scope.ts:orchardMillLedgerHash` | value | 8 | 待补 |
-| 524 | `server/src/net/r2_orchard_mills.ts:OrchardOwnedMillWork` | type | 2 | 待补 |
-| 525 | `server/src/net/r2_orchard_mills.ts:bindOrchardMills` | value | 2 | 待补 |
-| 526 | `server/src/net/r2_orchard_native_k_custody.ts:ORCHARD_NATIVE_K` | value | 6 | 待补 |
-| 527 | `server/src/net/r2_orchard_native_k_custody.ts:OriginalOrchardKLocalDeposit` | type | 7 | 待补 |
-| 528 | `server/src/net/r2_orchard_native_k_custody.ts:OriginalOrchardKLocalRead` | type | 2 | 待补 |
-| 529 | `server/src/net/r2_orchard_native_k_custody.ts:bindOriginalOrchardK` | value | 3 | 待补 |
-| 530 | `server/src/net/r2_orchard_native_mill_product.ts:ORCHARD_NATIVE_FIRST_MILL` | value | 7 | 待补 |
-| 531 | `server/src/net/r2_orchard_native_mill_product.ts:OriginalOrchardKSource` | type | 5 | 待补 |
-| 532 | `server/src/net/r2_orchard_native_mill_product.ts:bindNativeOrchardMillProduct` | value | 3 | 待补 |
-| 533 | `server/src/net/r2_orchard_residents.ts:OrchardRoster` | type | 3 | 待补 |
-| 534 | `server/src/net/r2_orchard_residents.ts:defineOrchardRoster` | value | 2 | 待补 |
-| 535 | `server/src/net/r2_orchard_residents.ts:isOrchardRoster` | value | 2 | 待补 |
-| 536 | `server/src/net/r2_orchard_residents.ts:mountOrchardResidents` | value | 2 | 待补 |
-| 537 | `server/src/net/r2_orchard_shifts.ts:ORCHARD_DAY_SHIFTS` | value | 7 | 待补 |
-| 538 | `server/src/net/r2_orchard_shifts.ts:orchardShiftRoutes` | value | 2 | 待补 |
-| 539 | `server/src/net/r2_orchard_terraces.ts:OrchardObservationHost` | type | 9 | 待补 |
-| 540 | `server/src/net/r2_orchard_terraces.ts:bindOrchardTerraces` | value | 5 | 待补 |
-| 541 | `server/src/net/r2_original_formal_dawn_mobile_service.ts:chooseOriginalFormalDawnMobileService` | value | 4 | 待补 |
-| 542 | `server/src/net/r2_original_formal_install_window.ts:OriginalFormalRoomConstruction` | type | 5 | 待补 |
-| 543 | `server/src/net/r2_original_formal_install_window.ts:OriginalFormalVisitConstruction` | type | 2 | 待补 |
-| 544 | `server/src/net/r2_original_formal_install_window.ts:advanceOriginalFormalRoomConstruction` | value | 7 | 待补 |
-| 545 | `server/src/net/r2_original_formal_install_window.ts:buildOriginalFormalRoomPair` | value | 2 | 待补 |
-| 546 | `server/src/net/r2_original_formal_install_window.ts:buildWithOriginalFormalRoomClock` | value | 4 | 待补 |
-| 547 | `server/src/net/r2_original_formal_install_window.ts:originalFormalReservationIsCurrent` | value | 2 | 待补 |
-| 548 | `server/src/net/r2_original_orchard_k_dry_seal.ts:ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL` | value | 5 | 待补 |
-| 549 | `server/src/net/r2_original_orchard_k_dry_seal.ts:OriginalKDryRoot` | type | 2 | 待补 |
-| 550 | `server/src/net/r2_original_orchard_k_dry_seal.ts:bindOriginalKDrySeal` | value | 3 | 待补 |
-| 551 | `server/src/net/r2_original_own_campaign_work.ts:describeOriginalOwnFormalCampaignWork` | value | 2 | 待补 |
-| 552 | `server/src/net/r2_original_own_native_status.ts:OriginalCreekMeterGuideObservation` | type | 4 | 待补 |
-| 553 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalLiveStatus` | type | 6 | 待补 |
-| 554 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalRegion` | type | 4 | 待补 |
-| 555 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalStatusObservation` | type | 5 | 待补 |
-| 556 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
-| 557 | `server/src/net/room.ts:CraftCapacityReadPort` | type | 2 | 待补 |
-| 558 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
-| 559 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
-| 560 | `server/src/net/room.ts:MemberSession` | type | 3 | 待补 |
-| 561 | `server/src/net/room.ts:NativeBoboAltarRangeLossReadPort` | type | 2 | 待补 |
-| 562 | `server/src/net/room.ts:NativeBoboDuplicateOfferingLossReadPort` | type | 2 | 待补 |
-| 563 | `server/src/net/room.ts:NativeFeatherRangeLossReadPort` | type | 2 | 待补 |
-| 564 | `server/src/net/room.ts:NativeToastWaterGunLossReadPort` | type | 2 | 待补 |
-| 565 | `server/src/net/room.ts:TrustedVisitLanding` | type | 9 | 待补 |
-| 566 | `server/src/net/room.ts:bindOrdinaryV1FinaleTownReturn` | value | 2 | 待补 |
-| 567 | `server/src/net/room.ts:bindOrdinaryV1PickupFullRead` | value | 2 | 待补 |
-| 568 | `server/src/net/room.ts:provesOriginalTownStorageInventory` | value | 4 | 待补 |
-| 569 | `server/src/net/room.ts:takeOriginalTownStorageInventory` | value | 4 | 待补 |
-| 570 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
-| 571 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
-| 572 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
-| 573 | `server/src/net/ws_server.ts:withOriginalWsAckedSeq` | value | 3 | 待补 |
-| 574 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
-| 575 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
-| 576 | `server/src/npc/bed_port.ts:BedPortHooks` | type | 3 | 待补 |
-| 577 | `server/src/npc/bed_port.ts:createBedPort` | value | 3 | 待补 |
-| 578 | `server/src/npc/bed_scan.ts:BedCell` | type | 3 | 待补 |
-| 579 | `server/src/npc/bed_scan.ts:BedSpot` | type | 4 | 待补 |
-| 580 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
-| 581 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
-| 582 | `server/src/npc/breed_driver.ts:BreedChild` | type | 7 | 待补 |
-| 583 | `server/src/npc/breed_driver.ts:BreedChildDialogue` | type | 4 | 待补 |
-| 584 | `server/src/npc/breed_driver.ts:BreedDriverOptions` | type | 4 | 待补 |
-| 585 | `server/src/npc/breed_driver.ts:BreedDriverStats` | type | 3 | 待补 |
-| 586 | `server/src/npc/breed_driver.ts:NativeMixedBreedRoster` | type | 5 | 待补 |
-| 587 | `server/src/npc/breed_driver.ts:listBredChildDialogue` | value | 2 | 待补 |
-| 588 | `server/src/npc/dialogue.ts:QuestOutcome` | type | 2 | 待补 |
-| 589 | `server/src/npc/dialogue.ts:QuestReward` | type | 2 | 待补 |
-| 590 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
-| 591 | `server/src/npc/harvest_scan.ts:HarvestSettlement` | type | 5 | 待补 |
-| 592 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 8 | 待补 |
-| 593 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
-| 594 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntContact` | type | 4 | 待补 |
-| 595 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntHold` | type | 5 | 待补 |
-| 596 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntSelection` | type | 3 | 待补 |
-| 597 | `server/src/npc/livingworld_limits.ts:LIVING_HEIR_POOL_TARGET` | value | 2 | 待补 |
-| 598 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
-| 599 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 13 | 待补 |
-| 600 | `server/src/npc/livingworld_types.ts:DynamicQuestStats` | type | 5 | 待补 |
-| 601 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 31 | 待补 |
-| 602 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 15 | 待补 |
-| 603 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
-| 604 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 20 | 待补 |
-| 605 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 11 | 待补 |
-| 606 | `server/src/npc/npc_breed.ts:BedRef` | type | 6 | 待补 |
-| 607 | `server/src/npc/npc_breed.ts:BreedGenes` | type | 2 | 待补 |
-| 608 | `server/src/npc/npc_breed.ts:BreedWorldPort` | type | 4 | 待补 |
-| 609 | `server/src/npc/npc_breed.ts:OrdinaryNativeComponentFamilyBasis` | type | 2 | 待补 |
-| 610 | `server/src/npc/npc_breed.ts:OrdinaryNativeComponentStamp` | type | 6 | 待补 |
-| 611 | `server/src/npc/npc_breed.ts:OriginalBornExitProgress` | type | 2 | 待补 |
-| 612 | `server/src/npc/npc_breed.ts:OriginalMarkedApprenticeSeatProof` | type | 4 | 待补 |
-| 613 | `server/src/npc/npc_breed.ts:archiveOrdinaryResidentBirth` | value | 2 | 待补 |
-| 614 | `server/src/npc/npc_breed.ts:bindOrdinaryBirthColourRoom` | value | 2 | 待补 |
-| 615 | `server/src/npc/npc_breed.ts:bindOrdinaryBornArchive` | value | 2 | 待补 |
-| 616 | `server/src/npc/npc_breed.ts:captureOriginalOrdinaryComponentStamp` | value | 2 | 待补 |
-| 617 | `server/src/npc/npc_breed.ts:confirmsCommittedOrdinaryBornRetirement` | value | 3 | 待补 |
-| 618 | `server/src/npc/npc_breed.ts:confirmsCurrentOrdinaryGrownAdult` | value | 2 | 待补 |
-| 619 | `server/src/npc/npc_breed.ts:confirmsCurrentOrdinaryNewborn` | value | 2 | 待补 |
-| 620 | `server/src/npc/npc_breed.ts:confirmsKnownEarlierBornSeatParent` | value | 2 | 待补 |
-| 621 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryAdultFinalBite` | value | 3 | 待补 |
-| 622 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornChildGather` | value | 4 | 待补 |
-| 623 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornChildMeal` | value | 2 | 待补 |
-| 624 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornHotWork` | value | 8 | 待补 |
-| 625 | `server/src/npc/npc_breed.ts:forwardSeatPerson` | value | 5 | 待补 |
-| 626 | `server/src/npc/npc_breed.ts:isBoundOrdinaryFileNpcRoom` | value | 14 | 待补 |
-| 627 | `server/src/npc/npc_breed.ts:originalBornExitProgress` | value | 2 | 待补 |
-| 628 | `server/src/npc/npc_breed.ts:pinOriginalMarkedApprenticeSeat` | value | 2 | 待补 |
-| 629 | `server/src/npc/npc_breed.ts:pinOriginalMarkedSeatHandoverPhase` | value | 2 | 待补 |
-| 630 | `server/src/npc/npc_breed.ts:readCurrentOrdinaryBornWorkPreference` | value | 2 | 待补 |
-| 631 | `server/src/npc/npc_breed.ts:readForwardResidentBirth` | value | 9 | 待补 |
-| 632 | `server/src/npc/npc_breed.ts:readOriginalOrdinaryComponentBasis` | value | 2 | 待补 |
-| 633 | `server/src/npc/npc_breed.ts:readOriginalOrdinaryComponentFamilyBasis` | value | 2 | 待补 |
-| 634 | `server/src/npc/npc_breed.ts:recheckColdParentBirthRefsForHandover` | value | 2 | 待补 |
-| 635 | `server/src/npc/npc_breed.ts:withForwardSeatOrigin` | value | 2 | 待补 |
-| 636 | `server/src/npc/npc_life.ts:LifeState` | type | 10 | 待补 |
-| 637 | `server/src/npc/npc_life.ts:OriginalMarkedApprenticeProjection` | type | 4 | 待补 |
-| 638 | `server/src/npc/npc_life.ts:OriginalMarkedApprenticeWarmPin` | type | 2 | 待补 |
-| 639 | `server/src/npc/npc_live.ts:bindNativeNpcPresence` | value | 8 | 待补 |
-| 640 | `server/src/npc/npc_live.ts:bindOrdinaryHotCraftRead` | value | 2 | 待补 |
-| 641 | `server/src/npc/npc_sim.ts:HotAdultCraftCompletion` | type | 2 | 待补 |
-| 642 | `server/src/npc/npc_sim.ts:NPC_CRAFT_XP` | value | 5 | 待补 |
-| 643 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
-| 644 | `server/src/npc/npc_sim.ts:NpcActiveBody` | type | 4 | 待补 |
-| 645 | `server/src/npc/npc_sim.ts:NpcAgentView` | type | 5 | 待补 |
-| 646 | `server/src/npc/npc_sim.ts:NpcBrainState` | type | 4 | 待补 |
-| 647 | `server/src/npc/npc_sim.ts:NpcGuardedThreatRead` | type | 3 | 待补 |
-| 648 | `server/src/npc/npc_sim.ts:NpcSim` | type | 3 | 待补 |
-| 649 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
-| 650 | `server/src/npc/npc_sim.ts:OrdinaryColdBornExitIdentity` | type | 3 | 待补 |
-| 651 | `server/src/npc/npc_sim.ts:ResidentPath` | type | 4 | 待补 |
-| 652 | `server/src/npc/ordinary_born_component_candidates.ts:OrdinaryBornComponentCandidates` | type | 8 | 待补 |
-| 653 | `server/src/npc/ordinary_born_component_candidates.ts:makeOrdinaryBornComponentCandidates` | value | 2 | 待补 |
-| 654 | `server/src/npc/ordinary_born_component_candidates.ts:readOrdinaryBornComponentCandidates` | value | 2 | 待补 |
-| 655 | `server/src/npc/r2_appearance_projection.ts:R2AppearanceManifest` | type | 5 | 待补 |
-| 656 | `server/src/npc/r2_appearance_projection.ts:R2PartReview` | type | 5 | 待补 |
-| 657 | `server/src/npc/r2_appearance_projection.ts:R2VisualStage` | type | 2 | 待补 |
-| 658 | `server/src/npc/r2_birth_appearance.ts:R2BirthLookKey` | type | 2 | 待补 |
-| 659 | `server/src/npc/r2_birth_appearance.ts:R2BirthPalette` | type | 2 | 待补 |
-| 660 | `server/src/npc/r2_birth_appearance.ts:R2_BIRTH_LOOK_RULE` | value | 3 | 待补 |
-| 661 | `server/src/npc/r2_birth_appearance.ts:planR2BirthAppearance` | value | 2 | 待补 |
-| 662 | `server/src/npc/r2_dawn_council_schedule.ts:DAWN_COUNCIL_PERSON` | value | 6 | 待补 |
-| 663 | `server/src/npc/r2_dawn_council_schedule.ts:createDawnCouncilSchedule` | value | 2 | 待补 |
-| 664 | `server/src/npc/r2_fixed_role_continuity.ts:resolveR2FixedRoleService` | value | 2 | 待补 |
-| 665 | `server/src/npc/r2_native_resident_room_scope.ts:R2NativeResidentRoomScope` | type | 8 | 待补 |
-| 666 | `server/src/npc/r2_native_resident_room_scope.ts:matchesR2NativeResidentDefs` | value | 5 | 待补 |
-| 667 | `server/src/npc/r2_native_resident_room_scope.ts:matchesR2NativeResidentRoom` | value | 4 | 待补 |
-| 668 | `server/src/npc/r2_native_resident_room_scope.ts:pinR2NativeResidentRoom` | value | 4 | 待补 |
-| 669 | `server/src/npc/r2_regional_resident_life_content.ts:r2RegionalResidentLifeFor` | value | 3 | 待补 |
-| 670 | `server/src/npc/r2_resident_role_registry.ts:R2ResidentRegion` | type | 3 | 待补 |
-| 671 | `server/src/npc/r2_resident_role_registry.ts:R2ResidentRoleKey` | type | 14 | 待补 |
-| 672 | `server/src/npc/r2_resident_role_registry.ts:createR2ResidentRoleRegistry` | value | 4 | 待补 |
-| 673 | `server/src/npc/r2_resident_role_registry.ts:isR2ResidentToken` | value | 1 | 待补 |
-| 674 | `server/src/npc/r2_resident_role_runtime.ts:R2ResidentScene` | type | 2 | 待补 |
-| 675 | `server/src/npc/r2_resident_role_runtime.ts:mountR2ResidentRoles` | value | 2 | 待补 |
-| 676 | `server/src/npc/r2_role_contact.ts:R2NpcContactPerson` | type | 5 | 待补 |
-| 677 | `server/src/npc/r2_role_contact.ts:R2NpcContactTarget` | type | 3 | 待补 |
-| 678 | `server/src/npc/story_witness.ts:StoryWitnessBusLike` | type | 4 | 待补 |
-| 679 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
-| 680 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
-| 681 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
-| 682 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
-| 683 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
-| 684 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
-| 685 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
-| 686 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
-| 687 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
-| 688 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
-| 689 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
-| 690 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
-| 691 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
-| 692 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
-| 693 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
-| 694 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
-| 695 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
-| 696 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
-| 697 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
-| 698 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
-| 699 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
-| 700 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
-| 701 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
-| 702 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
-| 703 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
-| 704 | `server/src/quests/mainline_wiring.ts:MainlineEnterRegionPayload` | type | 4 | 待补 |
-| 705 | `server/src/quests/native_bounty_recovery.ts:NativeBountyAttempt` | type | 2 | 待补 |
-| 706 | `server/src/quests/native_bounty_recovery.ts:NativeBountyOutcome` | type | 2 | 待补 |
-| 707 | `server/src/quests/native_bounty_recovery.ts:OriginalNativeBountyNetCapacityRead` | type | 4 | 待补 |
-| 708 | `server/src/quests/native_bounty_recovery.ts:OriginalNativeBountyOwnCold` | type | 5 | 待补 |
-| 709 | `server/src/quests/native_bounty_recovery.ts:bindNativeBountyOutcome` | value | 2 | 待补 |
-| 710 | `server/src/quests/native_bounty_recovery.ts:bindOriginalBountyNetActionRead` | value | 2 | 待补 |
-| 711 | `server/src/quests/native_bounty_recovery.ts:carryOriginalBountyNetActionRead` | value | 2 | 待补 |
-| 712 | `server/src/quests/native_bounty_recovery.ts:checkpointOriginalNativeBountyOwnCold` | value | 2 | 待补 |
-| 713 | `server/src/quests/native_bounty_recovery.ts:fitsOriginalNativeBountyDeliveryNet` | value | 2 | 待补 |
-| 714 | `server/src/quests/native_bounty_recovery.ts:nativeBountySettlementPending` | value | 4 | 待补 |
-| 715 | `server/src/quests/native_bounty_recovery.ts:originalNativeBountyOwnColdOrder` | value | 3 | 待补 |
-| 716 | `server/src/quests/native_bounty_recovery.ts:requiresOriginalNativeBountyOwnCold` | value | 2 | 待补 |
-| 717 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Command` | type | 3 | 待补 |
-| 718 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Fact` | type | 2 | 待补 |
-| 719 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Public` | type | 2 | 待补 |
-| 720 | `server/src/quests/r2_ch01_progress.ts:R2Ch01RequestScope` | type | 15 | 待补 |
-| 721 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Save` | type | 6 | 待补 |
-| 722 | `server/src/quests/r2_ch01_progress.ts:R2Ch01State` | type | 5 | 待补 |
-| 723 | `server/src/quests/r2_ch01_progress.ts:R2_CH01_CHAPTER` | value | 5 | 待补 |
-| 724 | `server/src/quests/r2_ch01_progress.ts:decideR2Ch01` | value | 7 | 待补 |
-| 725 | `server/src/quests/r2_creek_bay_chapter.ts:CreekActionEvidence` | type | 11 | 待补 |
-| 726 | `server/src/quests/r2_creek_bay_chapter.ts:CreekD2RecoveryPin` | type | 3 | 待补 |
-| 727 | `server/src/quests/r2_creek_bay_chapter.ts:CreekEarlyChapterPin` | type | 3 | 待补 |
-| 728 | `server/src/quests/r2_creek_bay_chapter.ts:CreekFirstWaterJournalRetryPin` | type | 2 | 待补 |
-| 729 | `server/src/quests/r2_creek_bay_chapter.ts:CreekMinimumWitnessPin` | type | 2 | 待补 |
-| 730 | `server/src/quests/r2_creek_bay_chapter.ts:CreekNativeStoryBodyOperation` | type | 4 | 待补 |
-| 731 | `server/src/quests/r2_creek_bay_chapter.ts:CreekNativeSwitchAccess` | type | 2 | 待补 |
-| 732 | `server/src/quests/r2_creek_bay_chapter.ts:CreekOriginalCourierReclaimPin` | type | 2 | 待补 |
-| 733 | `server/src/quests/r2_creek_bay_chapter.ts:CreekPublicCommission` | type | 8 | 待补 |
-| 734 | `server/src/quests/r2_creek_bay_chapter.ts:FORMAL_CREEK_REGISTRATION` | value | 3 | 待补 |
-| 735 | `server/src/quests/r2_creek_bay_chapter.ts:FormalCreekHost` | type | 4 | 待补 |
-| 736 | `server/src/quests/r2_creek_bay_chapter.ts:installFormalCreekChapter` | value | 2 | 待补 |
-| 737 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekMaintenanceVisitAuthority` | type | 6 | 待补 |
-| 738 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekNativeMaintenanceFact` | type | 10 | 待补 |
-| 739 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekNativeMaintenanceKind` | type | 2 | 待补 |
-| 740 | `server/src/quests/r2_creek_native_maintenance_visit.ts:captureCreekMaintenanceVisit` | value | 6 | 待补 |
-| 741 | `server/src/quests/r2_creek_native_maintenance_visit.ts:readCreekMaintenanceVisit` | value | 4 | 待补 |
-| 742 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairChapter` | type | 3 | 待补 |
-| 743 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairScope` | type | 2 | 待补 |
-| 744 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairSource` | type | 2 | 待补 |
-| 745 | `server/src/quests/r2_creek_native_paired_order.ts:installNativeCreekPairedOrder` | value | 3 | 待补 |
-| 746 | `server/src/quests/r2_creek_native_paired_order.ts:nativeCreekPairRootSubmitter` | value | 2 | 待补 |
-| 747 | `server/src/quests/r2_creek_native_paired_order.ts:nativeCreekPairRootWater` | value | 2 | 待补 |
-| 748 | `server/src/quests/r2_creek_native_paired_order.ts:verifiesNativeCreekPairRoot` | value | 4 | 待补 |
-| 749 | `server/src/quests/r2_fixed_quest.ts:R2FixedAction` | type | 6 | 待补 |
-| 750 | `server/src/quests/r2_fixed_quest.ts:R2FixedCompletionDraft` | type | 8 | 待补 |
-| 751 | `server/src/quests/r2_fixed_quest.ts:R2FixedPartySnapshot` | type | 8 | 待补 |
-| 752 | `server/src/quests/r2_fixed_quest.ts:R2FixedState` | type | 3 | 待补 |
-| 753 | `server/src/quests/r2_fixed_quest.ts:createR2FixedState` | value | 4 | 待补 |
-| 754 | `server/src/quests/r2_fixed_quest.ts:decideR2FixedQuest` | value | 6 | 待补 |
-| 755 | `server/src/quests/r2_orchard_first_chapter.ts:ORCHARD_CHAPTER_FEET` | value | 4 | 待补 |
-| 756 | `server/src/quests/r2_orchard_first_chapter.ts:ORCHARD_PERSONAL_FIRST_CHAPTER` | value | 3 | 待补 |
-| 757 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterJ` | type | 4 | 待补 |
-| 758 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterMills` | type | 7 | 待补 |
-| 759 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterRoot` | type | 24 | 待补 |
-| 760 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterScope` | type | 2 | 待补 |
-| 761 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterSurvey` | type | 2 | 待补 |
-| 762 | `server/src/quests/r2_orchard_first_chapter.ts:bindOrchardPersonalFirstChapter` | value | 3 | 待补 |
-| 763 | `server/src/quests/r2_orchard_first_chapter.ts:ownsOrchardChapterRead` | value | 2 | 待补 |
-| 764 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
-| 765 | `server/src/sim/r2_clockwork_archive_relay_gallery.ts:RelayGalleryReceipt` | type | 2 | 待补 |
-| 766 | `server/src/sim/r2_clockwork_archive_relay_gallery.ts:bindClockworkCaseRelayDuty` | value | 2 | 待补 |
-| 767 | `server/src/sim/r2_cloud_cable_isles_preview.ts:CloudDockKit` | type | 13 | 待补 |
-| 768 | `server/src/sim/r2_cloud_cable_isles_preview.ts:CloudDockSeat` | type | 10 | 待补 |
-| 769 | `server/src/sim/r2_cloud_cable_isles_preview.ts:createCloudDockPractice` | value | 2 | 待补 |
-| 770 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierBacking` | type | 15 | 待补 |
-| 771 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierDelivery` | type | 3 | 待补 |
-| 772 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierTrip` | type | 6 | 待补 |
-| 773 | `server/src/sim/r2_creek_bay_courier.ts:attachCreekBayCourier` | value | 5 | 待补 |
-| 774 | `server/src/sim/r2_creek_bay_courier.ts:reopenCreekBayCourier` | value | 3 | 待补 |
-| 775 | `server/src/sim/r2_creek_bay_courier.ts:withCreekBayCourierStations` | value | 5 | 待补 |
-| 776 | `server/src/sim/r2_creek_bay_personal.ts:R2CreekPersonalFact` | type | 2 | 待补 |
-| 777 | `server/src/sim/r2_creek_bay_personal.ts:planCreekPersonal` | value | 2 | 待补 |
-| 778 | `server/src/sim/r2_creek_bay_personal.ts:projectCreekPersonal` | value | 2 | 待补 |
-| 779 | `server/src/sim/r2_creek_bay_preview.ts:R2CreekBayWaterCommissioner` | type | 3 | 待补 |
-| 780 | `server/src/sim/r2_creek_bay_story_journal.ts:R2CreekStoryJournalRead` | type | 2 | 待补 |
-| 781 | `server/src/sim/r2_creek_beaver_shore.ts:CreekD3C1Stamp` | type | 2 | 待补 |
-| 782 | `server/src/sim/r2_creek_beaver_shore.ts:CreekEcologyWindow` | type | 4 | 待补 |
-| 783 | `server/src/sim/r2_creek_beaver_shore.ts:D3_BEAVER_SHORE` | value | 4 | 待补 |
-| 784 | `server/src/sim/r2_creek_beaver_shore.ts:bindCreekBeaverShore` | value | 2 | 待补 |
-| 785 | `server/src/sim/r2_creek_filter_maintenance.ts:bindCreekFilterMaintenance` | value | 2 | 待补 |
-| 786 | `server/src/sim/r2_creek_formal_post.ts:CreekPostValveProof` | type | 3 | 待补 |
-| 787 | `server/src/sim/r2_creek_formal_post.ts:hasCreekPostWorkVitals` | value | 11 | 待补 |
-| 788 | `server/src/sim/r2_creek_formal_post.ts:hasOriginalFormalCreekPostSchema` | value | 10 | 待补 |
-| 789 | `server/src/sim/r2_creek_formal_post.ts:mountFormalCreekPost` | value | 2 | 待补 |
-| 790 | `server/src/sim/r2_creek_repair_room.ts:CreekLiveWater` | type | 10 | 待补 |
-| 791 | `server/src/sim/r2_creek_repair_room.ts:bindFormalCreekRepairRoom` | value | 4 | 待补 |
-| 792 | `server/src/sim/r2_creek_repair_room.ts:hasOriginalCreekFirstWaterSchema` | value | 21 | 待补 |
-| 793 | `server/src/sim/r2_creek_repair_works.ts:CREEK_D1_STATIONS` | value | 6 | 待补 |
-| 794 | `server/src/sim/r2_creek_repair_works.ts:CreekRepairWorksHost` | type | 3 | 待补 |
-| 795 | `server/src/sim/r2_creek_repair_works.ts:creekSolverIdentity` | value | 3 | 待补 |
-| 796 | `server/src/sim/r2_creek_repair_works.ts:installCreekRepairWorks` | value | 2 | 待补 |
-| 797 | `server/src/sim/r2_creek_repair_works.ts:isCreekD1BenchStand` | value | 2 | 待补 |
-| 798 | `server/src/sim/r2_creek_repair_works.ts:isCreekD1ControlStand` | value | 5 | 待补 |
-| 799 | `server/src/sim/r2_creek_workshop_supply_host.ts:bindCreekWorkshopSupply` | value | 2 | 待补 |
-| 800 | `server/src/sim/r2_crimson_windpass_preview.ts:WindpassCalibrator` | type | 4 | 待补 |
-| 801 | `server/src/sim/r2_crimson_windpass_preview.ts:WindpassSeat` | type | 8 | 待补 |
-| 802 | `server/src/sim/r2_crimson_windpass_preview.ts:createCrimsonWindpassW8Practice` | value | 3 | 待补 |
-| 803 | `server/src/sim/r2_dawn_berry_potion.ts:DawnBerryPotionStock` | type | 2 | 待补 |
-| 804 | `server/src/sim/r2_dawn_berry_potion.ts:bindDawnBerryPotionOnBody` | value | 3 | 待补 |
-| 805 | `server/src/sim/r2_dawn_berry_potion.ts:copyDawnBerryPotionStock` | value | 2 | 待补 |
-| 806 | `server/src/sim/r2_dawn_berry_potion.ts:dawnBerryBrewReadinessOf` | value | 3 | 待补 |
-| 807 | `server/src/sim/r2_dawn_berry_potion.ts:dawnBerryTrainingReadinessOf` | value | 2 | 待补 |
-| 808 | `server/src/sim/r2_dawn_creek_passage.ts:DawnCreekJournalPassageOptions` | type | 7 | 待补 |
-| 809 | `server/src/sim/r2_dawn_creek_room_binding.ts:DawnCreekJournalRoomBindingOptions` | type | 2 | 待补 |
-| 810 | `server/src/sim/r2_dawn_creek_room_binding.ts:DawnCreekRoomBindingOptions` | type | 2 | 待补 |
-| 811 | `server/src/sim/r2_dawn_creek_room_binding.ts:installDawnCreekRoomBindings` | value | 3 | 待补 |
-| 812 | `server/src/sim/r2_dawn_starter_foraging.ts:DawnStarterEconomyOptions` | type | 5 | 待补 |
-| 813 | `server/src/sim/r2_dawn_starter_foraging.ts:dawnStarterTrainingOf` | value | 2 | 待补 |
-| 814 | `server/src/sim/r2_dawn_starter_pickup_port.ts:installDawnStarterEconomyWithPickup` | value | 4 | 待补 |
-| 815 | `server/src/sim/r2_dawn_town_preview.ts:DawnTownBookmark` | type | 2 | 待补 |
-| 816 | `server/src/sim/r2_dawn_town_preview.ts:DawnTownShift` | type | 2 | 待补 |
-| 817 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnK9Options` | type | 2 | 待补 |
-| 818 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnShiftRecord` | type | 2 | 待补 |
-| 819 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnShiftSeat` | type | 3 | 待补 |
-| 820 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftAuthority` | type | 5 | 待补 |
-| 821 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftLoad` | type | 8 | 待补 |
-| 822 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftWork` | type | 7 | 待补 |
-| 823 | `server/src/sim/r2_orchard_loaded_shaft.ts:bindOrchardLoadedShaft` | value | 2 | 待补 |
-| 824 | `server/src/sim/r2_orchard_mill_race.ts:OrchardWheel` | type | 7 | 待补 |
-| 825 | `server/src/sim/r2_orchard_mill_race.ts:brakeLoad` | value | 4 | 待补 |
-| 826 | `server/src/sim/r2_orchard_mill_race.ts:mountOrchardRaces` | value | 2 | 待补 |
-| 827 | `server/src/sim/r2_orchard_sugar_transfer.ts:OrchardSugarReceipt` | type | 3 | 待补 |
-| 828 | `server/src/sim/r2_orchard_valley_preview.ts:OrchardBatch` | type | 2 | 待补 |
-| 829 | `server/src/sim/r2_orchard_valley_preview.ts:createOrchardTransferSource` | value | 2 | 待补 |
-| 830 | `server/src/sim/r2_salt_tide_beacon_story.ts:SaltBeaconStoryRecord` | type | 2 | 待补 |
-| 831 | `server/src/sim/r2_salt_tide_beacon_story.ts:SaltBeaconStorySeat` | type | 3 | 待补 |
-| 832 | `server/src/sim/r2_salt_tide_beacon_story.ts:createSaltBeaconArchiveLanding` | value | 2 | 待补 |
-| 833 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:SugarTideBatch` | type | 6 | 待补 |
-| 834 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:SugarTideSeat` | type | 5 | 待补 |
-| 835 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:createSugarTransferReceiver` | value | 2 | 待补 |
-| 836 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudReceipt` | type | 4 | 待补 |
-| 837 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudReply` | type | 2 | 待补 |
-| 838 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudWalkedInstallOptions` | type | 2 | 待补 |
-| 839 | `server/src/sim/r2_wind_cloud_dispatch.ts:installWindCloudWalkedDispatch` | value | 2 | 待补 |
-| 840 | `server/src/sim/r2_windpass_fox_counter_trial.ts:FoxCounterSeat` | type | 2 | 待补 |
-| 841 | `server/src/sim/r2_windpass_fox_counter_trial.ts:createWindpassFoxGateP1Trial` | value | 3 | 待补 |
-| 842 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
-| 843 | `server/src/sim/world_fluid_512.ts:packWorldFluid512` | value | 2 | 待补 |
-| 844 | `server/src/sim/world_fluid_512.ts:readWorldFluid512` | value | 2 | 待补 |
-| 845 | `server/src/sim/world_sim.ts:NativeBasicWildlifeHit` | type | 3 | 待补 |
-| 846 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
-| 847 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
-| 848 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
-| 849 | `server/src/sim/world_sim.ts:bindNativeLongPlayerSnapshotOmission` | value | 2 | 待补 |
-| 850 | `server/src/sim/world_sim.ts:bindOrdinaryV1BasicWhiffGuard` | value | 2 | 待补 |
-| 851 | `server/src/sim/world_sim.ts:bindOrdinaryV1ProgressionRead` | value | 2 | 待补 |
-| 852 | `server/src/sim/world_sim.ts:bindOrdinaryV1TouchReviveContinuity` | value | 2 | 待补 |
-| 853 | `server/src/sim/world_sim.ts:bindOriginalOrdinaryNativeAutoSoil` | value | 2 | 待补 |
-| 854 | `server/src/sim/world_sim.ts:bindOriginalOrdinarySpawnLightGrid` | value | 2 | 待补 |
-| 855 | `server/src/sim/world_sim.ts:bindOriginalOrdinaryValleyCrabPinch` | value | 2 | 待补 |
-| 856 | `server/src/sim/world_sim.ts:readOriginalNativeAutoCropSoilError` | value | 2 | 待补 |
-| 857 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
-| 858 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
-| 859 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
-| 860 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
-| 861 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
-| 862 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
-| 863 | `server/src/systems/depot.ts:BuyOnceOutcome` | type | 2 | 待补 |
-| 864 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
-| 865 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
-| 866 | `server/src/systems/depot.ts:NativeStorefront` | type | 5 | 待补 |
-| 867 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
-| 868 | `server/src/systems/depot.ts:StorefrontBuy` | type | 2 | 待补 |
-| 869 | `server/src/systems/depot.ts:StorefrontCommit` | type | 4 | 待补 |
-| 870 | `server/src/systems/depot.ts:StorefrontRequest` | type | 6 | 待补 |
-| 871 | `server/src/systems/depot.ts:buyStorefrontOnce` | value | 2 | 待补 |
-| 872 | `server/src/systems/depot.ts:readStorefrontRequest` | value | 4 | 待补 |
-| 873 | `server/src/systems/depot.ts:storefrontCatalog` | value | 2 | 待补 |
-| 874 | `server/src/systems/depot.ts:storefrontOrderSeen` | value | 2 | 待补 |
-| 875 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
-| 876 | `server/src/systems/greenhouse.ts:Weather` | value | 6 | 待补 |
-| 877 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
-| 878 | `server/src/systems/idempotency.ts:settlementEntries` | value | 3 | 待补 |
-| 879 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
-| 880 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
-| 881 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
-| 882 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
-| 883 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
-| 884 | `server/src/systems/wiring.ts:CropCellState` | type | 9 | 待补 |
-| 885 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
-| 886 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
-| 887 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
-| 888 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
-| 889 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
-| 890 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
-| 891 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
-| 892 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
-| 893 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
-| 894 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
-| 895 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
-| 896 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
-| 897 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
-| 898 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
-| 899 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
-| 900 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
-| 901 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
-| 902 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_CHAPTER` | value | 8 | 待补 |
-| 903 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_CONTENT` | value | 11 | 待补 |
-| 904 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_MAP` | value | 5 | 待补 |
-| 905 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_NODES` | value | 40 | 待补 |
-| 906 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_REHEARSAL` | value | 2 | 待补 |
-| 907 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_ROADS` | value | 3 | 待补 |
-| 908 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_SAMPLES` | value | 5 | 待补 |
-| 909 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_CHAPTER` | value | 5 | 待补 |
-| 910 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_CONTENT` | value | 8 | 待补 |
-| 911 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_MAP` | value | 10 | 待补 |
-| 912 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_MARKS` | value | 7 | 待补 |
-| 913 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_NODES` | value | 15 | 待补 |
-| 914 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_SERVICE_CIRCUITS_MAP` | value | 2 | 待补 |
-| 915 | `server/src/world/chapters/cloud_cable_isles_scene.ts:buildCloudDockServiceCircuitsLayout` | value | 2 | 待补 |
-| 916 | `server/src/world/chapters/creek_bay_graybox.ts:CreekBayRoute` | type | 5 | 待补 |
-| 917 | `server/src/world/chapters/creek_bay_hydraulics.ts:CREEK_BAY_HYDRAULIC_MAP_VERSION` | value | 34 | 待补 |
-| 918 | `server/src/world/chapters/creek_bay_hydraulics.ts:CreekBayHydraulicTerrain` | type | 5 | 待补 |
-| 919 | `server/src/world/chapters/creek_bay_hydraulics.ts:HydraulicLevelSample` | type | 2 | 待补 |
-| 920 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayCourierHydraulicTrial` | value | 2 | 待补 |
-| 921 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayEcologyHydraulicTrial` | value | 2 | 待补 |
-| 922 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayRepairHydraulicTrial` | value | 2 | 待补 |
-| 923 | `server/src/world/chapters/creek_bay_hydraulics.ts:creekBayDownstreamInRange` | value | 4 | 待补 |
-| 924 | `server/src/world/chapters/creek_bay_hydraulics.ts:readCreekBayHydraulicGauges` | value | 33 | 待补 |
-| 925 | `server/src/world/chapters/creek_bay_post_stations.ts:CREEK_POST_STATIONS` | value | 11 | 待补 |
-| 926 | `server/src/world/chapters/creek_bay_post_stations.ts:CREEK_POST_STATIONS_VERSION` | value | 14 | 待补 |
-| 927 | `server/src/world/chapters/creek_bay_post_stations.ts:CreekPostStation` | type | 4 | 待补 |
-| 928 | `server/src/world/chapters/creek_bay_post_stations.ts:formalPostFixtureAt` | value | 4 | 待补 |
-| 929 | `server/src/world/chapters/creek_bay_post_stations.ts:formalPostTrialInput` | value | 9 | 待补 |
-| 930 | `server/src/world/chapters/creek_bay_post_stations.ts:planFormalCreekPostStations` | value | 7 | 待补 |
-| 931 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_BENCH` | value | 8 | 待补 |
-| 932 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_KINDS` | value | 4 | 待补 |
-| 933 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_SITES` | value | 11 | 待补 |
-| 934 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_VERSION` | value | 6 | 待补 |
-| 935 | `server/src/world/chapters/creek_bay_supply_sites.ts:isCreekWorkFloor` | value | 2 | 待补 |
-| 936 | `server/src/world/chapters/creek_bay_supply_sites.ts:planCreekSupplySites` | value | 4 | 待补 |
-| 937 | `server/src/world/chapters/creek_bay_terrain.ts:CREEK_BAY_PREVIEW_MAP_VERSION` | value | 2 | 待补 |
-| 938 | `server/src/world/chapters/creek_bay_terrain.ts:CREEK_BAY_WORKSHOP_BOARD` | value | 10 | 待补 |
-| 939 | `server/src/world/chapters/creek_bay_terrain.ts:CreekBayPreviewTerrain` | type | 2 | 待补 |
-| 940 | `server/src/world/chapters/creek_orchard_thresholds.ts:CREEK_ORCHARD_PADS` | value | 2 | 待补 |
-| 941 | `server/src/world/chapters/creek_orchard_thresholds.ts:creekNorthPath` | value | 2 | 待补 |
-| 942 | `server/src/world/chapters/creek_orchard_thresholds.ts:orchardDryGatePath` | value | 2 | 待补 |
-| 943 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CHAPTER` | value | 11 | 待补 |
-| 944 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CONTENT` | value | 14 | 待补 |
-| 945 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CREEK_APPROACH` | value | 3 | 待补 |
-| 946 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CREEK_APPROACH_MAP` | value | 3 | 待补 |
-| 947 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_SHIFT_MARKS` | value | 8 | 待补 |
-| 948 | `server/src/world/chapters/crimson_windpass_scene.ts:WindpassCell` | type | 5 | 待补 |
-| 949 | `server/src/world/chapters/crimson_windpass_scene.ts:buildCrimsonWindpassCreekApproachScene` | value | 2 | 待补 |
-| 950 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_MAP` | value | 3 | 待补 |
-| 951 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_SITES` | value | 10 | 待补 |
-| 952 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_TEXT` | value | 2 | 待补 |
-| 953 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:DAWN_STARTER_FORAGE` | value | 13 | 待补 |
-| 954 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:DAWN_STARTER_SOURCE_KEYS` | value | 2 | 待补 |
-| 955 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:isDawnStarterSource` | value | 5 | 待补 |
-| 956 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_CHAPTER` | value | 10 | 待补 |
-| 957 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_CONTENT` | value | 17 | 待补 |
-| 958 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_NODES` | value | 20 | 待补 |
-| 959 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_VERSION` | value | 27 | 待补 |
-| 960 | `server/src/world/chapters/dawn_town_scene.ts:DawnTownCell` | type | 4 | 待补 |
-| 961 | `server/src/world/chapters/kiln_archive_case_scene.ts:ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP` | value | 2 | 待补 |
-| 962 | `server/src/world/chapters/kiln_archive_case_scene.ts:ArchiveLead` | type | 7 | 待补 |
-| 963 | `server/src/world/chapters/kiln_archive_case_scene.ts:CASE_NOTICE` | value | 2 | 待补 |
-| 964 | `server/src/world/chapters/kiln_archive_case_scene.ts:CLOCKWORK_CASE_RELAY_MAP` | value | 7 | 待补 |
-| 965 | `server/src/world/chapters/kiln_archive_case_scene.ts:CLOCKWORK_RELAY_FIXTURES` | value | 1 | 待补 |
-| 966 | `server/src/world/chapters/kiln_archive_case_scene.ts:NIGHT_KILN_MAINTENANCE_AUTHOR_MAP` | value | 2 | 待补 |
-| 967 | `server/src/world/chapters/kiln_archive_case_scene.ts:RELAY_PADS` | value | 4 | 待补 |
-| 968 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildArchiveFoyerServiceCircuitLayout` | value | 2 | 待补 |
-| 969 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildClockworkRelayGalleryLayout` | value | 1 | 待补 |
-| 970 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildNightKilnMaintenanceAuthorScene` | value | 2 | 待补 |
-| 971 | `server/src/world/chapters/night_kiln_scene.ts:KILN_NODES` | value | 36 | 待补 |
-| 972 | `server/src/world/chapters/night_kiln_scene.ts:KILN_ROADS` | value | 9 | 待补 |
-| 973 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_CHAPTER` | value | 22 | 待补 |
-| 974 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_CONTENT` | value | 6 | 待补 |
-| 975 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_MAP` | value | 11 | 待补 |
-| 976 | `server/src/world/chapters/night_kiln_shift_story_scene.ts:KILN_SHIFT_TEXT` | value | 11 | 待补 |
-| 977 | `server/src/world/chapters/orchard_valley_scene.ts:FIRST_WHEAT` | value | 4 | 待补 |
-| 978 | `server/src/world/chapters/orchard_valley_scene.ts:MILL_RACES` | value | 9 | 待补 |
-| 979 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_CHAPTER` | value | 20 | 待补 |
-| 980 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_CONTENT` | value | 11 | 待补 |
-| 981 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_FIELDS` | value | 15 | 待补 |
-| 982 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_MILL_RACES` | value | 14 | 待补 |
-| 983 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_NODES` | value | 60 | 待补 |
-| 984 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_PLOTS` | value | 8 | 待补 |
-| 985 | `server/src/world/chapters/orchard_valley_scene.ts:OrchardCell` | type | 29 | 待补 |
-| 986 | `server/src/world/chapters/orchard_valley_scene.ts:buildOrchardHighBank` | value | 2 | 待补 |
-| 987 | `server/src/world/chapters/orchard_valley_scene.ts:buildOrchardMillRaces` | value | 4 | 待补 |
-| 988 | `server/src/world/chapters/r2_creek_early_branch_geography.ts:CREEK_EARLY_BRANCH_GEOGRAPHY` | value | 4 | 待补 |
-| 989 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:K8T1DryCell` | type | 3 | 待补 |
-| 990 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:PrivateK8T1DryPlan` | type | 2 | 待补 |
-| 991 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:buildPrivateK8T1DryCliffPair` | value | 2 | 待补 |
-| 992 | `server/src/world/chapters/r2_local_dry_retreat.ts:localPublicFootprint` | value | 5 | 待补 |
-| 993 | `server/src/world/chapters/r2_local_dry_retreat.ts:readLocalDryRetreat` | value | 4 | 待补 |
-| 994 | `server/src/world/chapters/r2_local_dry_retreat.ts:withR2AuthorCoastPaving` | value | 10 | 待补 |
-| 995 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_ARCHIVE_LANDING_MAP` | value | 10 | 待补 |
-| 996 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_ARCHIVE_WALK` | value | 2 | 待补 |
-| 997 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP` | value | 2 | 待补 |
-| 998 | `server/src/world/chapters/salt_archive_landing_scene.ts:buildSaltHighBankMaintenanceAuthorScene` | value | 2 | 待补 |
-| 999 | `server/src/world/chapters/salt_tide_beacon_story_scene.ts:SALT_BEACON_STORY_SITES` | value | 2 | 待补 |
-| 1000 | `server/src/world/chapters/salt_tide_beacon_story_scene.ts:SALT_BEACON_STORY_TEXT` | value | 2 | 待补 |
-| 1001 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_CHAPTER` | value | 16 | 待补 |
-| 1002 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_CONTENT` | value | 6 | 待补 |
-| 1003 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_MAP` | value | 5 | 待补 |
-| 1004 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_ROADS` | value | 8 | 待补 |
-| 1005 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_NODES` | value | 13 | 待补 |
-| 1006 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_TRAINING_WATER` | value | 2 | 待补 |
-| 1007 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_WET_CELLS` | value | 3 | 待补 |
-| 1008 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_COOL_RETURN_AUTHOR_MAP` | value | 2 | 待补 |
-| 1009 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_CHAPTER` | value | 5 | 待补 |
-| 1010 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_CONTENT` | value | 7 | 待补 |
-| 1011 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_MAP` | value | 10 | 待补 |
-| 1012 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:buildSugarCoolReturnAuthorScene` | value | 2 | 待补 |
-| 1013 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_GRATE_TILES` | value | 3 | 待补 |
-| 1014 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_PASSAGE_MAP` | value | 9 | 待补 |
-| 1015 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_SITES` | value | 11 | 待补 |
-| 1016 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_W8` | value | 4 | 待补 |
-| 1017 | `server/src/world/chapters/windpass_fox_court_scene.ts:FOX_COURT_NODES` | value | 2 | 待补 |
-| 1018 | `server/src/world/chapters/windpass_fox_court_scene.ts:FOX_COURT_VERSION` | value | 8 | 待补 |
-| 1019 | `server/src/world/chunk.ts:CHUNK_W` | value | 95 | 待补 |
-| 1020 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
-| 1021 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
-| 1022 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
-| 1023 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 4 | 待补 |
-| 1024 | `server/src/world/r2_original_orchard_high_bank_axes.ts:captureOriginalOrchardHighBankAxes` | value | 2 | 待补 |
-| 1025 | `server/src/world/r2_production_regions.ts:R2ProductionRegion` | type | 2 | 待补 |
-| 1026 | `server/src/world/r2_production_regions.ts:R2ProductionSave` | type | 18 | 待补 |
-| 1027 | `server/src/world/r2_production_regions.ts:R2_PRODUCTION_REGION_KEYS` | value | 2 | 待补 |
-| 1028 | `server/src/world/r2_production_regions.ts:R2_REGION_CONTENT_REVISION` | value | 30 | 待补 |
-| 1029 | `server/src/world/r2_production_regions.ts:R2_REGION_NAMESPACE` | value | 18 | 待补 |
-| 1030 | `server/src/world/r2_production_regions.ts:createR2ProductionRegions` | value | 2 | 待补 |
-| 1031 | `server/src/world/r2_region_content_registry.ts:R2ContentHostPort` | type | 2 | 待补 |
-| 1032 | `server/src/world/r2_region_content_registry.ts:R2OpenedContentDomain` | type | 3 | 待补 |
-| 1033 | `server/src/world/r2_region_content_registry.ts:bindR2RegionContent` | value | 2 | 待补 |
+| 197 | `server/src/db/driver.sqlite.ts:R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER` | value | 8 | 待补 |
+| 198 | `server/src/db/driver.sqlite.ts:R2_PRIVATE_DAWN_RESIDENTS_EDITION` | value | 4 | 待补 |
+| 199 | `server/src/db/driver.sqlite.ts:R2_PRIVATE_REGIONAL_WORKSHOP_MARKER` | value | 21 | 待补 |
+| 200 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalCreekKilnSouthNativeSqlite` | value | 2 | 待补 |
+| 201 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalOrchardChapterNativeSqlite` | value | 2 | 待补 |
+| 202 | `server/src/db/driver.sqlite.ts:allocateFreshOriginalOrdinaryPlaySqlite` | value | 2 | 待补 |
+| 203 | `server/src/db/driver.sqlite.ts:assertNotK8T1DryAllocationForOldLowlands` | value | 12 | 待补 |
+| 204 | `server/src/db/driver.sqlite.ts:assertOrdinaryR2RegionalDb` | value | 5 | 待补 |
+| 205 | `server/src/db/driver.sqlite.ts:canFenceOriginalOrdinaryNpcJamConnection` | value | 19 | 待补 |
+| 206 | `server/src/db/driver.sqlite.ts:claimFreshOriginalFormalLowlandsFile` | value | 2 | 待补 |
+| 207 | `server/src/db/driver.sqlite.ts:claimFreshR2CreekPairAllocation` | value | 2 | 待补 |
+| 208 | `server/src/db/driver.sqlite.ts:claimFreshR2DawnResidentAllocation` | value | 2 | 待补 |
+| 209 | `server/src/db/driver.sqlite.ts:claimFreshR2TerrainAllocation` | value | 4 | 待补 |
+| 210 | `server/src/db/driver.sqlite.ts:claimMountedOriginalOrdinaryPlayWriter` | value | 2 | 待补 |
+| 211 | `server/src/db/driver.sqlite.ts:fenceOriginalOrdinaryNpcJamConnection` | value | 17 | 待补 |
+| 212 | `server/src/db/driver.sqlite.ts:hasOriginalNodeSqliteAdapter` | value | 109 | 待补 |
+| 213 | `server/src/db/driver.sqlite.ts:isOriginalFormalD2NativeRaw` | value | 31 | 待补 |
+| 214 | `server/src/db/driver.sqlite.ts:isOriginalFormalD2SelectedRaw` | value | 28 | 待补 |
+| 215 | `server/src/db/driver.sqlite.ts:isOriginalOrchardPrivateNativeRaw` | value | 14 | 待补 |
+| 216 | `server/src/db/driver.sqlite.ts:isPrivateFreshDawnResidentSource` | value | 4 | 待补 |
+| 217 | `server/src/db/driver.sqlite.ts:isV1SwordNativeDb` | value | 10 | 待补 |
+| 218 | `server/src/db/driver.sqlite.ts:mustHoldOriginalFormalLowlandsOutsideService` | value | 8 | 待补 |
+| 219 | `server/src/db/driver.sqlite.ts:openOriginalOrchardPrivateNativeRoot` | value | 2 | 待补 |
+| 220 | `server/src/db/driver.sqlite.ts:openPrivateSwordNodeSqlite` | value | 2 | 待补 |
+| 221 | `server/src/db/driver.sqlite.ts:originalFormalClaimIsCurrent` | value | 19 | 待补 |
+| 222 | `server/src/db/driver.sqlite.ts:originalOrdinaryManagedSqlScope` | value | 22 | 待补 |
+| 223 | `server/src/db/driver.sqlite.ts:originalOrdinaryPlayFormationIsCurrent` | value | 3 | 待补 |
+| 224 | `server/src/db/driver.sqlite.ts:pinClaimedOriginalFormalLowlandsScope` | value | 4 | 待补 |
+| 225 | `server/src/db/driver.sqlite.ts:pinFreshK8T1DryAllocationRead` | value | 2 | 待补 |
+| 226 | `server/src/db/driver.sqlite.ts:pinOriginalOrdinaryWriter` | value | 3 | 待补 |
+| 227 | `server/src/db/driver.sqlite.ts:readOriginalNodeSqliteNativeTransactionActive` | value | 177 | 待补 |
+| 228 | `server/src/db/livingworld_lazy_store.ts:carryOriginalLivingBountyRead` | value | 2 | 待补 |
+| 229 | `server/src/db/livingworld_lazy_store.ts:isLazyLivingWorldStoreOf` | value | 16 | 待补 |
+| 230 | `server/src/db/livingworld_lazy_store.ts:matchesOriginalLivingBountyRead` | value | 3 | 待补 |
+| 231 | `server/src/db/livingworld_lazy_store.ts:originalNativeLivingBountyOwnCold` | value | 2 | 待补 |
+| 232 | `server/src/db/livingworld_lazy_store.ts:originalNativeLivingBountyRead` | value | 3 | 待补 |
+| 233 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyKey` | type | 2 | 待补 |
+| 234 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyRead` | type | 9 | 待补 |
+| 235 | `server/src/db/livingworld_native_bounty_read.ts:NativeBountyRows` | type | 3 | 待补 |
+| 236 | `server/src/db/livingworld_native_bounty_read.ts:createNativeBountyRead` | value | 2 | 待补 |
+| 237 | `server/src/db/livingworld_native_bounty_read.ts:packNativeBountyRows` | value | 4 | 待补 |
+| 238 | `server/src/db/livingworld_sqlite_store.ts:SqliteLivingWorldStoreOptions` | type | 2 | 待补 |
+| 239 | `server/src/db/livingworld_sqlite_store.ts:encodeOriginalLivingWorldNpcState` | value | 20 | 待补 |
+| 240 | `server/src/db/livingworld_sqlite_store.ts:isSqliteLivingWorldStoreOf` | value | 4 | 待补 |
+| 241 | `server/src/db/livingworld_sqlite_store.ts:openExistingOwnOrchardLivingWorldStore` | value | 2 | 待补 |
+| 242 | `server/src/db/original_town_own_storage_ledger.ts:ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND` | value | 3 | 待补 |
+| 243 | `server/src/db/original_town_own_storage_ledger.ts:ORIGINAL_TOWN_STORAGE_LEDGER_KEY` | value | 6 | 待补 |
+| 244 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageBasis` | type | 5 | 待补 |
+| 245 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageField` | type | 3 | 待补 |
+| 246 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageGeneration` | type | 2 | 待补 |
+| 247 | `server/src/db/original_town_own_storage_ledger.ts:OriginalTownStorageWire` | type | 3 | 待补 |
+| 248 | `server/src/db/original_town_own_storage_ledger.ts:draftOriginalTownStorageTransfer` | value | 4 | 待补 |
+| 249 | `server/src/db/original_town_own_storage_ledger.ts:emptyOriginalTownStorage` | value | 2 | 待补 |
+| 250 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageField` | value | 10 | 待补 |
+| 251 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageFieldMatches` | value | 3 | 待补 |
+| 252 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageForBasis` | value | 3 | 待补 |
+| 253 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStoragePreserved` | value | 3 | 待补 |
+| 254 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageRevisionOf` | value | 3 | 待补 |
+| 255 | `server/src/db/original_town_own_storage_ledger.ts:originalTownStorageRowsOf` | value | 2 | 待补 |
+| 256 | `server/src/db/original_town_own_storage_ledger.ts:readOriginalTownStorageGeneration` | value | 3 | 待补 |
+| 257 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE` | value | 4 | 待补 |
+| 258 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE_EXISTS_SQL` | value | 4 | 待补 |
+| 259 | `server/src/db/quest_counters.ts:parseQuestSeq` | value | 2 | 待补 |
+| 260 | `server/src/db/r2_creek_bay_store.ts:R2CreekBayStoreOptions` | type | 2 | 待补 |
+| 261 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyPortion` | type | 7 | 待补 |
+| 262 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyProduct` | type | 2 | 待补 |
+| 263 | `server/src/db/r2_creek_workshop_supply.ts:CreekSupplyScope` | type | 2 | 待补 |
+| 264 | `server/src/db/r2_creek_workshop_supply.ts:CreekWorkSite` | type | 2 | 待补 |
+| 265 | `server/src/db/r2_creek_workshop_supply.ts:OriginalFormalCreekWorkshopTurn` | type | 5 | 待补 |
+| 266 | `server/src/db/r2_creek_workshop_supply.ts:hasOriginalCreekSupplyHandoffSchema` | value | 7 | 待补 |
+| 267 | `server/src/db/r2_creek_workshop_supply.ts:hasOriginalCreekSupplyLotSchema` | value | 6 | 待补 |
+| 268 | `server/src/db/r2_creek_workshop_supply.ts:openCreekWorkshopSupply` | value | 9 | 待补 |
+| 269 | `server/src/db/r2_first_tool_ledger.ts:R2FirstToolLedgerStart` | type | 2 | 待补 |
+| 270 | `server/src/db/r2_first_tool_ledger.ts:R2StarterForageWrite` | type | 4 | 待补 |
+| 271 | `server/src/db/r2_first_tool_ledger.ts:createR2FirstToolLedger` | value | 2 | 待补 |
+| 272 | `server/src/db/r2_first_tool_ledger.ts:createR2StarterForageLedger` | value | 2 | 待补 |
+| 273 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:K8T1DryScope` | type | 7 | 待补 |
+| 274 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:PRIVATE_K8_T1_DRY_PAIR` | value | 4 | 待补 |
+| 275 | `server/src/db/r2_k8_t1_dry_allocation_scope.ts:selectK8T1DryScope` | value | 5 | 待补 |
+| 276 | `server/src/db/r2_native_creek_witness_schema.ts:exactOriginalCreekWitnessTable` | value | 47 | 待补 |
+| 277 | `server/src/db/r2_native_creek_witness_schema.ts:pinOriginalCreekWitnessFile` | value | 25 | 待补 |
+| 278 | `server/src/db/r2_original_orchard_private_file.ts:ORIGINAL_ORCHARD_PRIVATE_TERRAIN_SECTION` | value | 1 | 待补 |
+| 279 | `server/src/db/r2_original_orchard_private_file.ts:OriginalOrchardOwnClosedCut` | type | 2 | 待补 |
+| 280 | `server/src/db/r2_original_orchard_private_file.ts:OriginalOrchardPrivateFile` | type | 29 | 待补 |
+| 281 | `server/src/db/r2_original_orchard_private_file.ts:ownsOriginalOrchardPrivateWorldRoot` | value | 38 | 待补 |
+| 282 | `server/src/db/r2_original_orchard_private_file.ts:readOriginalOrchardPrivateClockRoot` | value | 5 | 待补 |
+| 283 | `server/src/db/r2_original_orchard_private_file.ts:readOriginalOrchardPrivateFile` | value | 33 | 待补 |
+| 284 | `server/src/db/r2_original_orchard_private_file.ts:restoreOriginalOrchardPrivateClockRoot` | value | 2 | 待补 |
+| 285 | `server/src/db/r2_original_orchard_private_file.ts:restoreOriginalOrchardPrivateCropRoot` | value | 2 | 待补 |
+| 286 | `server/src/db/r2_original_orchard_private_file.ts:selectOriginalOrchardPrivateFile` | value | 4 | 待补 |
+| 287 | `server/src/db/r2_private_regional_native_schema.ts:pinPrivateRegionalNativeSchema` | value | 2 | 待补 |
+| 288 | `server/src/db/repo.ts:KeyParts` | type | 14 | 待补 |
+| 289 | `server/src/db/repo.ts:MIGRATION_BASELINE_NAME` | value | 12 | 待补 |
+| 290 | `server/src/db/repo.ts:NativePlayerLedgerWriteObserver` | type | 2 | 待补 |
+| 291 | `server/src/db/repo.ts:ORDINARY_FINALE_REPORT_ID` | value | 7 | 待补 |
+| 292 | `server/src/db/repo.ts:OrderBy` | type | 4 | 待补 |
+| 293 | `server/src/db/repo.ts:PLAYER_EQUIPMENT_MAX` | value | 2 | 待补 |
+| 294 | `server/src/db/repo.ts:PLAYER_EQUIPMENT_MAX_BYTES` | value | 2 | 待补 |
+| 295 | `server/src/db/repo.ts:PLAYER_LEDGER_ITEM_MAX` | value | 9 | 待补 |
+| 296 | `server/src/db/repo.ts:PlayerLedgerObservation` | type | 7 | 待补 |
+| 297 | `server/src/db/repo.ts:PlayerSnapshotRow` | type | 9 | 待补 |
+| 298 | `server/src/db/repo.ts:QUEST_COUNTERS_MIGRATION_VERSION` | value | 7 | 待补 |
+| 299 | `server/src/db/repo.ts:ROOM_RUNTIME_MIGRATION_NAME` | value | 7 | 待补 |
+| 300 | `server/src/db/repo.ts:ROOM_SYSTEMS_MAX_KEYS` | value | 2 | 待补 |
+| 301 | `server/src/db/repo.ts:ROOM_SYSTEMS_MIGRATION_NAME` | value | 6 | 待补 |
+| 302 | `server/src/db/repo.ts:RoomRuntimeRead` | type | 2 | 待补 |
+| 303 | `server/src/db/repo.ts:RoomRuntimeSection` | type | 2 | 待补 |
+| 304 | `server/src/db/repo.ts:RoomRuntimeSnapshot` | type | 2 | 待补 |
+| 305 | `server/src/db/repo.ts:RoomSystemsBootCheck` | type | 2 | 待补 |
+| 306 | `server/src/db/repo.ts:RoomSystemsRead` | type | 2 | 待补 |
+| 307 | `server/src/db/repo.ts:RoomSystemsSnapshot` | type | 8 | 待补 |
+| 308 | `server/src/db/repo.ts:Row` | type | 144 | 待补 |
+| 309 | `server/src/db/repo.ts:STARTING_INVENTORY_MIGRATION_NAME` | value | 2 | 待补 |
+| 310 | `server/src/db/repo.ts:StartingInventoryBootCheck` | type | 2 | 待补 |
+| 311 | `server/src/db/repo.ts:StartingInventoryGrantRecord` | type | 2 | 待补 |
+| 312 | `server/src/db/repo.ts:WORLD_PERSISTENCE_MIGRATION_NAME` | value | 9 | 待补 |
+| 313 | `server/src/db/repo.ts:WORLD_PERSISTENCE_MIGRATION_VERSION` | value | 9 | 待补 |
+| 314 | `server/src/db/repo.ts:WORLD_STATE_TABLE` | value | 2 | 待补 |
+| 315 | `server/src/db/repo.ts:WorldArchiveBootCheck` | type | 2 | 待补 |
+| 316 | `server/src/db/repo.ts:WorldStateRecord` | type | 11 | 待补 |
+| 317 | `server/src/db/repo.ts:assertMigrationVersionSupported` | value | 4 | 待补 |
+| 318 | `server/src/db/repo.ts:draftOrdinaryFinaleTownColdReturn` | value | 2 | 待补 |
+| 319 | `server/src/db/repo.ts:draftOriginalNativeTownOwnStorageBagDelta` | value | 2 | 待补 |
+| 320 | `server/src/db/repo.ts:forgetRoomWorldSave` | value | 3 | 待补 |
+| 321 | `server/src/db/repo.ts:isOrdinaryFinaleTownRoomId` | value | 2 | 待补 |
+| 322 | `server/src/db/repo.ts:listRoomChunkCoords` | value | 9 | 待补 |
+| 323 | `server/src/db/repo.ts:loadPlayerEquipmentState` | value | 4 | 待补 |
+| 324 | `server/src/db/repo.ts:loadRoomRuntimeState` | value | 2 | 待补 |
+| 325 | `server/src/db/repo.ts:markDepartedOrdinaryRoomAssetLedger` | value | 2 | 待补 |
+| 326 | `server/src/db/repo.ts:markOrdinaryFinaleTownLedger` | value | 2 | 待补 |
+| 327 | `server/src/db/repo.ts:migrateRoomRuntime` | value | 4 | 待补 |
+| 328 | `server/src/db/repo.ts:migrateRoomSystems` | value | 4 | 待补 |
+| 329 | `server/src/db/repo.ts:migrateRoomSystemsIfInstalled` | value | 4 | 待补 |
+| 330 | `server/src/db/repo.ts:migrateStartingInventoryIfInstalled` | value | 2 | 待补 |
+| 331 | `server/src/db/repo.ts:migrateWorldPersistence` | value | 6 | 待补 |
+| 332 | `server/src/db/repo.ts:observePlayerLedger` | value | 59 | 待补 |
+| 333 | `server/src/db/repo.ts:ordinaryFinaleTownFactOf` | value | 4 | 待补 |
+| 334 | `server/src/db/repo.ts:ordinaryFinaleTownNativeUsers` | value | 15 | 待补 |
+| 335 | `server/src/db/repo.ts:originalNativeBountyBagDelta` | value | 2 | 待补 |
+| 336 | `server/src/db/repo.ts:peekItemTotalOf` | value | 9 | 待补 |
+| 337 | `server/src/db/repo.ts:readOriginalTownOwnStorageCold` | value | 6 | 待补 |
+| 338 | `server/src/db/repo.ts:readRoomRuntimeSql` | value | 6 | 待补 |
+| 339 | `server/src/db/repo.ts:readRoomSystemsSql` | value | 6 | 待补 |
+| 340 | `server/src/db/repo.ts:readWorldPersistenceSql` | value | 10 | 待补 |
+| 341 | `server/src/db/repo.ts:releaseStartingInventoryGrant` | value | 2 | 待补 |
+| 342 | `server/src/db/repo.ts:saveOriginalFinaleTownImmediate` | value | 2 | 待补 |
+| 343 | `server/src/db/repo.ts:saveWorldState` | value | 4 | 待补 |
+| 344 | `server/src/db/repo.ts:worldPersistenceInstalled` | value | 2 | 待补 |
+| 345 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT` | value | 3 | 待补 |
+| 346 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_OWNER_KEY` | value | 3 | 待补 |
+| 347 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_OWNER_KEY_SQL` | value | 2 | 待补 |
+| 348 | `server/src/db/v1_sword_closed_slot.ts:CLOSED_SWORD_SLOT_SQL` | value | 2 | 待补 |
+| 349 | `server/src/db/v1_sword_closed_slot.ts:ClosedSwordSlot` | type | 2 | 待补 |
+| 350 | `server/src/db/v1_sword_closed_slot.ts:openClosedSwordSlot` | value | 2 | 待补 |
+| 351 | `server/src/db/v1_sword_custody.ts:CurrentSwordUnits` | type | 2 | 待补 |
+| 352 | `server/src/db/v1_sword_custody.ts:SwordCustody` | type | 2 | 待补 |
+| 353 | `server/src/db/v1_sword_custody.ts:SwordCustodyLayout` | type | 3 | 待补 |
+| 354 | `server/src/db/v1_sword_custody.ts:SwordLedgerWrite` | type | 2 | 待补 |
+| 355 | `server/src/db/v1_sword_custody.ts:installSwordCustody` | value | 2 | 待补 |
+| 356 | `server/src/db/v1_sword_custody.ts:openSwordCustody` | value | 2 | 待补 |
+| 357 | `server/src/db/v1_sword_custody.ts:readSwordCustodyLayout` | value | 2 | 待补 |
+| 358 | `server/src/db/v1_sword_issues.ts:SwordCheckpoint` | type | 9 | 待补 |
+| 359 | `server/src/db/v1_sword_issues.ts:SwordIssueDraft` | type | 5 | 待补 |
+| 360 | `server/src/db/v1_sword_issues.ts:SwordSaveMode` | type | 4 | 待补 |
+| 361 | `server/src/db/v1_sword_issues.ts:SwordSourceStamp` | type | 2 | 待补 |
+| 362 | `server/src/db/v1_sword_issues.ts:SwordSourceWriter` | type | 5 | 待补 |
+| 363 | `server/src/db/v1_sword_issues.ts:V1_SWORD_SAVE_MARKER` | value | 2 | 待补 |
+| 364 | `server/src/db/v1_sword_issues.ts:claimSwordSourceResume` | value | 2 | 待补 |
+| 365 | `server/src/db/v1_sword_issues.ts:isSwordSourceWriter` | value | 2 | 待补 |
+| 366 | `server/src/db/v1_sword_issues.ts:openSwordSourceWriter` | value | 2 | 待补 |
+| 367 | `server/src/db/v1_sword_issues.ts:readSwordSourceStamp` | value | 3 | 待补 |
+| 368 | `server/src/events/bus.ts:EventPayload` | type | 3 | 待补 |
+| 369 | `server/src/events/bus.ts:GameEvent` | type | 3 | 待补 |
+| 370 | `server/src/gm/gm_page.ts:GM_PAGE_HTML` | value | 2 | 待补 |
+| 371 | `server/src/mobs/behaviors.ts:BaseMobAi` | value | 2 | 待补 |
+| 372 | `server/src/mobs/behaviors.ts:BoarAi` | value | 4 | 待补 |
+| 373 | `server/src/mobs/behaviors.ts:DefaultMobAi` | value | 2 | 待补 |
+| 374 | `server/src/mobs/behaviors.ts:GroundItemTarget` | type | 10 | 待补 |
+| 375 | `server/src/mobs/behaviors.ts:LavaElemAi` | value | 3 | 待补 |
+| 376 | `server/src/mobs/behaviors.ts:MimicCogAi` | value | 3 | 待补 |
+| 377 | `server/src/mobs/behaviors.ts:PangolinAi` | value | 6 | 待补 |
+| 378 | `server/src/mobs/behaviors.ts:SlimeAi` | value | 5 | 待补 |
+| 379 | `server/src/mobs/behaviors.ts:originalCrabPinchSerial` | value | 2 | 待补 |
+| 380 | `server/src/mobs/camps.ts:CAMP_SPAWN_TRIES` | value | 2 | 待补 |
+| 381 | `server/src/mobs/camps.ts:CampSeat` | type | 4 | 待补 |
+| 382 | `server/src/mobs/camps.ts:campSeatsOf` | value | 3 | 待补 |
+| 383 | `server/src/mobs/drops.ts:MobDropResult` | type | 2 | 待补 |
+| 384 | `server/src/mobs/fsm.ts:FsmConfig` | type | 1 | 待补 |
+| 385 | `server/src/mobs/fsm.ts:PROBE_LEN` | value | 1 | 待补 |
+| 386 | `server/src/mobs/geometry.ts:DEG` | value | 15 | 待补 |
+| 387 | `server/src/mobs/host.ts:CREEK_PROTECTED_ADULT` | value | 14 | 待补 |
+| 388 | `server/src/mobs/host.ts:MobHostWorld` | type | 4 | 待补 |
+| 389 | `server/src/mobs/host.ts:MobTickResult` | type | 2 | 待补 |
+| 390 | `server/src/mobs/spawner.ts:MOB_INSTANCE_SEP` | value | 4 | 待补 |
+| 391 | `server/src/mobs/spawner.ts:SpawnContext` | type | 3 | 待补 |
+| 392 | `server/src/mobs/spawner.ts:bindOriginalCenteredSpawnLightRead` | value | 2 | 待补 |
+| 393 | `server/src/mobs/spawner.ts:mobDefOf` | value | 34 | 待补 |
+| 394 | `server/src/mobs/spawner.ts:mobSpeciesId` | value | 11 | 待补 |
+| 395 | `server/src/mobs/spawner.ts:spawnsPerCheck` | value | 2 | 待补 |
+| 396 | `server/src/net/actions/breed_tame.ts:NativeInitialWildFeedPort` | type | 3 | 待补 |
+| 397 | `server/src/net/actions/buy_item.ts:StorefrontActionContext` | type | 2 | 待补 |
+| 398 | `server/src/net/actions/buy_item.ts:bindOrdinaryV1LegacyBuyHold` | value | 2 | 待补 |
+| 399 | `server/src/net/actions/craft.ts:NativeToastOvenReadPort` | type | 3 | 待补 |
+| 400 | `server/src/net/actions/craft.ts:NativeToastOvenRelightPort` | type | 2 | 待补 |
+| 401 | `server/src/net/actions/craft.ts:bindOrdinaryV1FlourBatch` | value | 2 | 待补 |
+| 402 | `server/src/net/actions/item_source.ts:ownedItemIds` | value | 5 | 待补 |
+| 403 | `server/src/net/actions/material.ts:PickupFullReadPort` | type | 3 | 待补 |
+| 404 | `server/src/net/actions/material.ts:PickupGroundPrefixPort` | type | 3 | 待补 |
+| 405 | `server/src/net/actions/material.ts:bindOrdinaryV1LiveAdultPlacement` | value | 2 | 待补 |
+| 406 | `server/src/net/actions/material.ts:bindOrdinaryV1ObjectOnlyPlacement` | value | 2 | 待补 |
+| 407 | `server/src/net/actions/material.ts:pickupItem` | value | 2 | 待补 |
+| 408 | `server/src/net/actions/modify_town.ts:modifyTown` | value | 2 | 待补 |
+| 409 | `server/src/net/actions/npc_talk.ts:NativeNpcMain3RewardOverflowPort` | type | 2 | 待补 |
+| 410 | `server/src/net/actions/npc_talk.ts:NativeNpcMain3RewardRead` | type | 3 | 待补 |
+| 411 | `server/src/net/actions/npc_talk.ts:NpcRewardHoldPort` | type | 3 | 待补 |
+| 412 | `server/src/net/actions/npc_talk.ts:bindOrdinaryV1HotAdultTalkEnd` | value | 2 | 待补 |
+| 413 | `server/src/net/actions/npc_talk.ts:bindOrdinaryV1NpcLedgerScope` | value | 2 | 待补 |
+| 414 | `server/src/net/actions/npc_talk.ts:hasOrdinaryV1NpcLedgerScope` | value | 9 | 待补 |
+| 415 | `server/src/net/actions/open_chest.ts:originalTownStorageHasWarmAlias` | value | 2 | 待补 |
+| 416 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
+| 417 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
+| 418 | `server/src/net/actions/place_automation.ts:bindOrdinaryV1LightPlateHold` | value | 2 | 待补 |
+| 419 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
+| 420 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
+| 421 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
+| 422 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
+| 423 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
+| 424 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
+| 425 | `server/src/net/actions/use_alchemy_furnace.ts:NativeBrickOverflowReadPort` | type | 3 | 待补 |
+| 426 | `server/src/net/actions/use_alchemy_furnace.ts:NativeLegacyBottleAlchemyOverflowReadPort` | type | 2 | 待补 |
+| 427 | `server/src/net/actions/use_alchemy_furnace.ts:NativeStoneAxeAlchemyOverflowReadPort` | type | 2 | 待补 |
+| 428 | `server/src/net/actions/use_alchemy_furnace.ts:bindExplicitMemoryV1BrickGallerySource` | value | 2 | 待补 |
+| 429 | `server/src/net/actions/use_alchemy_furnace.ts:bindOrdinaryV1FixedAlchemyLedgerHold` | value | 2 | 待补 |
+| 430 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
+| 431 | `server/src/net/actions/use_item.ts:bindOrdinaryV1PolePrankNoop` | value | 2 | 待补 |
+| 432 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
+| 433 | `server/src/net/anticheat.ts:Clock` | type | 31 | 待补 |
+| 434 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
+| 435 | `server/src/net/anticheat.ts:InventoryOp` | type | 18 | 待补 |
+| 436 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
+| 437 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 4 | 待补 |
+| 438 | `server/src/net/original_native_depot_cold.ts:OriginalNativeDepotTerrain` | type | 6 | 待补 |
+| 439 | `server/src/net/original_native_depot_cold.ts:pinOriginalNativeDepotTerrainRoot` | value | 2 | 待补 |
+| 440 | `server/src/net/original_native_depot_cold.ts:prepareOriginalNativeDepotCold` | value | 3 | 待补 |
+| 441 | `server/src/net/original_ordinary_play_writer_mount.ts:bindOriginalOrdinaryPlayWriterRoom` | value | 2 | 待补 |
+| 442 | `server/src/net/original_ordinary_play_writer_mount.ts:isOriginalOrdinaryPlayWriterRoom` | value | 2 | 待补 |
+| 443 | `server/src/net/original_ordinary_play_writer_mount.ts:originalOrdinaryPlayFrameMayAdvance` | value | 9 | 待补 |
+| 444 | `server/src/net/original_ordinary_play_writer_mount.ts:originalOrdinaryPlayWriterRoom` | value | 39 | 待补 |
+| 445 | `server/src/net/original_ordinary_play_writer_mount.ts:pinOriginalOrdinaryPlayMountedWriter` | value | 2 | 待补 |
+| 446 | `server/src/net/original_owned_direct_ws.ts:OwnedDirectPlayPeer` | type | 26 | 待补 |
+| 447 | `server/src/net/original_owned_direct_ws.ts:chooseOwnedDirectPlayTransport` | value | 7 | 待补 |
+| 448 | `server/src/net/original_owned_private_https.ts:OriginalPrivateHttpsChoice` | type | 2 | 待补 |
+| 449 | `server/src/net/original_owned_private_https.ts:prepareOwnedOriginalHttps` | value | 2 | 待补 |
+| 450 | `server/src/net/original_town_storage_generation.ts:bindOriginalTownStorageResetContext` | value | 2 | 待补 |
+| 451 | `server/src/net/original_town_storage_generation.ts:mountOriginalTownStorageGeneration` | value | 2 | 待补 |
+| 452 | `server/src/net/original_town_storage_generation.ts:originalTownStorageSelected` | value | 9 | 待补 |
+| 453 | `server/src/net/original_town_storage_generation.ts:pinOriginalTownStorage` | value | 4 | 待补 |
+| 454 | `server/src/net/original_town_storage_generation.ts:prepareOriginalTownStorageReset` | value | 2 | 待补 |
+| 455 | `server/src/net/original_town_storage_generation.ts:registerOriginalTownStorageRoomPrototype` | value | 2 | 待补 |
+| 456 | `server/src/net/original_town_storage_transport.ts:originalTownStorageVerifiedActorOf` | value | 2 | 待补 |
+| 457 | `server/src/net/original_town_storage_transport.ts:originalTownStorageWelcomeOf` | value | 2 | 待补 |
+| 458 | `server/src/net/r2_creek_kiln_south_first_loop.ts:CREEK_KILN_SOUTH_ACTIVE_DDL` | value | 2 | 待补 |
+| 459 | `server/src/net/r2_creek_kiln_south_first_loop.ts:CREEK_KILN_SOUTH_LOOP_DDL` | value | 3 | 待补 |
+| 460 | `server/src/net/r2_creek_kiln_south_first_loop.ts:bindCreekKilnSouthFirstLoop` | value | 3 | 待补 |
+| 461 | `server/src/net/r2_creek_kiln_south_first_loop.ts:readOriginalCreekKilnSouthWestArrival` | value | 3 | 待补 |
+| 462 | `server/src/net/r2_dawn_bench.ts:DawnBenchAuthority` | type | 2 | 待补 |
+| 463 | `server/src/net/r2_dawn_bench.ts:bindDawnBench` | value | 2 | 待补 |
+| 464 | `server/src/net/r2_dawn_bench.ts:dawnBenchRequest` | value | 2 | 待补 |
+| 465 | `server/src/net/r2_dawn_creek_formal_host.ts:CREEK_WINDPASS_FIRST_LOOP` | value | 3 | 待补 |
+| 466 | `server/src/net/r2_dawn_creek_formal_host.ts:FormalDawnCreekDomain` | type | 61 | 待补 |
+| 467 | `server/src/net/r2_dawn_creek_formal_host.ts:FormalDawnWorkReceipt` | type | 2 | 待补 |
+| 468 | `server/src/net/r2_dawn_creek_formal_host.ts:TrustedDawnCreekRuntime` | type | 2 | 待补 |
+| 469 | `server/src/net/r2_dawn_creek_formal_host.ts:TrustedDawnCreekSeat` | type | 60 | 待补 |
+| 470 | `server/src/net/r2_dawn_creek_formal_host.ts:WINDPASS_FIRST_VISIT_MAP` | value | 7 | 待补 |
+| 471 | `server/src/net/r2_dawn_creek_formal_host.ts:bindCreekWindpassFirstLoop` | value | 3 | 待补 |
+| 472 | `server/src/net/r2_dawn_creek_formal_host.ts:dawnCreekTransactionState` | value | 184 | 待补 |
+| 473 | `server/src/net/r2_dawn_creek_formal_host.ts:installR2FormalDawnCreek` | value | 3 | 待补 |
+| 474 | `server/src/net/r2_dawn_creek_preview_endpoint.ts:createDawnCreekPreviewEndpoint` | value | 2 | 待补 |
+| 475 | `server/src/net/r2_dawn_opening_room.ts:DawnOpeningRoomOptions` | type | 7 | 待补 |
+| 476 | `server/src/net/r2_dawn_opening_room.ts:assembleFormalDawnAndCreekOpening` | value | 3 | 待补 |
+| 477 | `server/src/net/r2_dawn_residents.ts:DAWN_NATIVE_RESIDENTS_EDITION` | value | 5 | 待补 |
+| 478 | `server/src/net/r2_dawn_residents.ts:DawnNativeRoster` | type | 3 | 待补 |
+| 479 | `server/src/net/r2_dawn_residents.ts:isDawnNativeRoster` | value | 2 | 待补 |
+| 480 | `server/src/net/r2_dawn_residents.ts:mountDawnNativeResidents` | value | 3 | 待补 |
+| 481 | `server/src/net/r2_lowlands_connections.ts:LowlandsConnectionHost` | type | 6 | 待补 |
+| 482 | `server/src/net/r2_lowlands_connections.ts:LowlandsGrant` | type | 9 | 待补 |
+| 483 | `server/src/net/r2_lowlands_connections.ts:LowlandsHandle` | type | 3 | 待补 |
+| 484 | `server/src/net/r2_lowlands_connections.ts:assembleOriginalFormalLowlandsConnections` | value | 4 | 待补 |
+| 485 | `server/src/net/r2_lowlands_connections.ts:isActualOriginalD2ConnectionAuthority` | value | 5 | 待补 |
+| 486 | `server/src/net/r2_lowlands_connections.ts:isActualOriginalD2ConnectionInvocation` | value | 3 | 待补 |
+| 487 | `server/src/net/r2_lowlands_connections.ts:isActualOriginalD2ConnectionObservation` | value | 4 | 待补 |
+| 488 | `server/src/net/r2_lowlands_creek_kiln_allocation.ts:FreshCreekKilnSouthAllocation` | type | 2 | 待补 |
+| 489 | `server/src/net/r2_lowlands_creek_kiln_allocation.ts:claimFreshCreekKilnSouthAllocation` | value | 2 | 待补 |
+| 490 | `server/src/net/r2_lowlands_creek_kiln_room.ts:installPrivateCreekKilnSouthNativeRoom` | value | 3 | 待补 |
+| 491 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:CREEK_KILN_SOUTH_FIRST_LOOP` | value | 13 | 待补 |
+| 492 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:CREEK_KILN_SOUTH_LANDINGS` | value | 12 | 待补 |
+| 493 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:KILN_SOUTH_LANDING_MAP` | value | 9 | 待补 |
+| 494 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:KILN_SOUTH_NATIVE_SEED` | value | 4 | 待补 |
+| 495 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:pinPrivateCreekKilnLiveTerrain` | value | 3 | 待补 |
+| 496 | `server/src/net/r2_lowlands_creek_kiln_terrain.ts:preparePrivateKilnSouthLanding` | value | 2 | 待补 |
+| 497 | `server/src/net/r2_lowlands_gates.ts:LowlandsArea` | type | 6 | 待补 |
+| 498 | `server/src/net/r2_lowlands_gates.ts:dryBankPaths` | value | 2 | 待补 |
+| 499 | `server/src/net/r2_lowlands_gates.ts:gateAt` | value | 4 | 待补 |
+| 500 | `server/src/net/r2_lowlands_runtime.ts:CreekKilnSouthAuthority` | type | 2 | 待补 |
+| 501 | `server/src/net/r2_lowlands_runtime.ts:CreekKilnSouthSelection` | type | 3 | 待补 |
+| 502 | `server/src/net/r2_lowlands_runtime.ts:R2LowlandsAuthority` | type | 3 | 待补 |
+| 503 | `server/src/net/r2_lowlands_runtime.ts:assembleOriginalFormalExclusiveLowlandsRuntime` | value | 2 | 待补 |
+| 504 | `server/src/net/r2_lowlands_runtime.ts:assembleR2LowlandsCreekKilnSouth` | value | 2 | 待补 |
+| 505 | `server/src/net/r2_lowlands_runtime.ts:assembleR2LowlandsRuntime` | value | 3 | 待补 |
+| 506 | `server/src/net/r2_lowlands_runtime.ts:isActualOriginalSelectedCourierWaterPin` | value | 9 | 待补 |
+| 507 | `server/src/net/r2_lowlands_runtime.ts:isActualOriginalSelectedD2PostAuthority` | value | 2 | 待补 |
+| 508 | `server/src/net/r2_lowlands_runtime.ts:isActualOriginalSelectedD2PostInvocation` | value | 3 | 待补 |
+| 509 | `server/src/net/r2_lowlands_runtime.ts:isActualOriginalSelectedD2WaterAuthority` | value | 2 | 待补 |
+| 510 | `server/src/net/r2_lowlands_runtime.ts:verifiesOriginalCreekD2Invocation` | value | 12 | 待补 |
+| 511 | `server/src/net/r2_lowlands_runtime.ts:verifiesOriginalCreekD2Observation` | value | 3 | 待补 |
+| 512 | `server/src/net/r2_lowlands_runtime.ts:verifiesOriginalCreekD2SelectedPin` | value | 6 | 待补 |
+| 513 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:OriginalFormalSelectedMiddleware` | type | 11 | 待补 |
+| 514 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:OriginalLowlandsUpgradeAuthority` | type | 2 | 待补 |
+| 515 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:createOriginalLowlandsTrustedUpgradeBridge` | value | 2 | 待补 |
+| 516 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:originalFormalMiddlewareIsCurrent` | value | 10 | 待补 |
+| 517 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:originalFormalMiddlewarePolicy` | value | 4 | 待补 |
+| 518 | `server/src/net/r2_lowlands_trusted_upgrade_bridge.ts:selectOriginalFormalDirectMiddleware` | value | 2 | 待补 |
+| 519 | `server/src/net/r2_lowlands_verified_provider.ts:OriginalLowlandsProviderSelection` | type | 2 | 待补 |
+| 520 | `server/src/net/r2_lowlands_verified_provider.ts:OriginalLowlandsTrustedIdentity` | type | 2 | 待补 |
+| 521 | `server/src/net/r2_lowlands_verified_provider.ts:createOriginalLowlandsVerifiedProvider` | value | 2 | 待补 |
+| 522 | `server/src/net/r2_lowlands_verified_provider.ts:pinOriginalLowlandsVerifiedTransport` | value | 13 | 待补 |
+| 523 | `server/src/net/r2_lowlands_writer.ts:bindLowlandsWriters` | value | 2 | 待补 |
+| 524 | `server/src/net/r2_night_kiln_joint_owner.ts:readOriginalNightWhiteBrickOwnerPin` | value | 4 | 待补 |
+| 525 | `server/src/net/r2_night_kiln_native_workshop.ts:claimOriginalNativeNightWhiteBrickSite` | value | 2 | 待补 |
+| 526 | `server/src/net/r2_night_own_white_brick_contract.ts:ORIGINAL_NIGHT_WHITE_BRICK_EDITION` | value | 12 | 待补 |
+| 527 | `server/src/net/r2_night_own_white_brick_contract.ts:ORIGINAL_NIGHT_WHITE_BRICK_OWNER_TABLE` | value | 7 | 待补 |
+| 528 | `server/src/net/r2_night_own_white_brick_scope.ts:claimOriginalNightWhiteBrickInventory` | value | 2 | 待补 |
+| 529 | `server/src/net/r2_night_own_white_brick_scope.ts:originalNightWhiteBrickRecipe` | value | 2 | 待补 |
+| 530 | `server/src/net/r2_orchard_chapter_allocation.ts:FreshOrchardChapterAllocation` | type | 2 | 待补 |
+| 531 | `server/src/net/r2_orchard_chapter_allocation.ts:FreshOrchardPersonalLocalKAllocation` | type | 2 | 待补 |
+| 532 | `server/src/net/r2_orchard_chapter_allocation.ts:claimFreshOrchardChapterAllocation` | value | 2 | 待补 |
+| 533 | `server/src/net/r2_orchard_chapter_allocation.ts:claimFreshOrchardPersonalLocalKAllocation` | value | 2 | 待补 |
+| 534 | `server/src/net/r2_orchard_chapter_allocation.ts:isFreshOrchardPersonalLocalKSource` | value | 2 | 待补 |
+| 535 | `server/src/net/r2_orchard_cold_resident_scope.ts:OriginalOrchardColdResidents` | type | 5 | 待补 |
+| 536 | `server/src/net/r2_orchard_cold_resident_scope.ts:OriginalOrchardResidentTerminal` | type | 3 | 待补 |
+| 537 | `server/src/net/r2_orchard_cold_resident_scope.ts:originalOrchardResidentRosterSeal` | value | 2 | 待补 |
+| 538 | `server/src/net/r2_orchard_cold_resident_scope.ts:originalOrchardResidentSelectedPhase` | value | 2 | 待补 |
+| 539 | `server/src/net/r2_orchard_cold_resident_scope.ts:pinOriginalOrchardColdResidents` | value | 4 | 待补 |
+| 540 | `server/src/net/r2_orchard_cold_resident_scope.ts:pinOriginalOrchardTerminalResidents` | value | 2 | 待补 |
+| 541 | `server/src/net/r2_orchard_crop_cycle.ts:OrchardJHost` | type | 2 | 待补 |
+| 542 | `server/src/net/r2_orchard_crop_cycle.ts:bindOrchardCrops` | value | 2 | 待补 |
+| 543 | `server/src/net/r2_orchard_first_roster.ts:ORCHARD_FIRST_ROSTER` | value | 10 | 待补 |
+| 544 | `server/src/net/r2_orchard_first_wheat.ts:bindOrchardFirstWheat` | value | 11 | 待补 |
+| 545 | `server/src/net/r2_orchard_foot.ts:pinOrchardFoot` | value | 16 | 待补 |
+| 546 | `server/src/net/r2_orchard_j_reservation.ts:JGrain` | type | 5 | 待补 |
+| 547 | `server/src/net/r2_orchard_j_reservation.ts:JStock` | type | 3 | 待补 |
+| 548 | `server/src/net/r2_orchard_j_reservation.ts:ORCHARD_FIRST_GRAIN_RESERVATION` | value | 7 | 待补 |
+| 549 | `server/src/net/r2_orchard_j_reservation.ts:bindOrchardJReservation` | value | 2 | 待补 |
+| 550 | `server/src/net/r2_orchard_j_reservation.ts:isActualNewOriginalJReserveReply` | value | 6 | 待补 |
+| 551 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardInventoryOwner` | type | 2 | 待补 |
+| 552 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardInventoryScope` | type | 2 | 待补 |
+| 553 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKBag` | type | 2 | 待补 |
+| 554 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKInventoryOwner` | type | 2 | 待补 |
+| 555 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardKLoad` | type | 3 | 待补 |
+| 556 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardMillBag` | type | 3 | 待补 |
+| 557 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardMillLoad` | type | 2 | 待补 |
+| 558 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardOwnColdOperation` | type | 6 | 待补 |
+| 559 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardOwnColdSection` | type | 7 | 待补 |
+| 560 | `server/src/net/r2_orchard_mill_inventory_scope.ts:OriginalOrchardOwnColdSelection` | type | 8 | 待补 |
+| 561 | `server/src/net/r2_orchard_mill_inventory_scope.ts:bindOriginalOrchardKInventory` | value | 4 | 待补 |
+| 562 | `server/src/net/r2_orchard_mill_inventory_scope.ts:bindOriginalOrchardMillInventory` | value | 4 | 待补 |
+| 563 | `server/src/net/r2_orchard_mill_inventory_scope.ts:claimOriginalOrchardKInventory` | value | 2 | 待补 |
+| 564 | `server/src/net/r2_orchard_mill_inventory_scope.ts:claimOriginalOrchardMillInventory` | value | 2 | 待补 |
+| 565 | `server/src/net/r2_orchard_mill_inventory_scope.ts:orchardMillLedgerHash` | value | 8 | 待补 |
+| 566 | `server/src/net/r2_orchard_mill_inventory_scope.ts:parseOriginalOrchardColdAttempts` | value | 9 | 待补 |
+| 567 | `server/src/net/r2_orchard_mill_inventory_scope.ts:parseOriginalOrchardColdImage` | value | 6 | 待补 |
+| 568 | `server/src/net/r2_orchard_mill_inventory_scope.ts:pinOriginalOrchardOwnLocalCold` | value | 6 | 待补 |
+| 569 | `server/src/net/r2_orchard_mills.ts:OrchardOwnedMillWork` | type | 4 | 待补 |
+| 570 | `server/src/net/r2_orchard_mills.ts:bindOrchardMills` | value | 2 | 待补 |
+| 571 | `server/src/net/r2_orchard_mills.ts:bindOrchardOwnLocalMills` | value | 6 | 待补 |
+| 572 | `server/src/net/r2_orchard_native_k_custody.ts:ORCHARD_NATIVE_K` | value | 6 | 待补 |
+| 573 | `server/src/net/r2_orchard_native_k_custody.ts:OriginalOrchardKLocalDeposit` | type | 8 | 待补 |
+| 574 | `server/src/net/r2_orchard_native_k_custody.ts:OriginalOrchardKLocalRead` | type | 2 | 待补 |
+| 575 | `server/src/net/r2_orchard_native_k_custody.ts:bindOriginalOrchardK` | value | 13 | 待补 |
+| 576 | `server/src/net/r2_orchard_native_mill_product.ts:ORCHARD_NATIVE_FIRST_MILL` | value | 7 | 待补 |
+| 577 | `server/src/net/r2_orchard_native_mill_product.ts:OriginalOrchardKSource` | type | 5 | 待补 |
+| 578 | `server/src/net/r2_orchard_native_mill_product.ts:bindNativeOrchardMillProduct` | value | 13 | 待补 |
+| 579 | `server/src/net/r2_orchard_own_local_chain.ts:OrchardOwnLocalChainHost` | type | 2 | 待补 |
+| 580 | `server/src/net/r2_orchard_own_local_chain.ts:bindOrchardOwnLocalChain` | value | 2 | 待补 |
+| 581 | `server/src/net/r2_orchard_own_local_journal_work.ts:OrchardOwnLocalJournalResume` | type | 2 | 待补 |
+| 582 | `server/src/net/r2_orchard_own_local_journal_work.ts:bindOrchardOwnLocalJournalWork` | value | 3 | 待补 |
+| 583 | `server/src/net/r2_orchard_own_local_journal_work.ts:holdOrchardOwnLocalJournalResume` | value | 2 | 待补 |
+| 584 | `server/src/net/r2_orchard_own_local_stage.ts:OrchardOwnLocalStageHost` | type | 2 | 待补 |
+| 585 | `server/src/net/r2_orchard_own_local_stage.ts:bindOrchardOwnLocalStage` | value | 2 | 待补 |
+| 586 | `server/src/net/r2_orchard_own_local_work_root.ts:OrchardOwnLocalWorkColdProof` | type | 7 | 待补 |
+| 587 | `server/src/net/r2_orchard_own_local_work_root.ts:OrchardOwnLocalWorkSelection` | type | 11 | 待补 |
+| 588 | `server/src/net/r2_orchard_own_local_work_root.ts:bindOrchardOwnLocalWorkRoot` | value | 11 | 待补 |
+| 589 | `server/src/net/r2_orchard_own_local_work_root.ts:ownLocalWorkInt` | value | 29 | 待补 |
+| 590 | `server/src/net/r2_orchard_own_local_work_root.ts:ownLocalWorkReadStamp` | value | 22 | 待补 |
+| 591 | `server/src/net/r2_orchard_own_local_work_root.ts:ownLocalWorkSchema` | value | 4 | 待补 |
+| 592 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:OrchardCropColdCell` | type | 6 | 待补 |
+| 593 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:OrchardCropColdState` | type | 3 | 待补 |
+| 594 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:OrchardPrivateColdCropBinding` | type | 4 | 待补 |
+| 595 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:OrchardPrivateCropPhase` | type | 10 | 待补 |
+| 596 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:PRIVATE_ORCHARD_COLD_CROP_EDITION` | value | 4 | 待补 |
+| 597 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:mayReadPrivateOrchardCropFile` | value | 6 | 待补 |
+| 598 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:ownsPrivateOrchardCropRoot` | value | 4 | 待补 |
+| 599 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:privateCropFraction` | value | 3 | 待补 |
+| 600 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:privateCropInt` | value | 4 | 待补 |
+| 601 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:privateOrchardCropSchema` | value | 5 | 待补 |
+| 602 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:readPrivateOrchardCropImage` | value | 5 | 待补 |
+| 603 | `server/src/net/r2_orchard_private_crop_checkpoint.ts:writePrivateOrchardCropImage` | value | 2 | 待补 |
+| 604 | `server/src/net/r2_orchard_residents.ts:OrchardRoster` | type | 3 | 待补 |
+| 605 | `server/src/net/r2_orchard_residents.ts:defineOrchardRoster` | value | 2 | 待补 |
+| 606 | `server/src/net/r2_orchard_residents.ts:isOrchardRoster` | value | 2 | 待补 |
+| 607 | `server/src/net/r2_orchard_residents.ts:mountOrchardResidents` | value | 5 | 待补 |
+| 608 | `server/src/net/r2_orchard_shifts.ts:ORCHARD_DAY_SHIFTS` | value | 7 | 待补 |
+| 609 | `server/src/net/r2_orchard_shifts.ts:orchardShiftRoutes` | value | 2 | 待补 |
+| 610 | `server/src/net/r2_orchard_shifts.ts:readOriginalOrchardAppointmentRows` | value | 5 | 待补 |
+| 611 | `server/src/net/r2_orchard_terraces.ts:OrchardObservationHost` | type | 21 | 待补 |
+| 612 | `server/src/net/r2_orchard_terraces.ts:bindOrchardOwnLocalTerraces` | value | 8 | 待补 |
+| 613 | `server/src/net/r2_orchard_terraces.ts:bindOrchardTerraces` | value | 5 | 待补 |
+| 614 | `server/src/net/r2_original_formal_dawn_mobile_service.ts:chooseOriginalFormalDawnMobileService` | value | 4 | 待补 |
+| 615 | `server/src/net/r2_original_formal_install_window.ts:OriginalFormalRoomConstruction` | type | 5 | 待补 |
+| 616 | `server/src/net/r2_original_formal_install_window.ts:OriginalFormalVisitConstruction` | type | 2 | 待补 |
+| 617 | `server/src/net/r2_original_formal_install_window.ts:advanceOriginalFormalRoomConstruction` | value | 7 | 待补 |
+| 618 | `server/src/net/r2_original_formal_install_window.ts:buildOriginalFormalRoomPair` | value | 2 | 待补 |
+| 619 | `server/src/net/r2_original_formal_install_window.ts:buildWithOriginalFormalRoomClock` | value | 4 | 待补 |
+| 620 | `server/src/net/r2_original_formal_install_window.ts:originalFormalReservationIsCurrent` | value | 2 | 待补 |
+| 621 | `server/src/net/r2_original_orchard_k_dry_seal.ts:ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL` | value | 7 | 待补 |
+| 622 | `server/src/net/r2_original_orchard_k_dry_seal.ts:OriginalKDryRoot` | type | 4 | 待补 |
+| 623 | `server/src/net/r2_original_orchard_k_dry_seal.ts:bindOriginalKDrySeal` | value | 12 | 待补 |
+| 624 | `server/src/net/r2_original_orchard_private_actor.ts:OriginalOrchardOwnerHandle` | type | 12 | 待补 |
+| 625 | `server/src/net/r2_original_orchard_private_actor.ts:makeOriginalOrchardPrivateActorRoom` | value | 3 | 待补 |
+| 626 | `server/src/net/r2_original_orchard_private_actor.ts:ownsOriginalOrchardPrivateActor` | value | 2 | 待补 |
+| 627 | `server/src/net/r2_original_orchard_private_composer.ts:OriginalOwnOrchardNativeScope` | type | 2 | 待补 |
+| 628 | `server/src/net/r2_original_orchard_private_composer.ts:OriginalOwnOrchardNativeWork` | type | 3 | 待补 |
+| 629 | `server/src/net/r2_original_orchard_private_service.ts:OriginalOwnOrchardNoWorkProof` | type | 3 | 待补 |
+| 630 | `server/src/net/r2_original_orchard_private_service.ts:OriginalOwnOrchardPhoneBinding` | type | 9 | 待补 |
+| 631 | `server/src/net/r2_original_orchard_private_service.ts:OriginalOwnOrchardPhoneNative` | type | 2 | 待补 |
+| 632 | `server/src/net/r2_original_orchard_private_service.ts:PreparedOriginalOrchardPrivatePhone` | type | 2 | 待补 |
+| 633 | `server/src/net/r2_original_orchard_private_service.ts:chooseOriginalOrchardPrivatePhoneService` | value | 2 | 待补 |
+| 634 | `server/src/net/r2_original_orchard_private_service.ts:originalOwnOrchardPhoneBindingDigest` | value | 2 | 待补 |
+| 635 | `server/src/net/r2_original_orchard_private_service.ts:originalOwnOrchardPhoneCustodyScope` | value | 2 | 待补 |
+| 636 | `server/src/net/r2_original_orchard_private_service.ts:ownsOriginalOrchardPhoneNoWorkProof` | value | 3 | 待补 |
+| 637 | `server/src/net/r2_original_orchard_private_service.ts:ownsOriginalOrchardPrivatePhoneBinding` | value | 3 | 待补 |
+| 638 | `server/src/net/r2_original_orchard_private_service.ts:prepareOriginalOrchardPrivatePhone` | value | 3 | 待补 |
+| 639 | `server/src/net/r2_original_orchard_private_work.ts:bindOriginalOrchardPrivateWork` | value | 2 | 待补 |
+| 640 | `server/src/net/r2_original_own_campaign_work.ts:describeOriginalOwnFormalCampaignWork` | value | 2 | 待补 |
+| 641 | `server/src/net/r2_original_own_native_status.ts:OriginalCreekMeterGuideObservation` | type | 4 | 待补 |
+| 642 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalLiveStatus` | type | 6 | 待补 |
+| 643 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalRegion` | type | 4 | 待补 |
+| 644 | `server/src/net/r2_original_own_native_status.ts:OriginalOwnFormalStatusObservation` | type | 5 | 待补 |
+| 645 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
+| 646 | `server/src/net/room.ts:CraftCapacityReadPort` | type | 2 | 待补 |
+| 647 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
+| 648 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
+| 649 | `server/src/net/room.ts:MemberSession` | type | 3 | 待补 |
+| 650 | `server/src/net/room.ts:NativeBoboAltarRangeLossReadPort` | type | 2 | 待补 |
+| 651 | `server/src/net/room.ts:NativeBoboDuplicateOfferingLossReadPort` | type | 2 | 待补 |
+| 652 | `server/src/net/room.ts:NativeFeatherRangeLossReadPort` | type | 2 | 待补 |
+| 653 | `server/src/net/room.ts:NativeToastWaterGunLossReadPort` | type | 2 | 待补 |
+| 654 | `server/src/net/room.ts:TrustedVisitLanding` | type | 12 | 待补 |
+| 655 | `server/src/net/room.ts:bindOrdinaryV1FinaleTownReturn` | value | 2 | 待补 |
+| 656 | `server/src/net/room.ts:bindOrdinaryV1PickupFullRead` | value | 2 | 待补 |
+| 657 | `server/src/net/room.ts:provesOriginalTownStorageInventory` | value | 4 | 待补 |
+| 658 | `server/src/net/room.ts:takeOriginalTownStorageInventory` | value | 4 | 待补 |
+| 659 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
+| 660 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
+| 661 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
+| 662 | `server/src/net/ws_server.ts:withOriginalWsAckedSeq` | value | 3 | 待补 |
+| 663 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
+| 664 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
+| 665 | `server/src/npc/bed_port.ts:BedPortHooks` | type | 3 | 待补 |
+| 666 | `server/src/npc/bed_port.ts:createBedPort` | value | 3 | 待补 |
+| 667 | `server/src/npc/bed_scan.ts:BedCell` | type | 3 | 待补 |
+| 668 | `server/src/npc/bed_scan.ts:BedSpot` | type | 4 | 待补 |
+| 669 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
+| 670 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
+| 671 | `server/src/npc/breed_driver.ts:BreedChild` | type | 7 | 待补 |
+| 672 | `server/src/npc/breed_driver.ts:BreedChildDialogue` | type | 4 | 待补 |
+| 673 | `server/src/npc/breed_driver.ts:BreedDriverOptions` | type | 4 | 待补 |
+| 674 | `server/src/npc/breed_driver.ts:BreedDriverStats` | type | 3 | 待补 |
+| 675 | `server/src/npc/breed_driver.ts:NativeMixedBreedRoster` | type | 5 | 待补 |
+| 676 | `server/src/npc/breed_driver.ts:listBredChildDialogue` | value | 2 | 待补 |
+| 677 | `server/src/npc/dialogue.ts:QuestOutcome` | type | 2 | 待补 |
+| 678 | `server/src/npc/dialogue.ts:QuestReward` | type | 2 | 待补 |
+| 679 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
+| 680 | `server/src/npc/harvest_scan.ts:HarvestSettlement` | type | 5 | 待补 |
+| 681 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 8 | 待补 |
+| 682 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
+| 683 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntContact` | type | 4 | 待补 |
+| 684 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntHold` | type | 5 | 待补 |
+| 685 | `server/src/npc/hunt_scan.ts:OriginalIncumbentHuntSelection` | type | 3 | 待补 |
+| 686 | `server/src/npc/livingworld_limits.ts:LIVING_HEIR_POOL_TARGET` | value | 2 | 待补 |
+| 687 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
+| 688 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 13 | 待补 |
+| 689 | `server/src/npc/livingworld_types.ts:DynamicQuestStats` | type | 5 | 待补 |
+| 690 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 31 | 待补 |
+| 691 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 15 | 待补 |
+| 692 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
+| 693 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 20 | 待补 |
+| 694 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 11 | 待补 |
+| 695 | `server/src/npc/npc_breed.ts:BedRef` | type | 6 | 待补 |
+| 696 | `server/src/npc/npc_breed.ts:BreedGenes` | type | 2 | 待补 |
+| 697 | `server/src/npc/npc_breed.ts:BreedWorldPort` | type | 4 | 待补 |
+| 698 | `server/src/npc/npc_breed.ts:OrdinaryNativeComponentFamilyBasis` | type | 2 | 待补 |
+| 699 | `server/src/npc/npc_breed.ts:OrdinaryNativeComponentStamp` | type | 6 | 待补 |
+| 700 | `server/src/npc/npc_breed.ts:OriginalBornExitProgress` | type | 2 | 待补 |
+| 701 | `server/src/npc/npc_breed.ts:OriginalMarkedApprenticeSeatProof` | type | 4 | 待补 |
+| 702 | `server/src/npc/npc_breed.ts:archiveOrdinaryResidentBirth` | value | 2 | 待补 |
+| 703 | `server/src/npc/npc_breed.ts:bindOrdinaryBirthColourRoom` | value | 2 | 待补 |
+| 704 | `server/src/npc/npc_breed.ts:bindOrdinaryBornArchive` | value | 2 | 待补 |
+| 705 | `server/src/npc/npc_breed.ts:captureOriginalOrdinaryComponentStamp` | value | 2 | 待补 |
+| 706 | `server/src/npc/npc_breed.ts:confirmsCommittedOrdinaryBornRetirement` | value | 3 | 待补 |
+| 707 | `server/src/npc/npc_breed.ts:confirmsCurrentOrdinaryGrownAdult` | value | 2 | 待补 |
+| 708 | `server/src/npc/npc_breed.ts:confirmsCurrentOrdinaryNewborn` | value | 2 | 待补 |
+| 709 | `server/src/npc/npc_breed.ts:confirmsKnownEarlierBornSeatParent` | value | 2 | 待补 |
+| 710 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryAdultFinalBite` | value | 3 | 待补 |
+| 711 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornChildGather` | value | 4 | 待补 |
+| 712 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornChildMeal` | value | 2 | 待补 |
+| 713 | `server/src/npc/npc_breed.ts:confirmsOriginalOrdinaryBornHotWork` | value | 8 | 待补 |
+| 714 | `server/src/npc/npc_breed.ts:forwardSeatPerson` | value | 5 | 待补 |
+| 715 | `server/src/npc/npc_breed.ts:isBoundOrdinaryFileNpcRoom` | value | 14 | 待补 |
+| 716 | `server/src/npc/npc_breed.ts:originalBornExitProgress` | value | 2 | 待补 |
+| 717 | `server/src/npc/npc_breed.ts:pinOriginalMarkedApprenticeSeat` | value | 2 | 待补 |
+| 718 | `server/src/npc/npc_breed.ts:pinOriginalMarkedSeatHandoverPhase` | value | 2 | 待补 |
+| 719 | `server/src/npc/npc_breed.ts:readCurrentOrdinaryBornWorkPreference` | value | 2 | 待补 |
+| 720 | `server/src/npc/npc_breed.ts:readForwardResidentBirth` | value | 9 | 待补 |
+| 721 | `server/src/npc/npc_breed.ts:readOriginalOrdinaryComponentBasis` | value | 2 | 待补 |
+| 722 | `server/src/npc/npc_breed.ts:readOriginalOrdinaryComponentFamilyBasis` | value | 2 | 待补 |
+| 723 | `server/src/npc/npc_breed.ts:recheckColdParentBirthRefsForHandover` | value | 2 | 待补 |
+| 724 | `server/src/npc/npc_breed.ts:withForwardSeatOrigin` | value | 2 | 待补 |
+| 725 | `server/src/npc/npc_life.ts:LifeState` | type | 10 | 待补 |
+| 726 | `server/src/npc/npc_life.ts:OriginalMarkedApprenticeProjection` | type | 4 | 待补 |
+| 727 | `server/src/npc/npc_life.ts:OriginalMarkedApprenticeWarmPin` | type | 2 | 待补 |
+| 728 | `server/src/npc/npc_live.ts:bindNativeNpcPresence` | value | 8 | 待补 |
+| 729 | `server/src/npc/npc_live.ts:bindOrdinaryHotCraftRead` | value | 2 | 待补 |
+| 730 | `server/src/npc/npc_sim.ts:HotAdultCraftCompletion` | type | 2 | 待补 |
+| 731 | `server/src/npc/npc_sim.ts:NPC_CRAFT_XP` | value | 5 | 待补 |
+| 732 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
+| 733 | `server/src/npc/npc_sim.ts:NpcActiveBody` | type | 4 | 待补 |
+| 734 | `server/src/npc/npc_sim.ts:NpcAgentView` | type | 5 | 待补 |
+| 735 | `server/src/npc/npc_sim.ts:NpcBrainState` | type | 5 | 待补 |
+| 736 | `server/src/npc/npc_sim.ts:NpcGuardedThreatRead` | type | 3 | 待补 |
+| 737 | `server/src/npc/npc_sim.ts:NpcSim` | type | 3 | 待补 |
+| 738 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
+| 739 | `server/src/npc/npc_sim.ts:OrdinaryColdBornExitIdentity` | type | 3 | 待补 |
+| 740 | `server/src/npc/npc_sim.ts:ResidentPath` | type | 4 | 待补 |
+| 741 | `server/src/npc/ordinary_born_component_candidates.ts:OrdinaryBornComponentCandidates` | type | 8 | 待补 |
+| 742 | `server/src/npc/ordinary_born_component_candidates.ts:makeOrdinaryBornComponentCandidates` | value | 2 | 待补 |
+| 743 | `server/src/npc/ordinary_born_component_candidates.ts:readOrdinaryBornComponentCandidates` | value | 2 | 待补 |
+| 744 | `server/src/npc/r2_appearance_projection.ts:R2AppearanceManifest` | type | 5 | 待补 |
+| 745 | `server/src/npc/r2_appearance_projection.ts:R2PartReview` | type | 5 | 待补 |
+| 746 | `server/src/npc/r2_appearance_projection.ts:R2VisualStage` | type | 2 | 待补 |
+| 747 | `server/src/npc/r2_birth_appearance.ts:R2BirthLookKey` | type | 2 | 待补 |
+| 748 | `server/src/npc/r2_birth_appearance.ts:R2BirthPalette` | type | 2 | 待补 |
+| 749 | `server/src/npc/r2_birth_appearance.ts:R2_BIRTH_LOOK_RULE` | value | 3 | 待补 |
+| 750 | `server/src/npc/r2_birth_appearance.ts:planR2BirthAppearance` | value | 2 | 待补 |
+| 751 | `server/src/npc/r2_dawn_council_schedule.ts:DAWN_COUNCIL_PERSON` | value | 6 | 待补 |
+| 752 | `server/src/npc/r2_dawn_council_schedule.ts:createDawnCouncilSchedule` | value | 2 | 待补 |
+| 753 | `server/src/npc/r2_fixed_role_continuity.ts:resolveR2FixedRoleService` | value | 2 | 待补 |
+| 754 | `server/src/npc/r2_native_resident_room_scope.ts:R2NativeResidentRoomScope` | type | 15 | 待补 |
+| 755 | `server/src/npc/r2_native_resident_room_scope.ts:matchesR2NativeResidentDefs` | value | 6 | 待补 |
+| 756 | `server/src/npc/r2_native_resident_room_scope.ts:matchesR2NativeResidentRoom` | value | 4 | 待补 |
+| 757 | `server/src/npc/r2_native_resident_room_scope.ts:pinR2NativeResidentRoom` | value | 4 | 待补 |
+| 758 | `server/src/npc/r2_regional_resident_life_content.ts:r2RegionalResidentLifeFor` | value | 5 | 待补 |
+| 759 | `server/src/npc/r2_resident_role_registry.ts:R2ResidentRegion` | type | 3 | 待补 |
+| 760 | `server/src/npc/r2_resident_role_registry.ts:R2ResidentRoleKey` | type | 14 | 待补 |
+| 761 | `server/src/npc/r2_resident_role_registry.ts:createR2ResidentRoleRegistry` | value | 4 | 待补 |
+| 762 | `server/src/npc/r2_resident_role_registry.ts:isR2ResidentToken` | value | 1 | 待补 |
+| 763 | `server/src/npc/r2_resident_role_runtime.ts:R2ResidentScene` | type | 2 | 待补 |
+| 764 | `server/src/npc/r2_resident_role_runtime.ts:R2_RESIDENT_ROLE_JOURNAL_DDL` | value | 2 | 待补 |
+| 765 | `server/src/npc/r2_resident_role_runtime.ts:mountR2ResidentRoles` | value | 2 | 待补 |
+| 766 | `server/src/npc/r2_role_contact.ts:R2NpcContactPerson` | type | 5 | 待补 |
+| 767 | `server/src/npc/r2_role_contact.ts:R2NpcContactTarget` | type | 3 | 待补 |
+| 768 | `server/src/npc/story_witness.ts:StoryWitnessBusLike` | type | 4 | 待补 |
+| 769 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
+| 770 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
+| 771 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
+| 772 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
+| 773 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
+| 774 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
+| 775 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
+| 776 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
+| 777 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
+| 778 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
+| 779 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
+| 780 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
+| 781 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
+| 782 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
+| 783 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
+| 784 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
+| 785 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
+| 786 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
+| 787 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
+| 788 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
+| 789 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
+| 790 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
+| 791 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
+| 792 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
+| 793 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
+| 794 | `server/src/quests/mainline_wiring.ts:MainlineEnterRegionPayload` | type | 4 | 待补 |
+| 795 | `server/src/quests/native_bounty_recovery.ts:NativeBountyAttempt` | type | 2 | 待补 |
+| 796 | `server/src/quests/native_bounty_recovery.ts:NativeBountyOutcome` | type | 2 | 待补 |
+| 797 | `server/src/quests/native_bounty_recovery.ts:OriginalNativeBountyNetCapacityRead` | type | 4 | 待补 |
+| 798 | `server/src/quests/native_bounty_recovery.ts:OriginalNativeBountyOwnCold` | type | 5 | 待补 |
+| 799 | `server/src/quests/native_bounty_recovery.ts:bindNativeBountyOutcome` | value | 2 | 待补 |
+| 800 | `server/src/quests/native_bounty_recovery.ts:bindOriginalBountyNetActionRead` | value | 2 | 待补 |
+| 801 | `server/src/quests/native_bounty_recovery.ts:carryOriginalBountyNetActionRead` | value | 2 | 待补 |
+| 802 | `server/src/quests/native_bounty_recovery.ts:checkpointOriginalNativeBountyOwnCold` | value | 2 | 待补 |
+| 803 | `server/src/quests/native_bounty_recovery.ts:fitsOriginalNativeBountyDeliveryNet` | value | 2 | 待补 |
+| 804 | `server/src/quests/native_bounty_recovery.ts:nativeBountySettlementPending` | value | 4 | 待补 |
+| 805 | `server/src/quests/native_bounty_recovery.ts:originalNativeBountyOwnColdOrder` | value | 3 | 待补 |
+| 806 | `server/src/quests/native_bounty_recovery.ts:requiresOriginalNativeBountyOwnCold` | value | 2 | 待补 |
+| 807 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Command` | type | 3 | 待补 |
+| 808 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Fact` | type | 2 | 待补 |
+| 809 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Public` | type | 2 | 待补 |
+| 810 | `server/src/quests/r2_ch01_progress.ts:R2Ch01RequestScope` | type | 15 | 待补 |
+| 811 | `server/src/quests/r2_ch01_progress.ts:R2Ch01Save` | type | 6 | 待补 |
+| 812 | `server/src/quests/r2_ch01_progress.ts:R2Ch01State` | type | 5 | 待补 |
+| 813 | `server/src/quests/r2_ch01_progress.ts:R2_CH01_CHAPTER` | value | 5 | 待补 |
+| 814 | `server/src/quests/r2_ch01_progress.ts:decideR2Ch01` | value | 7 | 待补 |
+| 815 | `server/src/quests/r2_creek_bay_chapter.ts:CreekActionEvidence` | type | 11 | 待补 |
+| 816 | `server/src/quests/r2_creek_bay_chapter.ts:CreekD2RecoveryPin` | type | 3 | 待补 |
+| 817 | `server/src/quests/r2_creek_bay_chapter.ts:CreekEarlyChapterPin` | type | 3 | 待补 |
+| 818 | `server/src/quests/r2_creek_bay_chapter.ts:CreekFirstWaterJournalRetryPin` | type | 2 | 待补 |
+| 819 | `server/src/quests/r2_creek_bay_chapter.ts:CreekMinimumWitnessPin` | type | 2 | 待补 |
+| 820 | `server/src/quests/r2_creek_bay_chapter.ts:CreekNativeStoryBodyOperation` | type | 4 | 待补 |
+| 821 | `server/src/quests/r2_creek_bay_chapter.ts:CreekNativeSwitchAccess` | type | 2 | 待补 |
+| 822 | `server/src/quests/r2_creek_bay_chapter.ts:CreekOriginalCourierReclaimPin` | type | 2 | 待补 |
+| 823 | `server/src/quests/r2_creek_bay_chapter.ts:CreekOwnD2ChapterImage` | type | 2 | 待补 |
+| 824 | `server/src/quests/r2_creek_bay_chapter.ts:CreekOwnD2SelectedPin` | type | 2 | 待补 |
+| 825 | `server/src/quests/r2_creek_bay_chapter.ts:CreekPublicCommission` | type | 8 | 待补 |
+| 826 | `server/src/quests/r2_creek_bay_chapter.ts:FORMAL_CREEK_REGISTRATION` | value | 3 | 待补 |
+| 827 | `server/src/quests/r2_creek_bay_chapter.ts:FormalCreekHost` | type | 4 | 待补 |
+| 828 | `server/src/quests/r2_creek_bay_chapter.ts:installFormalCreekChapter` | value | 2 | 待补 |
+| 829 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekMaintenanceVisitAuthority` | type | 6 | 待补 |
+| 830 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekNativeMaintenanceFact` | type | 10 | 待补 |
+| 831 | `server/src/quests/r2_creek_native_maintenance_visit.ts:CreekNativeMaintenanceKind` | type | 2 | 待补 |
+| 832 | `server/src/quests/r2_creek_native_maintenance_visit.ts:captureCreekMaintenanceVisit` | value | 6 | 待补 |
+| 833 | `server/src/quests/r2_creek_native_maintenance_visit.ts:readCreekMaintenanceVisit` | value | 4 | 待补 |
+| 834 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairChapter` | type | 3 | 待补 |
+| 835 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairScope` | type | 2 | 待补 |
+| 836 | `server/src/quests/r2_creek_native_paired_order.ts:NativeCreekPairSource` | type | 2 | 待补 |
+| 837 | `server/src/quests/r2_creek_native_paired_order.ts:installNativeCreekPairedOrder` | value | 3 | 待补 |
+| 838 | `server/src/quests/r2_creek_native_paired_order.ts:nativeCreekPairRootSubmitter` | value | 2 | 待补 |
+| 839 | `server/src/quests/r2_creek_native_paired_order.ts:nativeCreekPairRootWater` | value | 2 | 待补 |
+| 840 | `server/src/quests/r2_creek_native_paired_order.ts:verifiesNativeCreekPairRoot` | value | 4 | 待补 |
+| 841 | `server/src/quests/r2_creek_original_own_d2_driver.ts:CreekOwnD2NativeAnswer` | type | 2 | 待补 |
+| 842 | `server/src/quests/r2_creek_original_own_d2_driver.ts:CreekOwnD2NativeReply` | type | 3 | 待补 |
+| 843 | `server/src/quests/r2_creek_original_own_d2_driver.ts:bindOriginalCreekOwnD2Driver` | value | 3 | 待补 |
+| 844 | `server/src/quests/r2_fixed_quest.ts:R2FixedAction` | type | 6 | 待补 |
+| 845 | `server/src/quests/r2_fixed_quest.ts:R2FixedCompletionDraft` | type | 8 | 待补 |
+| 846 | `server/src/quests/r2_fixed_quest.ts:R2FixedPartySnapshot` | type | 8 | 待补 |
+| 847 | `server/src/quests/r2_fixed_quest.ts:R2FixedState` | type | 3 | 待补 |
+| 848 | `server/src/quests/r2_fixed_quest.ts:createR2FixedState` | value | 4 | 待补 |
+| 849 | `server/src/quests/r2_fixed_quest.ts:decideR2FixedQuest` | value | 6 | 待补 |
+| 850 | `server/src/quests/r2_orchard_first_chapter.ts:ORCHARD_CHAPTER_FEET` | value | 4 | 待补 |
+| 851 | `server/src/quests/r2_orchard_first_chapter.ts:ORCHARD_PERSONAL_FIRST_CHAPTER` | value | 3 | 待补 |
+| 852 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterJ` | type | 4 | 待补 |
+| 853 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterMills` | type | 7 | 待补 |
+| 854 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterRoot` | type | 26 | 待补 |
+| 855 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterScope` | type | 5 | 待补 |
+| 856 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardChapterSurvey` | type | 2 | 待补 |
+| 857 | `server/src/quests/r2_orchard_first_chapter.ts:OrchardOwnLocalArrival` | type | 4 | 待补 |
+| 858 | `server/src/quests/r2_orchard_first_chapter.ts:bindOrchardOwnLocalFirstChapter` | value | 6 | 待补 |
+| 859 | `server/src/quests/r2_orchard_first_chapter.ts:bindOrchardPersonalFirstChapter` | value | 3 | 待补 |
+| 860 | `server/src/quests/r2_orchard_first_chapter.ts:ownsOrchardChapterRead` | value | 4 | 待补 |
+| 861 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
+| 862 | `server/src/sim/r2_clockwork_archive_relay_gallery.ts:RelayGalleryReceipt` | type | 2 | 待补 |
+| 863 | `server/src/sim/r2_clockwork_archive_relay_gallery.ts:bindClockworkCaseRelayDuty` | value | 2 | 待补 |
+| 864 | `server/src/sim/r2_cloud_cable_isles_preview.ts:CloudDockKit` | type | 13 | 待补 |
+| 865 | `server/src/sim/r2_cloud_cable_isles_preview.ts:CloudDockSeat` | type | 10 | 待补 |
+| 866 | `server/src/sim/r2_cloud_cable_isles_preview.ts:createCloudDockPractice` | value | 2 | 待补 |
+| 867 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierBacking` | type | 15 | 待补 |
+| 868 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierDelivery` | type | 3 | 待补 |
+| 869 | `server/src/sim/r2_creek_bay_courier.ts:R2CreekBayCourierTrip` | type | 6 | 待补 |
+| 870 | `server/src/sim/r2_creek_bay_courier.ts:attachCreekBayCourier` | value | 5 | 待补 |
+| 871 | `server/src/sim/r2_creek_bay_courier.ts:reopenCreekBayCourier` | value | 3 | 待补 |
+| 872 | `server/src/sim/r2_creek_bay_courier.ts:withCreekBayCourierStations` | value | 5 | 待补 |
+| 873 | `server/src/sim/r2_creek_bay_personal.ts:R2CreekPersonalFact` | type | 2 | 待补 |
+| 874 | `server/src/sim/r2_creek_bay_personal.ts:planCreekPersonal` | value | 2 | 待补 |
+| 875 | `server/src/sim/r2_creek_bay_personal.ts:projectCreekPersonal` | value | 2 | 待补 |
+| 876 | `server/src/sim/r2_creek_bay_preview.ts:R2CreekBayWaterCommissioner` | type | 3 | 待补 |
+| 877 | `server/src/sim/r2_creek_bay_story_journal.ts:R2CreekStoryJournalRead` | type | 2 | 待补 |
+| 878 | `server/src/sim/r2_creek_beaver_shore.ts:CreekD3C1Stamp` | type | 2 | 待补 |
+| 879 | `server/src/sim/r2_creek_beaver_shore.ts:CreekEcologyWindow` | type | 4 | 待补 |
+| 880 | `server/src/sim/r2_creek_beaver_shore.ts:D3_BEAVER_SHORE` | value | 4 | 待补 |
+| 881 | `server/src/sim/r2_creek_beaver_shore.ts:bindCreekBeaverShore` | value | 2 | 待补 |
+| 882 | `server/src/sim/r2_creek_filter_maintenance.ts:bindCreekFilterMaintenance` | value | 2 | 待补 |
+| 883 | `server/src/sim/r2_creek_formal_post.ts:CreekPostValveProof` | type | 3 | 待补 |
+| 884 | `server/src/sim/r2_creek_formal_post.ts:hasCreekPostWorkVitals` | value | 11 | 待补 |
+| 885 | `server/src/sim/r2_creek_formal_post.ts:hasOriginalFormalCreekPostSchema` | value | 18 | 待补 |
+| 886 | `server/src/sim/r2_creek_formal_post.ts:mountFormalCreekPost` | value | 2 | 待补 |
+| 887 | `server/src/sim/r2_creek_repair_room.ts:CreekLiveWater` | type | 10 | 待补 |
+| 888 | `server/src/sim/r2_creek_repair_room.ts:bindFormalCreekRepairRoom` | value | 4 | 待补 |
+| 889 | `server/src/sim/r2_creek_repair_room.ts:hasOriginalCreekFirstWaterSchema` | value | 26 | 待补 |
+| 890 | `server/src/sim/r2_creek_repair_works.ts:CREEK_D1_STATIONS` | value | 6 | 待补 |
+| 891 | `server/src/sim/r2_creek_repair_works.ts:CreekRepairWorksHost` | type | 3 | 待补 |
+| 892 | `server/src/sim/r2_creek_repair_works.ts:creekSolverIdentity` | value | 3 | 待补 |
+| 893 | `server/src/sim/r2_creek_repair_works.ts:installCreekRepairWorks` | value | 2 | 待补 |
+| 894 | `server/src/sim/r2_creek_repair_works.ts:isCreekD1BenchStand` | value | 2 | 待补 |
+| 895 | `server/src/sim/r2_creek_repair_works.ts:isCreekD1ControlStand` | value | 5 | 待补 |
+| 896 | `server/src/sim/r2_creek_workshop_supply_host.ts:bindCreekWorkshopSupply` | value | 2 | 待补 |
+| 897 | `server/src/sim/r2_crimson_windpass_preview.ts:WindpassCalibrator` | type | 4 | 待补 |
+| 898 | `server/src/sim/r2_crimson_windpass_preview.ts:WindpassSeat` | type | 8 | 待补 |
+| 899 | `server/src/sim/r2_crimson_windpass_preview.ts:createCrimsonWindpassW8Practice` | value | 3 | 待补 |
+| 900 | `server/src/sim/r2_dawn_berry_potion.ts:DawnBerryPotionStock` | type | 2 | 待补 |
+| 901 | `server/src/sim/r2_dawn_berry_potion.ts:bindDawnBerryPotionOnBody` | value | 3 | 待补 |
+| 902 | `server/src/sim/r2_dawn_berry_potion.ts:copyDawnBerryPotionStock` | value | 2 | 待补 |
+| 903 | `server/src/sim/r2_dawn_berry_potion.ts:dawnBerryBrewReadinessOf` | value | 3 | 待补 |
+| 904 | `server/src/sim/r2_dawn_berry_potion.ts:dawnBerryTrainingReadinessOf` | value | 2 | 待补 |
+| 905 | `server/src/sim/r2_dawn_creek_passage.ts:DawnCreekJournalPassageOptions` | type | 7 | 待补 |
+| 906 | `server/src/sim/r2_dawn_creek_room_binding.ts:DawnCreekJournalRoomBindingOptions` | type | 2 | 待补 |
+| 907 | `server/src/sim/r2_dawn_creek_room_binding.ts:DawnCreekRoomBindingOptions` | type | 2 | 待补 |
+| 908 | `server/src/sim/r2_dawn_creek_room_binding.ts:installDawnCreekRoomBindings` | value | 3 | 待补 |
+| 909 | `server/src/sim/r2_dawn_starter_foraging.ts:DawnStarterEconomyOptions` | type | 5 | 待补 |
+| 910 | `server/src/sim/r2_dawn_starter_foraging.ts:dawnStarterTrainingOf` | value | 2 | 待补 |
+| 911 | `server/src/sim/r2_dawn_starter_pickup_port.ts:installDawnStarterEconomyWithPickup` | value | 4 | 待补 |
+| 912 | `server/src/sim/r2_dawn_town_preview.ts:DawnTownBookmark` | type | 2 | 待补 |
+| 913 | `server/src/sim/r2_dawn_town_preview.ts:DawnTownShift` | type | 2 | 待补 |
+| 914 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnK9Options` | type | 2 | 待补 |
+| 915 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnShiftRecord` | type | 2 | 待补 |
+| 916 | `server/src/sim/r2_night_kiln_shift_story.ts:NightKilnShiftSeat` | type | 3 | 待补 |
+| 917 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftAuthority` | type | 6 | 待补 |
+| 918 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftColdOperation` | type | 2 | 待补 |
+| 919 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftColdPaid` | type | 3 | 待补 |
+| 920 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftLoad` | type | 8 | 待补 |
+| 921 | `server/src/sim/r2_orchard_loaded_shaft.ts:OrchardShaftWork` | type | 7 | 待补 |
+| 922 | `server/src/sim/r2_orchard_loaded_shaft.ts:bindOrchardLoadedShaft` | value | 2 | 待补 |
+| 923 | `server/src/sim/r2_orchard_mill_race.ts:OrchardWheel` | type | 9 | 待补 |
+| 924 | `server/src/sim/r2_orchard_mill_race.ts:brakeLoad` | value | 4 | 待补 |
+| 925 | `server/src/sim/r2_orchard_mill_race.ts:mountOrchardRaces` | value | 2 | 待补 |
+| 926 | `server/src/sim/r2_orchard_sugar_transfer.ts:OrchardSugarReceipt` | type | 3 | 待补 |
+| 927 | `server/src/sim/r2_orchard_valley_preview.ts:OrchardBatch` | type | 2 | 待补 |
+| 928 | `server/src/sim/r2_orchard_valley_preview.ts:createOrchardTransferSource` | value | 2 | 待补 |
+| 929 | `server/src/sim/r2_salt_tide_beacon_story.ts:SaltBeaconStoryRecord` | type | 2 | 待补 |
+| 930 | `server/src/sim/r2_salt_tide_beacon_story.ts:SaltBeaconStorySeat` | type | 3 | 待补 |
+| 931 | `server/src/sim/r2_salt_tide_beacon_story.ts:createSaltBeaconArchiveLanding` | value | 2 | 待补 |
+| 932 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:SugarTideBatch` | type | 6 | 待补 |
+| 933 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:SugarTideSeat` | type | 5 | 待补 |
+| 934 | `server/src/sim/r2_sugar_tide_shoal_preview.ts:createSugarTransferReceiver` | value | 2 | 待补 |
+| 935 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudReceipt` | type | 4 | 待补 |
+| 936 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudReply` | type | 2 | 待补 |
+| 937 | `server/src/sim/r2_wind_cloud_dispatch.ts:WindCloudWalkedInstallOptions` | type | 2 | 待补 |
+| 938 | `server/src/sim/r2_wind_cloud_dispatch.ts:installWindCloudWalkedDispatch` | value | 2 | 待补 |
+| 939 | `server/src/sim/r2_windpass_fox_counter_trial.ts:FoxCounterSeat` | type | 2 | 待补 |
+| 940 | `server/src/sim/r2_windpass_fox_counter_trial.ts:createWindpassFoxGateP1Trial` | value | 3 | 待补 |
+| 941 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
+| 942 | `server/src/sim/world_fluid_512.ts:packWorldFluid512` | value | 2 | 待补 |
+| 943 | `server/src/sim/world_fluid_512.ts:readWorldFluid512` | value | 2 | 待补 |
+| 944 | `server/src/sim/world_sim.ts:NativeBasicWildlifeHit` | type | 3 | 待补 |
+| 945 | `server/src/sim/world_sim.ts:OriginalOrchardPersonalFullClock` | type | 6 | 待补 |
+| 946 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
+| 947 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
+| 948 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
+| 949 | `server/src/sim/world_sim.ts:bindNativeLongPlayerSnapshotOmission` | value | 2 | 待补 |
+| 950 | `server/src/sim/world_sim.ts:bindOrdinaryV1BasicWhiffGuard` | value | 2 | 待补 |
+| 951 | `server/src/sim/world_sim.ts:bindOrdinaryV1ProgressionRead` | value | 2 | 待补 |
+| 952 | `server/src/sim/world_sim.ts:bindOrdinaryV1TouchReviveContinuity` | value | 2 | 待补 |
+| 953 | `server/src/sim/world_sim.ts:bindOriginalOrdinaryNativeAutoSoil` | value | 2 | 待补 |
+| 954 | `server/src/sim/world_sim.ts:bindOriginalOrdinarySpawnLightGrid` | value | 2 | 待补 |
+| 955 | `server/src/sim/world_sim.ts:bindOriginalOrdinaryValleyCrabPinch` | value | 2 | 待补 |
+| 956 | `server/src/sim/world_sim.ts:readOriginalNativeAutoCropSoilError` | value | 2 | 待补 |
+| 957 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
+| 958 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
+| 959 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
+| 960 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
+| 961 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
+| 962 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
+| 963 | `server/src/systems/depot.ts:BuyOnceOutcome` | type | 2 | 待补 |
+| 964 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
+| 965 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
+| 966 | `server/src/systems/depot.ts:NativeStorefront` | type | 5 | 待补 |
+| 967 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
+| 968 | `server/src/systems/depot.ts:StorefrontBuy` | type | 2 | 待补 |
+| 969 | `server/src/systems/depot.ts:StorefrontCommit` | type | 4 | 待补 |
+| 970 | `server/src/systems/depot.ts:StorefrontRequest` | type | 6 | 待补 |
+| 971 | `server/src/systems/depot.ts:buyStorefrontOnce` | value | 2 | 待补 |
+| 972 | `server/src/systems/depot.ts:readStorefrontRequest` | value | 4 | 待补 |
+| 973 | `server/src/systems/depot.ts:storefrontCatalog` | value | 2 | 待补 |
+| 974 | `server/src/systems/depot.ts:storefrontOrderSeen` | value | 2 | 待补 |
+| 975 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
+| 976 | `server/src/systems/greenhouse.ts:Weather` | value | 7 | 待补 |
+| 977 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
+| 978 | `server/src/systems/idempotency.ts:settlementEntries` | value | 3 | 待补 |
+| 979 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
+| 980 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
+| 981 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
+| 982 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
+| 983 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
+| 984 | `server/src/systems/wiring.ts:CropCellState` | type | 9 | 待补 |
+| 985 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
+| 986 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
+| 987 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
+| 988 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
+| 989 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
+| 990 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
+| 991 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
+| 992 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
+| 993 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
+| 994 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
+| 995 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
+| 996 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
+| 997 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
+| 998 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
+| 999 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
+| 1000 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
+| 1001 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
+| 1002 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_CHAPTER` | value | 8 | 待补 |
+| 1003 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_CONTENT` | value | 11 | 待补 |
+| 1004 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_MAP` | value | 5 | 待补 |
+| 1005 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_NODES` | value | 40 | 待补 |
+| 1006 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_REHEARSAL` | value | 2 | 待补 |
+| 1007 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_ROADS` | value | 3 | 待补 |
+| 1008 | `server/src/world/chapters/clockwork_archive_scene.ts:ARCHIVE_SAMPLES` | value | 5 | 待补 |
+| 1009 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_CHAPTER` | value | 5 | 待补 |
+| 1010 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_CONTENT` | value | 8 | 待补 |
+| 1011 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_MAP` | value | 10 | 待补 |
+| 1012 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_MARKS` | value | 7 | 待补 |
+| 1013 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_NODES` | value | 15 | 待补 |
+| 1014 | `server/src/world/chapters/cloud_cable_isles_scene.ts:CLOUD_DOCK_SERVICE_CIRCUITS_MAP` | value | 2 | 待补 |
+| 1015 | `server/src/world/chapters/cloud_cable_isles_scene.ts:buildCloudDockServiceCircuitsLayout` | value | 2 | 待补 |
+| 1016 | `server/src/world/chapters/creek_bay_graybox.ts:CreekBayRoute` | type | 5 | 待补 |
+| 1017 | `server/src/world/chapters/creek_bay_hydraulics.ts:CREEK_BAY_HYDRAULIC_MAP_VERSION` | value | 34 | 待补 |
+| 1018 | `server/src/world/chapters/creek_bay_hydraulics.ts:CreekBayHydraulicTerrain` | type | 5 | 待补 |
+| 1019 | `server/src/world/chapters/creek_bay_hydraulics.ts:HydraulicLevelSample` | type | 2 | 待补 |
+| 1020 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayCourierHydraulicTrial` | value | 2 | 待补 |
+| 1021 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayEcologyHydraulicTrial` | value | 2 | 待补 |
+| 1022 | `server/src/world/chapters/creek_bay_hydraulics.ts:createCreekBayRepairHydraulicTrial` | value | 2 | 待补 |
+| 1023 | `server/src/world/chapters/creek_bay_hydraulics.ts:creekBayDownstreamInRange` | value | 5 | 待补 |
+| 1024 | `server/src/world/chapters/creek_bay_hydraulics.ts:readCreekBayHydraulicGauges` | value | 34 | 待补 |
+| 1025 | `server/src/world/chapters/creek_bay_post_stations.ts:CREEK_POST_STATIONS` | value | 15 | 待补 |
+| 1026 | `server/src/world/chapters/creek_bay_post_stations.ts:CREEK_POST_STATIONS_VERSION` | value | 20 | 待补 |
+| 1027 | `server/src/world/chapters/creek_bay_post_stations.ts:CreekPostStation` | type | 4 | 待补 |
+| 1028 | `server/src/world/chapters/creek_bay_post_stations.ts:formalPostFixtureAt` | value | 4 | 待补 |
+| 1029 | `server/src/world/chapters/creek_bay_post_stations.ts:formalPostTrialInput` | value | 9 | 待补 |
+| 1030 | `server/src/world/chapters/creek_bay_post_stations.ts:planFormalCreekPostStations` | value | 8 | 待补 |
+| 1031 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_BENCH` | value | 8 | 待补 |
+| 1032 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_KINDS` | value | 4 | 待补 |
+| 1033 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_SITES` | value | 11 | 待补 |
+| 1034 | `server/src/world/chapters/creek_bay_supply_sites.ts:CREEK_SUPPLY_VERSION` | value | 6 | 待补 |
+| 1035 | `server/src/world/chapters/creek_bay_supply_sites.ts:isCreekWorkFloor` | value | 2 | 待补 |
+| 1036 | `server/src/world/chapters/creek_bay_supply_sites.ts:planCreekSupplySites` | value | 4 | 待补 |
+| 1037 | `server/src/world/chapters/creek_bay_terrain.ts:CREEK_BAY_PREVIEW_MAP_VERSION` | value | 2 | 待补 |
+| 1038 | `server/src/world/chapters/creek_bay_terrain.ts:CREEK_BAY_WORKSHOP_BOARD` | value | 10 | 待补 |
+| 1039 | `server/src/world/chapters/creek_bay_terrain.ts:CreekBayPreviewTerrain` | type | 2 | 待补 |
+| 1040 | `server/src/world/chapters/creek_orchard_thresholds.ts:CREEK_ORCHARD_PADS` | value | 2 | 待补 |
+| 1041 | `server/src/world/chapters/creek_orchard_thresholds.ts:creekNorthPath` | value | 2 | 待补 |
+| 1042 | `server/src/world/chapters/creek_orchard_thresholds.ts:orchardDryGatePath` | value | 2 | 待补 |
+| 1043 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CHAPTER` | value | 11 | 待补 |
+| 1044 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CONTENT` | value | 14 | 待补 |
+| 1045 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CREEK_APPROACH` | value | 3 | 待补 |
+| 1046 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_CREEK_APPROACH_MAP` | value | 3 | 待补 |
+| 1047 | `server/src/world/chapters/crimson_windpass_scene.ts:WINDPASS_SHIFT_MARKS` | value | 8 | 待补 |
+| 1048 | `server/src/world/chapters/crimson_windpass_scene.ts:WindpassCell` | type | 5 | 待补 |
+| 1049 | `server/src/world/chapters/crimson_windpass_scene.ts:buildCrimsonWindpassCreekApproachScene` | value | 2 | 待补 |
+| 1050 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_MAP` | value | 3 | 待补 |
+| 1051 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_SITES` | value | 10 | 待补 |
+| 1052 | `server/src/world/chapters/dawn_berry_potion_scene.ts:DAWN_BERRY_POTION_TEXT` | value | 2 | 待补 |
+| 1053 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:DAWN_STARTER_FORAGE` | value | 13 | 待补 |
+| 1054 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:DAWN_STARTER_SOURCE_KEYS` | value | 2 | 待补 |
+| 1055 | `server/src/world/chapters/dawn_starter_foraging_scene.ts:isDawnStarterSource` | value | 5 | 待补 |
+| 1056 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_CHAPTER` | value | 10 | 待补 |
+| 1057 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_CONTENT` | value | 17 | 待补 |
+| 1058 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_NODES` | value | 20 | 待补 |
+| 1059 | `server/src/world/chapters/dawn_town_scene.ts:DAWN_TOWN_VERSION` | value | 27 | 待补 |
+| 1060 | `server/src/world/chapters/dawn_town_scene.ts:DawnTownCell` | type | 4 | 待补 |
+| 1061 | `server/src/world/chapters/kiln_archive_case_scene.ts:ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP` | value | 2 | 待补 |
+| 1062 | `server/src/world/chapters/kiln_archive_case_scene.ts:ArchiveLead` | type | 7 | 待补 |
+| 1063 | `server/src/world/chapters/kiln_archive_case_scene.ts:CASE_NOTICE` | value | 2 | 待补 |
+| 1064 | `server/src/world/chapters/kiln_archive_case_scene.ts:CLOCKWORK_CASE_RELAY_MAP` | value | 7 | 待补 |
+| 1065 | `server/src/world/chapters/kiln_archive_case_scene.ts:CLOCKWORK_RELAY_FIXTURES` | value | 1 | 待补 |
+| 1066 | `server/src/world/chapters/kiln_archive_case_scene.ts:KILN_NATIVE_HEAT_LAYOUT` | value | 4 | 待补 |
+| 1067 | `server/src/world/chapters/kiln_archive_case_scene.ts:KILN_NATIVE_HOT_CHARGE` | value | 4 | 待补 |
+| 1068 | `server/src/world/chapters/kiln_archive_case_scene.ts:NIGHT_KILN_MAINTENANCE_AUTHOR_MAP` | value | 6 | 待补 |
+| 1069 | `server/src/world/chapters/kiln_archive_case_scene.ts:NIGHT_KILN_PRIVATE_HEAT_MAP` | value | 6 | 待补 |
+| 1070 | `server/src/world/chapters/kiln_archive_case_scene.ts:RELAY_PADS` | value | 4 | 待补 |
+| 1071 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildArchiveFoyerServiceCircuitLayout` | value | 2 | 待补 |
+| 1072 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildClockworkRelayGalleryLayout` | value | 1 | 待补 |
+| 1073 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildNightKilnMaintenanceAuthorScene` | value | 6 | 待补 |
+| 1074 | `server/src/world/chapters/kiln_archive_case_scene.ts:buildNightKilnPrivateHeatScene` | value | 5 | 待补 |
+| 1075 | `server/src/world/chapters/kiln_archive_case_scene.ts:expandNativeKilnPoints` | value | 8 | 待补 |
+| 1076 | `server/src/world/chapters/night_kiln_scene.ts:KILN_NODES` | value | 53 | 待补 |
+| 1077 | `server/src/world/chapters/night_kiln_scene.ts:KILN_ROADS` | value | 11 | 待补 |
+| 1078 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_CHAPTER` | value | 24 | 待补 |
+| 1079 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_CONTENT` | value | 6 | 待补 |
+| 1080 | `server/src/world/chapters/night_kiln_scene.ts:NIGHT_KILN_MAP` | value | 11 | 待补 |
+| 1081 | `server/src/world/chapters/night_kiln_shift_story_scene.ts:KILN_SHIFT_TEXT` | value | 11 | 待补 |
+| 1082 | `server/src/world/chapters/orchard_valley_scene.ts:FIRST_WHEAT` | value | 7 | 待补 |
+| 1083 | `server/src/world/chapters/orchard_valley_scene.ts:MILL_RACES` | value | 9 | 待补 |
+| 1084 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_CHAPTER` | value | 28 | 待补 |
+| 1085 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_CONTENT` | value | 11 | 待补 |
+| 1086 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_FIELDS` | value | 17 | 待补 |
+| 1087 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_MILL_RACES` | value | 16 | 待补 |
+| 1088 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_NODES` | value | 72 | 待补 |
+| 1089 | `server/src/world/chapters/orchard_valley_scene.ts:ORCHARD_PLOTS` | value | 17 | 待补 |
+| 1090 | `server/src/world/chapters/orchard_valley_scene.ts:OrchardCell` | type | 41 | 待补 |
+| 1091 | `server/src/world/chapters/orchard_valley_scene.ts:buildOrchardHighBank` | value | 2 | 待补 |
+| 1092 | `server/src/world/chapters/orchard_valley_scene.ts:buildOrchardMillRaces` | value | 10 | 待补 |
+| 1093 | `server/src/world/chapters/r2_creek_early_branch_geography.ts:CREEK_EARLY_BRANCH_GEOGRAPHY` | value | 4 | 待补 |
+| 1094 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:K8T1DryCell` | type | 3 | 待补 |
+| 1095 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:PrivateK8T1DryPlan` | type | 2 | 待补 |
+| 1096 | `server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts:buildPrivateK8T1DryCliffPair` | value | 2 | 待补 |
+| 1097 | `server/src/world/chapters/r2_local_dry_retreat.ts:localPublicFootprint` | value | 5 | 待补 |
+| 1098 | `server/src/world/chapters/r2_local_dry_retreat.ts:readLocalDryRetreat` | value | 4 | 待补 |
+| 1099 | `server/src/world/chapters/r2_local_dry_retreat.ts:withR2AuthorCoastPaving` | value | 12 | 待补 |
+| 1100 | `server/src/world/chapters/r2_night_kiln_encounter_scene.ts:NIGHT_KILN_ENCOUNTER_MAP` | value | 2 | 待补 |
+| 1101 | `server/src/world/chapters/r2_night_kiln_encounter_scene.ts:NIGHT_KILN_PRIVATE_JOINT_MAP` | value | 9 | 待补 |
+| 1102 | `server/src/world/chapters/r2_night_kiln_encounter_scene.ts:NIGHT_KILN_PRIVATE_JOINT_SEED` | value | 4 | 待补 |
+| 1103 | `server/src/world/chapters/r2_night_kiln_encounter_scene.ts:NIGHT_KILN_WEST_CAMPS` | value | 2 | 待补 |
+| 1104 | `server/src/world/chapters/r2_night_kiln_encounter_scene.ts:buildNightKilnWestEncounters` | value | 2 | 待补 |
+| 1105 | `server/src/world/chapters/r2_night_kiln_joint_layout.ts:NIGHT_KILN_PRIVATE_JOINT_MODE` | value | 12 | 待补 |
+| 1106 | `server/src/world/chapters/r2_night_kiln_joint_layout.ts:buildNightKilnPrivateJointScene` | value | 3 | 待补 |
+| 1107 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_ARCHIVE_LANDING_MAP` | value | 10 | 待补 |
+| 1108 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_ARCHIVE_WALK` | value | 2 | 待补 |
+| 1109 | `server/src/world/chapters/salt_archive_landing_scene.ts:SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP` | value | 2 | 待补 |
+| 1110 | `server/src/world/chapters/salt_archive_landing_scene.ts:buildSaltHighBankMaintenanceAuthorScene` | value | 2 | 待补 |
+| 1111 | `server/src/world/chapters/salt_tide_beacon_story_scene.ts:SALT_BEACON_STORY_SITES` | value | 2 | 待补 |
+| 1112 | `server/src/world/chapters/salt_tide_beacon_story_scene.ts:SALT_BEACON_STORY_TEXT` | value | 2 | 待补 |
+| 1113 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_CHAPTER` | value | 16 | 待补 |
+| 1114 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_CONTENT` | value | 6 | 待补 |
+| 1115 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_MAP` | value | 5 | 待补 |
+| 1116 | `server/src/world/chapters/salt_tide_strait_scene.ts:SALT_TIDE_ROADS` | value | 8 | 待补 |
+| 1117 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_NODES` | value | 13 | 待补 |
+| 1118 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_TRAINING_WATER` | value | 2 | 待补 |
+| 1119 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SHOAL_WET_CELLS` | value | 3 | 待补 |
+| 1120 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_COOL_RETURN_AUTHOR_MAP` | value | 2 | 待补 |
+| 1121 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_CHAPTER` | value | 5 | 待补 |
+| 1122 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_CONTENT` | value | 7 | 待补 |
+| 1123 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:SUGAR_TIDE_MAP` | value | 10 | 待补 |
+| 1124 | `server/src/world/chapters/sugar_tide_shoal_scene.ts:buildSugarCoolReturnAuthorScene` | value | 2 | 待补 |
+| 1125 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_GRATE_TILES` | value | 3 | 待补 |
+| 1126 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_PASSAGE_MAP` | value | 9 | 待补 |
+| 1127 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_SITES` | value | 11 | 待补 |
+| 1128 | `server/src/world/chapters/wind_cloud_passage_scene.ts:WIND_CLOUD_W8` | value | 4 | 待补 |
+| 1129 | `server/src/world/chapters/windpass_fox_court_scene.ts:FOX_COURT_NODES` | value | 2 | 待补 |
+| 1130 | `server/src/world/chapters/windpass_fox_court_scene.ts:FOX_COURT_VERSION` | value | 8 | 待补 |
+| 1131 | `server/src/world/chunk.ts:CHUNK_W` | value | 136 | 待补 |
+| 1132 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
+| 1133 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
+| 1134 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
+| 1135 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 4 | 待补 |
+| 1136 | `server/src/world/r2_orchard_personal_full_geometry.ts:OriginalOrchardStation` | type | 8 | 待补 |
+| 1137 | `server/src/world/r2_orchard_personal_full_geometry.ts:bindOriginalOrchardPersonalFullGeometry` | value | 10 | 待补 |
+| 1138 | `server/src/world/r2_orchard_personal_full_geometry.ts:isOriginalOrchardPersonalFullWorld` | value | 8 | 待补 |
+| 1139 | `server/src/world/r2_orchard_personal_full_geometry.ts:originalOrchardPersonalFullLayout` | value | 4 | 待补 |
+| 1140 | `server/src/world/r2_orchard_personal_full_terrain.ts:createOriginalOrchardPersonalFullTerrain` | value | 2 | 待补 |
+| 1141 | `server/src/world/r2_original_orchard_high_bank_axes.ts:captureOriginalOrchardHighBankAxes` | value | 4 | 待补 |
+| 1142 | `server/src/world/r2_production_regions.ts:R2ProductionRegion` | type | 2 | 待补 |
+| 1143 | `server/src/world/r2_production_regions.ts:R2ProductionSave` | type | 26 | 待补 |
+| 1144 | `server/src/world/r2_production_regions.ts:R2_PRODUCTION_REGION_KEYS` | value | 2 | 待补 |
+| 1145 | `server/src/world/r2_production_regions.ts:R2_REGION_CONTENT_REVISION` | value | 51 | 待补 |
+| 1146 | `server/src/world/r2_production_regions.ts:R2_REGION_NAMESPACE` | value | 26 | 待补 |
+| 1147 | `server/src/world/r2_production_regions.ts:createR2ProductionRegions` | value | 2 | 待补 |
+| 1148 | `server/src/world/r2_region_content_registry.ts:R2ContentHostPort` | type | 2 | 待补 |
+| 1149 | `server/src/world/r2_region_content_registry.ts:R2OpenedContentDomain` | type | 3 | 待补 |
+| 1150 | `server/src/world/r2_region_content_registry.ts:bindR2RegionContent` | value | 2 | 待补 |
 <!-- GEN:ROWS:END -->
 
 ## 3 导出普查(逐符号)
@@ -1184,6 +1301,8 @@ server/src/auth/original_local_account_http_turn.ts | v | none | originalLocalAc
 server/src/auth/original_local_account_http_turn.ts | t | none | OriginalLocalAccountRequestTurn
 server/src/auth/original_local_accounts.ts | v | none | isOriginalLocalAccountAuthenticator openLocalAccountAuthority
 server/src/auth/original_local_accounts.ts | t | none | LocalAccountAuthenticator LocalAccountAuthority LocalAccountObservation LocalAccountPrincipal LocalAuthSession LocalCharacterCustody
+server/src/auth/play_accounts.ts | v | none | accountsPathOf openPlayAccounts
+server/src/auth/play_accounts.ts | t | none | PlayAccounts
 server/src/auth/r2_lowlands_direct_tls_observation.ts | v | none | isOriginalDirectTlsHttp1Socket
 server/src/bosses/breaks.ts | v | behavior | BREAK_BOSS_IDS BREAK_ITEM CHRONOS_CIRCUIT_COUNT CIRCUIT_COLORS CRAB_SHELL_DR ICE_MU PULL_FORCE_PER_PLAYER PULL_FORCE_THRESHOLD PULL_MAX_PLAYERS PULL_MIN_PLAYERS WHALE_CRYSTAL_COUNT beaverBreakReady breakCoverage brokenCrystalCount chronosBreakReady crabSlideBreak evaluateBreak fakeCloneCount foxBreakReady gingerBreakReady jellyBreakReady pullBreakReady settleBreak survivorsAfterFoxBreak whaleBreakReady
 server/src/bosses/breaks.ts | v | none | CRAB_SHATTER_SPEED CRAB_UNCONTROLLED_DISTANCE OBSIDIAN_WALL_STUN_SEC PULL_COOP_WINDOW_SEC WHALE_CRYSTAL_WINDOW_SEC
@@ -1262,7 +1381,7 @@ server/src/coop/rush_order.ts | v | none | BEAVER_ESCAPE_SEC BEAVER_MAX_ACTIVE B
 server/src/coop/rush_order.ts | t | behavior | StationKind
 server/src/coop/rush_order.ts | t | none | BeaverRuntime BeaverState ChainBreakReason ChainState Clock DeliverResult HammerHitResult ManualClock RelayChain RelayStage RelayStageInput RelayStageResult Rng RushGrade RushOrderBoard RushOrderSession RushOrderSessionOptions RushOrderSlot RushOrderState RushSessionSettlement RushSettlement RushStockRow RushStockSupply RushTickOptions StationCellBook StationRuntime StationState WorldCell
 server/src/db/driver.sqlite.ts | v | behavior | RECOMMENDED_PRAGMAS SqliteDb VACUUM_FREELIST_PCT_THRESHOLD maybeVacuum nodeSqliteConnection openNodeSqlite
-server/src/db/driver.sqlite.ts | v | none | R2_PRIVATE_DAWN_RESIDENTS_EDITION R2_PRIVATE_REGIONAL_WORKSHOP_MARKER V1_SWORD_SAVE_SUFFIX WAL_AUTOCHECKPOINT_PAGES allocateFreshK8T1DryPairSqlite allocateFreshOriginalCreekKilnSouthNativeSqlite allocateFreshOriginalFormalLowlandsSqlite allocateFreshOriginalOrchardChapterNativeSqlite allocateFreshOriginalOrdinaryPlaySqlite allocateFreshR2CreekPairSqlite allocateFreshR2DawnResidentsSqlite allocateFreshR2TerrainSqlite assertNotK8T1DryAllocationForOldLowlands assertOrdinaryR2RegionalDb betterSqlite3Connection canFenceOriginalOrdinaryNpcJamConnection claimFreshOriginalFormalLowlandsFile claimFreshR2CreekPairAllocation claimFreshR2DawnResidentAllocation claimFreshR2TerrainAllocation claimMountedOriginalOrdinaryPlayWriter fenceOriginalOrdinaryNpcJamConnection hasOriginalNodeSqliteAdapter isPrivateFreshDawnResidentSource isV1SwordNativeDb mustHoldOriginalFormalLowlandsOutsideService mustHoldOriginalOrdinaryPlayOutsideService openPrivateSwordNodeSqlite originalFormalClaimIsCurrent originalOrdinaryManagedSqlScope originalOrdinaryPlayFormationIsCurrent pinClaimedOriginalFormalLowlandsScope pinFreshK8T1DryAllocationRead pinOriginalOrdinaryWriter readOriginalNodeSqliteNativeTransactionActive
+server/src/db/driver.sqlite.ts | v | none | R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER R2_PRIVATE_DAWN_RESIDENTS_EDITION R2_PRIVATE_REGIONAL_WORKSHOP_MARKER V1_SWORD_SAVE_SUFFIX WAL_AUTOCHECKPOINT_PAGES allocateFreshK8T1DryPairSqlite allocateFreshOriginalCreekKilnSouthNativeSqlite allocateFreshOriginalFormalD2OwnSqlite allocateFreshOriginalFormalLowlandsSqlite allocateFreshOriginalOrchardChapterNativeSqlite allocateFreshOriginalOrdinaryPlaySqlite allocateFreshR2CreekPairSqlite allocateFreshR2DawnResidentsSqlite allocateFreshR2TerrainSqlite assertNotK8T1DryAllocationForOldLowlands assertOrdinaryR2RegionalDb betterSqlite3Connection canFenceOriginalOrdinaryNpcJamConnection claimFreshOriginalFormalLowlandsFile claimFreshR2CreekPairAllocation claimFreshR2DawnResidentAllocation claimFreshR2TerrainAllocation claimMountedOriginalOrdinaryPlayWriter fenceOriginalOrdinaryNpcJamConnection hasOriginalNodeSqliteAdapter isOriginalFormalD2NativeRaw isOriginalFormalD2SelectedRaw isOriginalOrchardPrivateNativeRaw isPrivateFreshDawnResidentSource isV1SwordNativeDb mustHoldOriginalFormalLowlandsOutsideService mustHoldOriginalOrdinaryPlayOutsideService openOriginalOrchardPrivateNativeRoot openPrivateSwordNodeSqlite originalFormalClaimIsCurrent originalOrdinaryManagedSqlScope originalOrdinaryPlayFormationIsCurrent pinClaimedOriginalFormalLowlandsScope pinFreshK8T1DryAllocationRead pinOriginalOrdinaryWriter readOriginalNodeSqliteNativeTransactionActive
 server/src/db/driver.sqlite.ts | t | behavior | SqlConnection
 server/src/db/driver.sqlite.ts | t | none | FormalOriginalFileProof FreshK8T1DryAllocation FreshOriginalFormalLowlandsFile FreshOriginalOrdinaryPlayAllocation FreshR2CreekPairAllocation FreshR2DawnResidentAllocation FreshR2TerrainAllocation OriginalOrdinaryPlayWriterLease OriginalOrdinaryPlayWriterView VacuumReport
 server/src/db/livingworld_lazy_store.ts | v | behavior | createLazyLivingWorldStore
@@ -1273,7 +1392,7 @@ server/src/db/livingworld_native_bounty_read.ts | t | none | NativeBountyKey Nat
 server/src/db/livingworld_schema.ts | v | behavior | LIVING_WORLD_DDL LIVING_WORLD_MIGRATION_NAME LIVING_WORLD_TABLE_NAMES ensureLivingWorldTables migrateLivingWorld
 server/src/db/livingworld_schema.ts | t | none | LivingWorldMigrateResult
 server/src/db/livingworld_sqlite_store.ts | v | behavior | HOT_SQL createSqliteLivingWorldStore
-server/src/db/livingworld_sqlite_store.ts | v | none | encodeOriginalLivingWorldNpcState isSqliteLivingWorldStoreOf
+server/src/db/livingworld_sqlite_store.ts | v | none | encodeOriginalLivingWorldNpcState isSqliteLivingWorldStoreOf openExistingOwnOrchardLivingWorldStore
 server/src/db/livingworld_sqlite_store.ts | t | none | SqliteLivingWorldStoreOptions
 server/src/db/memory_db.ts | v | behavior | FOREIGN_KEYS MemoryDb checkExprUnsupported checkPasses parseCheckExpr splitStatements
 server/src/db/memory_db.ts | v | none | blankComments splitTopLevel
@@ -1294,8 +1413,11 @@ server/src/db/r2_first_tool_ledger.ts | t | none | ProvisionedFirstToolMaterials
 server/src/db/r2_k8_t1_dry_allocation_scope.ts | v | none | PRIVATE_K8_T1_DRY_PAIR selectK8T1DryScope
 server/src/db/r2_k8_t1_dry_allocation_scope.ts | t | none | K8T1DryScope
 server/src/db/r2_native_creek_witness_schema.ts | v | none | exactOriginalCreekWitnessTable pinOriginalCreekWitnessFile
-server/src/db/repo.ts | v | behavior | AccessMode BLOB_MAX_BYTES CHUNK_ROOFS_TABLE EquipSlot LIVING_WORLD_MIGRATION_VERSION MAX_LEVEL MIGRATION_BASELINE_VERSION PLAYER_EQUIPMENT_TABLE PLAYER_LEDGER_MAINLINE_KEY PLAYER_LEDGER_MAINLINE_MAX PLAYER_LEDGER_QUEST_MAX PLAYER_LEDGER_VERSION PartyMode RECONNECT_SNAPSHOT_MAX_BYTES ROOM_EVENT_LIST_FETCH_MAX ROOM_EVENT_LIST_MAX ROOM_EVENT_LIST_OVERFETCH ROOM_EVENT_RETAIN_LOW_WATER ROOM_EVENT_RETAIN_MAX ROOM_RUNTIME_MIGRATION_VERSION ROOM_RUNTIME_TABLE ROOM_SYSTEMS_MIGRATION_VERSION ROOM_SYSTEMS_TABLE RoomRole RoomStatus STARTING_INVENTORY_MIGRATION_VERSION STARTING_INVENTORY_TABLE STARTING_INVENTORY_VERSION TABLE_PRIMARY_KEYS WORLD_ARCHIVE_MIGRATION_VERSION WORLD_ARCHIVE_TABLE addItemInstance archiveWorldSnapshot badQuantityRowCount checksumOf chunksUpdatedSince claimStartingInventoryGrant clampInt consumeItem countRoomChunks countStartingInventoryGrants countWorldArchives createRoom createUser eventIdRetryCount getRecipe getRoom getUser incrementCraftCount knownMigrationVersions listEvents listItems listRooms listTopRecipes listWorldArchives loadChunk loadChunkCells loadChunkRoofs loadPlayerLedger loadPlayerSnapshots loadReconnectSnapshot loadRoomMobMem loadRoomSystemsState loadVitalsFromUsers loadWorldArchive loadWorldState migrate migrateStartingInventory migrateWorldArchives migrateWorldArchivesIfInstalled packChunkBlob readMigrationRows readSchemaSql readStartingInventoryGrant readStartingInventorySql readWorldArchiveSql resetBadQuantityRowCount resetEventIdRetryCount saveChunk saveChunkBatch saveChunkRoofs savePlayerLedgers savePlayerSnapshots savePlayerState saveReconnectSnapshot saveRoomMobMem saveRoomRuntimeState saveRoomSystemsState saveVitalsToUsers schemaSqlPath setPartyMode setRoomStatus startingInventoryMigrationInstalled totalItemsOf trimEvents unpackChunkBlob upsertRecipe upsertRoomPlayer worldArchiveSqlPath writeEvent
-server/src/db/repo.ts | v | none | MIGRATION_BASELINE_NAME ORDINARY_FINALE_REPORT_ID PLAYER_EQUIPMENT_MAX PLAYER_EQUIPMENT_MAX_BYTES PLAYER_LEDGER_ITEM_MAX PLAYER_LEDGER_QUESTS_KEY PLAYER_LEDGER_TOTAL_KEY PLAYER_LEDGER_VERSION_KEY PLAYER_LEDGER_WITNESS_KEY PLAYER_LEDGER_WITNESS_MAX PLAYER_SNAPSHOT_MAX_TALENTS QUEST_COUNTERS_MIGRATION_VERSION ROOFS_BLOB_MAX_BYTES ROOM_RUNTIME_DATA_KEY ROOM_RUNTIME_MAX_BYTES ROOM_RUNTIME_MIGRATION_NAME ROOM_RUNTIME_SCHEMA_FILE_NAME ROOM_RUNTIME_SECTIONS ROOM_RUNTIME_STATE_VERSION ROOM_RUNTIME_VERSION_KEY ROOM_SYSTEMS_MAX_KEYS ROOM_SYSTEMS_MIGRATION_NAME ROOM_SYSTEMS_SCHEMA_FILE_NAME ROOM_SYSTEMS_STATE_VERSION ROOM_SYSTEMS_VERSION_KEY SCHEMA_FILE_NAME STARTING_INVENTORY_MIGRATION_NAME STARTING_INVENTORY_SCHEMA_FILE_NAME WORLD_ARCHIVE_KEEP_PER_ROOM WORLD_ARCHIVE_MAX_BYTES WORLD_ARCHIVE_MIGRATION_NAME WORLD_ARCHIVE_SCHEMA_FILE_NAME WORLD_PERSISTENCE_MIGRATION_NAME WORLD_PERSISTENCE_MIGRATION_VERSION WORLD_PERSISTENCE_SCHEMA_FILE_NAME WORLD_STATE_TABLE assertChunkBlob assertMigrationVersionSupported assertRoofsBlob clampIntQuiet countRoomChunkRoofs draftOrdinaryFinaleTownColdReturn draftOriginalNativeTownOwnStorageBagDelta forgetRoomWorldSave isOrdinaryFinaleTownRoomId listRoomChunkCoords listRoomPlayers loadPlayerEquipmentState loadRoomRuntimeState markDepartedOrdinaryRoomAssetLedger markOrdinaryFinaleTownLedger markRoomAssetMetadataLedger migrateRoomRuntime migrateRoomRuntimeIfInstalled migrateRoomSystems migrateRoomSystemsIfInstalled migrateStartingInventoryIfInstalled migrateWorldPersistence observePlayerLedger ordinaryFinaleTownFactOf ordinaryFinaleTownNativeUsers originalNativeBountyBagDelta peekItemTotalOf pruneWorldArchives readOriginalTownOwnStorageCold readRoomRuntimeSql readRoomSystemsSql readWorldPersistenceSql releaseStartingInventoryGrant removeRoomPlayer roomRuntimeInstalled roomRuntimeSqlPath roomSystemsMigrationInstalled roomSystemsSqlPath saveOriginalFinaleTownImmediate savePlayerEquipmentState saveWorldState startingInventorySqlPath touchRoom worldArchiveMigrationInstalled worldPersistenceInstalled worldPersistenceSqlPath
+server/src/db/r2_original_orchard_private_file.ts | v | none | ORIGINAL_ORCHARD_PRIVATE_TERRAIN_SECTION ownsOriginalOrchardPrivateWorldRoot readOriginalOrchardPrivateClockRoot readOriginalOrchardPrivateFile restoreOriginalOrchardPrivateClockRoot restoreOriginalOrchardPrivateCropRoot selectOriginalOrchardPrivateFile
+server/src/db/r2_original_orchard_private_file.ts | t | none | OriginalOrchardOwnClosedCut OriginalOrchardPrivateFile
+server/src/db/r2_private_regional_native_schema.ts | v | none | pinPrivateRegionalNativeSchema
+server/src/db/repo.ts | v | behavior | AccessMode BLOB_MAX_BYTES CHUNK_ROOFS_TABLE EquipSlot LIVING_WORLD_MIGRATION_VERSION MAX_LEVEL MIGRATION_BASELINE_VERSION PLAYER_EQUIPMENT_TABLE PLAYER_LEDGER_MAINLINE_KEY PLAYER_LEDGER_MAINLINE_MAX PLAYER_LEDGER_QUEST_MAX PLAYER_LEDGER_VERSION PartyMode RECONNECT_SNAPSHOT_MAX_BYTES ROOM_EVENT_LIST_FETCH_MAX ROOM_EVENT_LIST_MAX ROOM_EVENT_LIST_OVERFETCH ROOM_EVENT_RETAIN_LOW_WATER ROOM_EVENT_RETAIN_MAX ROOM_RUNTIME_MIGRATION_VERSION ROOM_RUNTIME_TABLE ROOM_SYSTEMS_MIGRATION_VERSION ROOM_SYSTEMS_TABLE RoomRole RoomStatus STARTING_INVENTORY_MIGRATION_VERSION STARTING_INVENTORY_TABLE STARTING_INVENTORY_VERSION TABLE_PRIMARY_KEYS WORLD_ARCHIVE_MIGRATION_VERSION WORLD_ARCHIVE_TABLE addItemInstance archiveWorldSnapshot badQuantityRowCount checksumOf chunksUpdatedSince claimStartingInventoryGrant clampInt consumeItem countRoomChunks countStartingInventoryGrants countWorldArchives createRoom createUser eventIdRetryCount getRecipe getRoom getUser incrementCraftCount knownMigrationVersions listEvents listItems listRooms listTopRecipes listWorldArchives loadChunk loadChunkCells loadChunkRoofs loadPlayerLedger loadPlayerSnapshots loadReconnectSnapshot loadRoomMobMem loadRoomSystemsState loadVitalsFromUsers loadWorldArchive loadWorldState markRoomAssetMetadataLedger migrate migrateStartingInventory migrateWorldArchives migrateWorldArchivesIfInstalled packChunkBlob readMigrationRows readSchemaSql readStartingInventoryGrant readStartingInventorySql readWorldArchiveSql resetBadQuantityRowCount resetEventIdRetryCount saveChunk saveChunkBatch saveChunkRoofs savePlayerLedgers savePlayerSnapshots savePlayerState saveReconnectSnapshot saveRoomMobMem saveRoomRuntimeState saveRoomSystemsState saveVitalsToUsers schemaSqlPath setPartyMode setRoomStatus startingInventoryMigrationInstalled totalItemsOf trimEvents unpackChunkBlob upsertRecipe upsertRoomPlayer worldArchiveSqlPath writeEvent
+server/src/db/repo.ts | v | none | MIGRATION_BASELINE_NAME ORDINARY_FINALE_REPORT_ID PLAYER_EQUIPMENT_MAX PLAYER_EQUIPMENT_MAX_BYTES PLAYER_LEDGER_ITEM_MAX PLAYER_LEDGER_QUESTS_KEY PLAYER_LEDGER_TOTAL_KEY PLAYER_LEDGER_VERSION_KEY PLAYER_LEDGER_WITNESS_KEY PLAYER_LEDGER_WITNESS_MAX PLAYER_SNAPSHOT_MAX_TALENTS QUEST_COUNTERS_MIGRATION_VERSION ROOFS_BLOB_MAX_BYTES ROOM_RUNTIME_DATA_KEY ROOM_RUNTIME_MAX_BYTES ROOM_RUNTIME_MIGRATION_NAME ROOM_RUNTIME_SCHEMA_FILE_NAME ROOM_RUNTIME_SECTIONS ROOM_RUNTIME_STATE_VERSION ROOM_RUNTIME_VERSION_KEY ROOM_SYSTEMS_MAX_KEYS ROOM_SYSTEMS_MIGRATION_NAME ROOM_SYSTEMS_SCHEMA_FILE_NAME ROOM_SYSTEMS_STATE_VERSION ROOM_SYSTEMS_VERSION_KEY SCHEMA_FILE_NAME STARTING_INVENTORY_MIGRATION_NAME STARTING_INVENTORY_SCHEMA_FILE_NAME WORLD_ARCHIVE_KEEP_PER_ROOM WORLD_ARCHIVE_MAX_BYTES WORLD_ARCHIVE_MIGRATION_NAME WORLD_ARCHIVE_SCHEMA_FILE_NAME WORLD_PERSISTENCE_MIGRATION_NAME WORLD_PERSISTENCE_MIGRATION_VERSION WORLD_PERSISTENCE_SCHEMA_FILE_NAME WORLD_STATE_TABLE assertChunkBlob assertMigrationVersionSupported assertRoofsBlob clampIntQuiet countRoomChunkRoofs draftOrdinaryFinaleTownColdReturn draftOriginalNativeTownOwnStorageBagDelta forgetRoomWorldSave isOrdinaryFinaleTownRoomId listRoomChunkCoords listRoomPlayers loadPlayerEquipmentState loadRoomRuntimeState markDepartedOrdinaryRoomAssetLedger markOrdinaryFinaleTownLedger migrateRoomRuntime migrateRoomRuntimeIfInstalled migrateRoomSystems migrateRoomSystemsIfInstalled migrateStartingInventoryIfInstalled migrateWorldPersistence observePlayerLedger ordinaryFinaleTownFactOf ordinaryFinaleTownNativeUsers originalNativeBountyBagDelta peekItemTotalOf pruneWorldArchives readOriginalTownOwnStorageCold readRoomRuntimeSql readRoomSystemsSql readWorldPersistenceSql releaseStartingInventoryGrant removeRoomPlayer roomRuntimeInstalled roomRuntimeSqlPath roomSystemsMigrationInstalled roomSystemsSqlPath saveOriginalFinaleTownImmediate savePlayerEquipmentState saveWorldState startingInventorySqlPath touchRoom worldArchiveMigrationInstalled worldPersistenceInstalled worldPersistenceSqlPath
 server/src/db/repo.ts | t | behavior | DbLike ItemInstanceRecord PlayerLedgerSnapshot RecipeRecord
 server/src/db/repo.ts | t | none | ChunkRecord EventWriteReport KeyParts MigrateResult MigrationRow NativePlayerLedgerWriteObserver OrderBy PlayerEquipmentRead PlayerLedgerObservation PlayerLedgerRead PlayerLedgerWriteReport PlayerRecord PlayerSnapshotRow RoomRecord RoomRuntimeBootCheck RoomRuntimeLoaded RoomRuntimeMigrateResult RoomRuntimeRead RoomRuntimeSection RoomRuntimeSnapshot RoomSystemsBootCheck RoomSystemsKeyEntry RoomSystemsMigrateResult RoomSystemsRead RoomSystemsSnapshot Row StartingInventoryBootCheck StartingInventoryGrantRecord StartingInventoryMigrateResult VitalsSaveReport WorldArchiveBootCheck WorldArchiveMigrateResult WorldArchiveRecord WorldArchiveSummary WorldArchiveWriteResult WorldPersistenceMigrateResult WorldStateRecord
 server/src/db/v1_sword_closed_slot.ts | v | none | CLOSED_SWORD_SLOT CLOSED_SWORD_SLOT_OWNER_KEY CLOSED_SWORD_SLOT_OWNER_KEY_SQL CLOSED_SWORD_SLOT_SQL openClosedSwordSlot
@@ -1327,8 +1449,8 @@ server/src/mobs/behaviors.ts | v | none | BAT_FALL_SEC BaseMobAi BatAi BeaverAi 
 server/src/mobs/behaviors.ts | t | behavior | GroundItem MobRuntime MobWorld
 server/src/mobs/behaviors.ts | t | symbol-only | DamageResult WorldPlayer
 server/src/mobs/behaviors.ts | t | none | GroundItemTarget MobAiFactory MobMem
-server/src/mobs/camps.ts | v | behavior | CAMP_AREA_PER CAMP_FREE_MIN CAMP_LEASH CAMP_MAX_PER_REGION CAMP_MIN_GAP CAMP_MIN_SITE_DIST CAMP_MIN_TOWN_DIST CAMP_RADIUS CAMP_RESPAWN_SEC CAMP_TIER1_MIN_DIST CAMP_TIER2_MIN_DIST CAMP_WAKE_DIST campRoster campSafePoints campTierOf planCamps
-server/src/mobs/camps.ts | v | none | CAMP_SPAWN_MIN_PLAYER_DIST CAMP_SPAWN_TRIES campSeatsOf
+server/src/mobs/camps.ts | v | behavior | CAMP_AREA_PER CAMP_FREE_MIN CAMP_LEASH CAMP_MAX_PER_REGION CAMP_MIN_GAP CAMP_MIN_SITE_DIST CAMP_MIN_TOWN_DIST CAMP_RADIUS CAMP_RESPAWN_SEC CAMP_SPAWN_MIN_PLAYER_DIST CAMP_TIER1_MIN_DIST CAMP_TIER2_MIN_DIST CAMP_WAKE_DIST campRoster campSafePoints campTierOf planCamps
+server/src/mobs/camps.ts | v | none | CAMP_SPAWN_TRIES campSeatsOf
 server/src/mobs/camps.ts | t | behavior | MobCamp
 server/src/mobs/camps.ts | t | none | CampSeat CampSlot CampTier
 server/src/mobs/drops.ts | v | behavior | MANDATORY_DROP_CHANCE mobDropChanceOf mobDropCountOf mobDropTableOf rollMobDrops
@@ -1446,7 +1568,7 @@ server/src/net/r2_dawn_residents.ts | v | none | DAWN_NATIVE_RESIDENTS_EDITION d
 server/src/net/r2_dawn_residents.ts | t | none | DawnNativeRoster
 server/src/net/r2_kiln_salt_dry_cliff_terrain.ts | v | none | pinNativeK8T1DryPairOnSameClosedFile prepareNativeK8T1DryCliffPair
 server/src/net/r2_kiln_salt_dry_cliff_terrain.ts | t | none | K8T1TerrainPair
-server/src/net/r2_lowlands_connections.ts | v | none | assembleOriginalFormalLowlandsConnections assembleR2LowlandsConnections assembleR2LowlandsCreekKilnSouthConnections
+server/src/net/r2_lowlands_connections.ts | v | none | assembleOriginalFormalLowlandsConnections assembleR2LowlandsConnections assembleR2LowlandsCreekKilnSouthConnections isActualOriginalD2ConnectionAuthority isActualOriginalD2ConnectionInvocation isActualOriginalD2ConnectionObservation
 server/src/net/r2_lowlands_connections.ts | t | none | LowlandsConnectionHost LowlandsGrant LowlandsHandle
 server/src/net/r2_lowlands_creek_kiln_allocation.ts | v | none | allocateFreshCreekKilnSouthSqlite claimFreshCreekKilnSouthAllocation
 server/src/net/r2_lowlands_creek_kiln_allocation.ts | t | none | CreekKilnSouthAllocationProof FreshCreekKilnSouthAllocation
@@ -1455,15 +1577,24 @@ server/src/net/r2_lowlands_creek_kiln_terrain.ts | v | none | CREEK_KILN_SOUTH_F
 server/src/net/r2_lowlands_gates.ts | v | behavior | approach
 server/src/net/r2_lowlands_gates.ts | v | none | dryBankPaths gateAt
 server/src/net/r2_lowlands_gates.ts | t | none | LowlandsArea
-server/src/net/r2_lowlands_runtime.ts | v | none | CREEK_AUTHOR_PAIRED_ORDER ORCHARD_PERSONAL_LOCAL_K SEALED_WINDPASS_TERRAIN_MAP WINDPASS_BAMBOO_WALK assembleOriginalFormalExclusiveLowlandsRuntime assembleR2LowlandsAuthorPairedRuntime assembleR2LowlandsCreekKilnSouth assembleR2LowlandsDawnResidents assembleR2LowlandsOrchardPersonalLocalK assembleR2LowlandsRuntime
+server/src/net/r2_lowlands_runtime.ts | v | none | CREEK_AUTHOR_PAIRED_ORDER ORCHARD_PERSONAL_LOCAL_K SEALED_WINDPASS_TERRAIN_MAP WINDPASS_BAMBOO_WALK assembleOriginalFormalExclusiveLowlandsRuntime assembleR2LowlandsAuthorPairedRuntime assembleR2LowlandsCreekKilnSouth assembleR2LowlandsDawnResidents assembleR2LowlandsOrchardPersonalLocalK assembleR2LowlandsRuntime isActualOriginalSelectedCourierWaterPin isActualOriginalSelectedD2PostAuthority isActualOriginalSelectedD2PostInvocation isActualOriginalSelectedD2WaterAuthority verifiesOriginalCreekD2Invocation verifiesOriginalCreekD2Observation verifiesOriginalCreekD2SelectedPin
 server/src/net/r2_lowlands_runtime.ts | t | none | CreekAuthorPairedOrderSelection CreekKilnSouthAuthority CreekKilnSouthSelection CreekWindpassFirstLoopSpec OrchardPersonalChapterSelection OrchardPersonalLocalKAuthority OrchardPersonalLocalKSelection R2LowlandsAuthority SealedWindpassTerrainSpec
 server/src/net/r2_lowlands_trusted_upgrade_bridge.ts | v | none | createOriginalLowlandsTrustedUpgradeBridge originalFormalMiddlewareIsCurrent originalFormalMiddlewarePolicy selectOriginalFormalDirectMiddleware
 server/src/net/r2_lowlands_trusted_upgrade_bridge.ts | t | none | OriginalFormalSelectedMiddleware OriginalLowlandsUpgradeAuthority OriginalLowlandsUpgradeSelection
 server/src/net/r2_lowlands_verified_provider.ts | v | none | createOriginalLowlandsVerifiedProvider pinOriginalLowlandsVerifiedTransport
 server/src/net/r2_lowlands_verified_provider.ts | t | none | OriginalLowlandsProviderSelection OriginalLowlandsTrustedIdentity
 server/src/net/r2_lowlands_writer.ts | v | none | bindLowlandsWriters
+server/src/net/r2_night_kiln_joint_owner.ts | v | none | pinNightKilnJointOwner readOriginalNightWhiteBrickOwnerPin selectNightKilnJointOwner
+server/src/net/r2_night_kiln_joint_owner.ts | t | none | NightKilnJointCap NightKilnJointOptions NightKilnJointOwner NightKilnJointOwnerPin
+server/src/net/r2_night_kiln_native_workshop.ts | v | none | NIGHT_KILN_PRIVATE_HEAT_MODE bindNightKilnNativeWorkshop claimOriginalNativeNightWhiteBrickSite prepareJointNightKilnNativeWorkshop prepareNightKilnNativeWorkshop readOriginalNativeNightWhiteBrickSite
+server/src/net/r2_night_kiln_native_workshop.ts | t | none | NativeNightKilnAuthority NativeNightKilnStamp OriginalNativeNightWhiteBrickSite
+server/src/net/r2_night_own_white_brick_contract.ts | v | none | ORIGINAL_NIGHT_WHITE_BRICK_EDITION ORIGINAL_NIGHT_WHITE_BRICK_OWNER_TABLE
+server/src/net/r2_night_own_white_brick_scope.ts | v | none | claimOriginalNightWhiteBrickInventory claimOriginalNightWhiteBrickSelection originalNightWhiteBrickRecipe
+server/src/net/r2_night_own_white_brick_scope.ts | t | none | OriginalNightWhiteBrickReceipt
 server/src/net/r2_orchard_chapter_allocation.ts | v | none | allocateFreshOrchardChapterSqlite allocateFreshOrchardPersonalLocalKSqlite claimFreshOrchardChapterAllocation claimFreshOrchardPersonalLocalKAllocation isFreshOrchardPersonalLocalKSource
 server/src/net/r2_orchard_chapter_allocation.ts | t | none | FreshOrchardChapterAllocation FreshOrchardPersonalLocalKAllocation
+server/src/net/r2_orchard_cold_resident_scope.ts | v | none | ORIGINAL_ORCHARD_COLD_RESIDENT_EDITION originalOrchardResidentRosterSeal originalOrchardResidentSelectedPhase pinOriginalOrchardColdResidents pinOriginalOrchardTerminalResidents
+server/src/net/r2_orchard_cold_resident_scope.ts | t | none | OriginalOrchardColdResidents OriginalOrchardResidentTerminal
 server/src/net/r2_orchard_crop_cycle.ts | v | none | bindOrchardCrops
 server/src/net/r2_orchard_crop_cycle.ts | t | none | OrchardJHost
 server/src/net/r2_orchard_first_roster.ts | v | none | ORCHARD_FIRST_ROSTER
@@ -1471,25 +1602,42 @@ server/src/net/r2_orchard_first_wheat.ts | v | none | bindOrchardFirstWheat
 server/src/net/r2_orchard_foot.ts | v | none | pinOrchardFoot
 server/src/net/r2_orchard_j_reservation.ts | v | none | ORCHARD_FIRST_GRAIN_RESERVATION bindOrchardJReservation isActualNewOriginalJReserveReply
 server/src/net/r2_orchard_j_reservation.ts | t | none | JGrain JStock
-server/src/net/r2_orchard_mill_inventory_scope.ts | v | none | bindOriginalOrchardKInventory bindOriginalOrchardMillInventory claimOriginalOrchardKInventory claimOriginalOrchardMillInventory orchardMillLedgerHash
-server/src/net/r2_orchard_mill_inventory_scope.ts | t | none | OriginalOrchardInventoryOwner OriginalOrchardInventoryScope OriginalOrchardKBag OriginalOrchardKInventoryOwner OriginalOrchardKLoad OriginalOrchardMillBag OriginalOrchardMillLoad
-server/src/net/r2_orchard_mills.ts | v | none | bindOrchardMills
+server/src/net/r2_orchard_mill_inventory_scope.ts | v | none | ORIGINAL_ORCHARD_OWN_LOCAL_COLD ORIGINAL_ORCHARD_OWN_LOCAL_VISIT bindOriginalOrchardKInventory bindOriginalOrchardMillInventory claimOriginalOrchardKInventory claimOriginalOrchardMillInventory orchardMillLedgerHash parseOriginalOrchardColdAttempts parseOriginalOrchardColdImage pinOriginalOrchardOwnLocalCold
+server/src/net/r2_orchard_mill_inventory_scope.ts | t | none | OriginalOrchardInventoryOwner OriginalOrchardInventoryScope OriginalOrchardKBag OriginalOrchardKInventoryOwner OriginalOrchardKLoad OriginalOrchardMillBag OriginalOrchardMillLoad OriginalOrchardOwnColdOperation OriginalOrchardOwnColdSection OriginalOrchardOwnColdSelection
+server/src/net/r2_orchard_mills.ts | v | none | bindOrchardMills bindOrchardOwnLocalMills
 server/src/net/r2_orchard_mills.ts | t | none | OrchardOwnedMillWork
 server/src/net/r2_orchard_native_k_custody.ts | v | none | ORCHARD_NATIVE_K bindOriginalOrchardK
 server/src/net/r2_orchard_native_k_custody.ts | t | none | OriginalOrchardKLocalDeposit OriginalOrchardKLocalRead
 server/src/net/r2_orchard_native_mill_product.ts | v | none | ORCHARD_NATIVE_FIRST_MILL bindNativeOrchardMillProduct
 server/src/net/r2_orchard_native_mill_product.ts | t | none | OriginalMillingReservation OriginalOrchardKSource
+server/src/net/r2_orchard_own_local_chain.ts | v | none | bindOrchardOwnLocalChain
+server/src/net/r2_orchard_own_local_chain.ts | t | none | OrchardOwnLocalChainHost
+server/src/net/r2_orchard_own_local_journal_work.ts | v | none | bindOrchardOwnLocalJournalWork holdOrchardOwnLocalJournalResume
+server/src/net/r2_orchard_own_local_journal_work.ts | t | none | OrchardOwnLocalJournalHost OrchardOwnLocalJournalResume
+server/src/net/r2_orchard_own_local_stage.ts | v | none | bindOrchardOwnLocalStage
+server/src/net/r2_orchard_own_local_stage.ts | t | none | OrchardOwnLocalStageHost
+server/src/net/r2_orchard_own_local_work_root.ts | v | none | bindOrchardOwnLocalWorkRoot ownLocalWorkInt ownLocalWorkReadStamp ownLocalWorkSchema
+server/src/net/r2_orchard_own_local_work_root.ts | t | none | OrchardOwnLocalWorkColdProof OrchardOwnLocalWorkSelection
+server/src/net/r2_orchard_private_crop_checkpoint.ts | v | none | PRIVATE_ORCHARD_COLD_CROP_EDITION mayReadPrivateOrchardCropFile ownsPrivateOrchardCropRoot privateCropFraction privateCropHash privateCropInt privateCropKey privateOrchardCropSchema readPrivateOrchardCropImage writePrivateOrchardCropImage
+server/src/net/r2_orchard_private_crop_checkpoint.ts | t | none | OrchardCropColdCell OrchardCropColdImage OrchardCropColdState OrchardPrivateColdCropBinding OrchardPrivateCropPhase
 server/src/net/r2_orchard_residents.ts | v | none | defineOrchardRoster isOrchardRoster mountOrchardResidents
 server/src/net/r2_orchard_residents.ts | t | none | OrchardRoster
-server/src/net/r2_orchard_shifts.ts | v | none | ORCHARD_DAY_SHIFTS orchardShiftRoutes
-server/src/net/r2_orchard_terraces.ts | v | none | bindOrchardTerraces
+server/src/net/r2_orchard_shifts.ts | v | none | ORCHARD_DAY_SHIFTS orchardShiftRoutes readOriginalOrchardAppointmentRows
+server/src/net/r2_orchard_terraces.ts | v | none | bindOrchardOwnLocalTerraces bindOrchardTerraces
 server/src/net/r2_orchard_terraces.ts | t | none | OrchardObservationHost
 server/src/net/r2_original_formal_dawn_https.ts | v | none | prepareOriginalDawnPrivateHttps
-server/src/net/r2_original_formal_dawn_mobile_service.ts | v | none | chooseOriginalFormalDawnMobileService originalFormalDawnCustodyScope
+server/src/net/r2_original_formal_dawn_mobile_service.ts | v | none | chooseOriginalFormalD2OwnMobileService chooseOriginalFormalDawnMobileService originalFormalDawnCustodyScope
 server/src/net/r2_original_formal_install_window.ts | v | none | advanceOriginalFormalRoomConstruction buildOriginalFormalRoomPair buildWithOriginalFormalRoomClock originalFormalReservationIsCurrent
 server/src/net/r2_original_formal_install_window.ts | t | none | OriginalFormalInstallingReservation OriginalFormalRoomConstruction OriginalFormalVisitConstruction
 server/src/net/r2_original_orchard_k_dry_seal.ts | v | none | ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL bindOriginalKDrySeal
 server/src/net/r2_original_orchard_k_dry_seal.ts | t | none | OriginalKDryHistoryRoot OriginalKDryRoot OriginalKDrySealOwner
+server/src/net/r2_original_orchard_private_actor.ts | v | none | bindOriginalOrchardPrivateActor makeOriginalOrchardPrivateActorRoom ownsOriginalOrchardPrivateActor
+server/src/net/r2_original_orchard_private_actor.ts | t | none | OriginalOrchardOwnerHandle
+server/src/net/r2_original_orchard_private_composer.ts | v | none | chooseOriginalOrchardPrivateOwnPlay
+server/src/net/r2_original_orchard_private_composer.ts | t | none | OriginalOwnOrchardNativeScope OriginalOwnOrchardNativeWork
+server/src/net/r2_original_orchard_private_service.ts | v | none | chooseOriginalOrchardPrivatePhoneService originalOwnOrchardPhoneBindingDigest originalOwnOrchardPhoneCustodyScope ownsOriginalOrchardPhoneNoWorkProof ownsOriginalOrchardPrivatePhoneBinding prepareOriginalOrchardPrivatePhone
+server/src/net/r2_original_orchard_private_service.ts | t | none | OriginalOwnOrchardNoWorkProof OriginalOwnOrchardPhoneBinding OriginalOwnOrchardPhoneNative PreparedOriginalOrchardPrivatePhone
+server/src/net/r2_original_orchard_private_work.ts | v | none | bindOriginalOrchardPrivateWork
 server/src/net/r2_original_own_campaign_work.ts | v | none | describeOriginalOwnFormalCampaignWork
 server/src/net/r2_original_own_campaign_work.ts | t | none | OriginalOwnFormalCampaignWork
 server/src/net/r2_original_own_native_status.ts | t | none | OriginalCreekMeterGuideObservation OriginalNativeOwnRegionSnapshot OriginalOwnFormalLiveStatus OriginalOwnFormalRegion OriginalOwnFormalStatusObservation
@@ -1584,7 +1732,7 @@ server/src/npc/r2_regional_resident_life_content.ts | v | none | R2_REGIONAL_RES
 server/src/npc/r2_regional_resident_life_content.ts | t | none | R2RegionalResidentPlan
 server/src/npc/r2_resident_role_registry.ts | v | none | R2_LOWLANDS_RESIDENT_ROLES R2_RESIDENT_REGIONS createR2ResidentRoleRegistry isR2ResidentToken
 server/src/npc/r2_resident_role_registry.ts | t | none | R2ResidentRegion R2ResidentRoleKey R2ResidentRolePlan
-server/src/npc/r2_resident_role_runtime.ts | v | none | mountR2ResidentRoles
+server/src/npc/r2_resident_role_runtime.ts | v | none | R2_RESIDENT_ROLE_JOURNAL_DDL mountR2ResidentRoles
 server/src/npc/r2_resident_role_runtime.ts | t | none | R2ResidentRoleChange R2ResidentRoomAuthority R2ResidentScene R2ResidentViewer
 server/src/npc/r2_role_contact.ts | v | behavior | resolveR2NpcContact
 server/src/npc/r2_role_contact.ts | t | behavior | R2NpcContactSnapshot
@@ -1652,16 +1800,18 @@ server/src/quests/r2_ch01_progress.ts | v | none | R2_CH01_CHAPTER R2_CH01_GRANT
 server/src/quests/r2_ch01_progress.ts | t | behavior | R2Ch01Route
 server/src/quests/r2_ch01_progress.ts | t | none | R2Ch01Authority R2Ch01Command R2Ch01Fact R2Ch01Intent R2Ch01Personal R2Ch01Public R2Ch01Receipt R2Ch01Request R2Ch01RequestScope R2Ch01Result R2Ch01Save R2Ch01Service R2Ch01State
 server/src/quests/r2_creek_bay_chapter.ts | v | none | FORMAL_CREEK_REGISTRATION installFormalCreekChapter
-server/src/quests/r2_creek_bay_chapter.ts | t | none | CreekActionEvidence CreekD1JournalRetryPin CreekD2JournalRetryPin CreekD2RecoveryPin CreekD3JournalRetryPin CreekEarlyChapterOperation CreekEarlyChapterPin CreekFirstWaterJournalRetryPin CreekMinimumWitnessPin CreekNativeStoryBodyOperation CreekNativeSwitchAccess CreekOriginalCourierReclaimPin CreekPublicCommission FormalCreekHost
+server/src/quests/r2_creek_bay_chapter.ts | t | none | CreekActionEvidence CreekD1JournalRetryPin CreekD2JournalRetryPin CreekD2RecoveryPin CreekD3JournalRetryPin CreekEarlyChapterOperation CreekEarlyChapterPin CreekFirstWaterJournalRetryPin CreekMinimumWitnessPin CreekNativeStoryBodyOperation CreekNativeSwitchAccess CreekOriginalCourierReclaimPin CreekOwnD2ChapterImage CreekOwnD2SelectedPin CreekPublicCommission FormalCreekHost
 server/src/quests/r2_creek_native_maintenance_visit.ts | v | none | captureCreekMaintenanceVisit readCreekMaintenanceVisit
 server/src/quests/r2_creek_native_maintenance_visit.ts | t | none | CreekMaintenanceVisitAuthority CreekNativeMaintenanceFact CreekNativeMaintenanceKind
 server/src/quests/r2_creek_native_paired_order.ts | v | none | installNativeCreekPairedOrder nativeCreekPairRootSubmitter nativeCreekPairRootWater verifiesNativeCreekPairRoot
 server/src/quests/r2_creek_native_paired_order.ts | t | none | CreekPairRole NativeCreekPairChapter NativeCreekPairMember NativeCreekPairParticipants NativeCreekPairRoot NativeCreekPairScope NativeCreekPairSource NativeCreekPairWater
+server/src/quests/r2_creek_original_own_d2_driver.ts | v | none | bindOriginalCreekOwnD2Driver
+server/src/quests/r2_creek_original_own_d2_driver.ts | t | none | CreekOwnD2DriverHost CreekOwnD2DriverPin CreekOwnD2NativeAnswer CreekOwnD2NativeReply
 server/src/quests/r2_fixed_quest.ts | v | behavior | R2_FIXED_CREEK_BAY_ID captureR2FixedCompletion r2FixedRewardReadiness
 server/src/quests/r2_fixed_quest.ts | v | none | createR2FixedState decideR2FixedQuest
 server/src/quests/r2_fixed_quest.ts | t | none | R2FixedAction R2FixedAuthority R2FixedCompletionDraft R2FixedDecision R2FixedParticipation R2FixedPartySnapshot R2FixedPersonal R2FixedProof R2FixedRequest R2FixedState
-server/src/quests/r2_orchard_first_chapter.ts | v | none | ORCHARD_CHAPTER_FEET ORCHARD_PERSONAL_FIRST_CHAPTER ORCHARD_PERSONAL_FIRST_MILESTONES bindOrchardPersonalFirstChapter ownsOrchardChapterRead
-server/src/quests/r2_orchard_first_chapter.ts | t | none | OrchardChapterArrival OrchardChapterJ OrchardChapterMills OrchardChapterPlace OrchardChapterRoot OrchardChapterScope OrchardChapterSurvey
+server/src/quests/r2_orchard_first_chapter.ts | v | none | ORCHARD_CHAPTER_FEET ORCHARD_PERSONAL_FIRST_CHAPTER ORCHARD_PERSONAL_FIRST_MILESTONES bindOrchardOwnLocalFirstChapter bindOrchardPersonalFirstChapter ownsOrchardChapterRead
+server/src/quests/r2_orchard_first_chapter.ts | t | none | OrchardChapterArrival OrchardChapterJ OrchardChapterMills OrchardChapterPlace OrchardChapterRoot OrchardChapterScope OrchardChapterSurvey OrchardOwnLocalArrival OrchardOwnLocalChapterColdProof OrchardOwnLocalChapterSelection
 server/src/quests/valuation.ts | v | behavior | KILL_VALUE_PER_MOB_LEVEL NPC_TIER_BANDS PLAYER_LEVEL_BANDS REACH_REGION_VALUE REWARD_EQUIVALENCE_MUL RewardReject TIER_MIN_VALUE ValuationReject estimateDifficulty evaluateItemValue isPricedItem maxFairRewardValue minPlayerLevelForDifficulty normalizeStacks npcTierCap playerRewardCap playerTierCap rewardEquivalenceCeiling tierOfValue validateReward
 server/src/quests/valuation.ts | v | none | AFFINITY_MUL_RANGE URGENCY_MUL_RANGE
 server/src/quests/valuation.ts | t | none | DifficultyResult ItemValuation PlayerLevelBand RewardCheck RewardContext
@@ -1696,7 +1846,7 @@ server/src/sim/r2_creek_formal_post.ts | v | none | hasCreekPostWorkVitals hasOr
 server/src/sim/r2_creek_formal_post.ts | t | none | CreekPostAuthority CreekPostValveProof
 server/src/sim/r2_creek_orchard_campaign.ts | v | none | createR2CreekOrchardCampaign createR2CreekOrchardSugarCampaign
 server/src/sim/r2_creek_repair_room.ts | v | none | bindFormalCreekRepairRoom hasOriginalCreekFirstWaterSchema
-server/src/sim/r2_creek_repair_room.ts | t | none | CreekLiveWater CreekRepairRoomAuthority
+server/src/sim/r2_creek_repair_room.ts | t | none | CreekLiveWater CreekRepairRoomAuthority OriginalSelectedCourierWaterPin
 server/src/sim/r2_creek_repair_works.ts | v | none | CREEK_D1_STATIONS creekSolverIdentity installCreekRepairWorks isCreekD1BenchStand isCreekD1ControlStand
 server/src/sim/r2_creek_repair_works.ts | t | none | CreekRepairWorksHost
 server/src/sim/r2_creek_workshop_supply_host.ts | v | none | bindCreekWorkshopSupply
@@ -1743,7 +1893,7 @@ server/src/sim/r2_night_kiln_shift_story.ts | t | none | NightKilnK9Options Nigh
 server/src/sim/r2_orchard_bank_encounter.ts | v | behavior | ORCHARD_CRAB_TRIAL createOrchardBankEncounter
 server/src/sim/r2_orchard_bank_encounter.ts | t | none | OrchardBankEncounterOptions
 server/src/sim/r2_orchard_loaded_shaft.ts | v | none | ORCHARD_LOADED_SHAFT bindOrchardLoadedShaft
-server/src/sim/r2_orchard_loaded_shaft.ts | t | none | OrchardShaftAuthority OrchardShaftBinding OrchardShaftLoad OrchardShaftWork
+server/src/sim/r2_orchard_loaded_shaft.ts | t | none | OrchardShaftAuthority OrchardShaftBinding OrchardShaftColdAuthority OrchardShaftColdOperation OrchardShaftColdPaid OrchardShaftLoad OrchardShaftWork
 server/src/sim/r2_orchard_local_grain.ts | v | none | ORCHARD_LOCAL_GRAIN installOrchardLocalGrain
 server/src/sim/r2_orchard_local_grain.ts | t | none | OrchardLocalGrainHost
 server/src/sim/r2_orchard_mill_race.ts | v | none | brakeLoad mountOrchardRaces
@@ -1794,7 +1944,7 @@ server/src/sim/world_debts.ts | t | none | WorldDebtEvidence WorldDebtRow WorldD
 server/src/sim/world_fluid_512.ts | v | none | packWorldFluid512 readWorldFluid512
 server/src/sim/world_sim.ts | v | behavior | FAST_PER_SLOW RESTORE_FAIL SIM_FAST_DT SIM_SLOW_DT WorldSim mulberry32
 server/src/sim/world_sim.ts | v | none | WORLD_SAVE_FLUID_MAX_BYTES bindNativeLongPlayerSnapshotOmission bindOrdinaryV1BasicWhiffGuard bindOrdinaryV1ProgressionRead bindOrdinaryV1TouchReviveContinuity bindOriginalOrdinaryNativeAutoSoil bindOriginalOrdinarySpawnLightGrid bindOriginalOrdinaryValleyCrabPinch readOriginalNativeAutoCropSoilError warnRadiusOf wireTelegraphShapeOf
-server/src/sim/world_sim.ts | t | none | AltarSite BountyHook MainlineViewHook MaterialApi NativeBasicWildlifeHit NativeMeadowWildlifeStamp NpcLiveHook PlayerProfile RestoreFailCode SimFrameReport WorldArchiveReceipt WorldArchiveRequest WorldArchiveSink WorldArchiveTrimReceipt WorldResetResult WorldSimOptions
+server/src/sim/world_sim.ts | t | none | AltarSite BountyHook MainlineViewHook MaterialApi NativeBasicWildlifeHit NativeMeadowWildlifeStamp NpcLiveHook OriginalOrchardPersonalFullClock PlayerProfile RestoreFailCode SimFrameReport WorldArchiveReceipt WorldArchiveRequest WorldArchiveSink WorldArchiveTrimReceipt WorldResetResult WorldSimOptions
 server/src/social/afk.ts | v | behavior | BED_HP_PER_SEC CROSS_ROOM_FEE_RATIO DEEP_SLEEP_AFTER_SEC DEW_FIRE_BONUS DEW_SEC_PER_UNIT DEW_TATAMI_BONUS DOZE_AFTER_SEC DOZE_STATE KITE_CATCH_PENALTY_MS MAILBOX_CAPACITY MAIL_TTL_SEC MARATHON_LENGTH STALL_ITEM_ID TRACK_KIND VIVARIUM VIVARIUM_CAMERA_SHOTS WHITE_NOISE_MIX afkExpRatio badgeFor buyFromStall createAfkPlayer createMailbox createStall createTrack createVivarium dewRatePerSec enterVivarium exitVivarium goBackground goForeground leaveMail likeMail listItem patDozing pruneMailbox suggestedPrice tickAfk tickVivarium trackCaught trackFinish trackPodiumText trackStandings trackStart whiteNoiseMasterGain
 server/src/social/afk.ts | v | none | CROSS_ROOM_MAX_QTY DEEP_SLEEP_MUL DEW_PAT_BONUS KITE_LENGTH MAILBOX_ITEM_ID MAIL_LIKE_BADGES STALL_SLOT_COUNT STICKER_COUNT SUGGESTED_PRICE_MUL assertSocialRefsClosed
 server/src/social/afk.ts | t | none | AfkPlayer DozeState Mail Mailbox PurchaseResult Stall StallListing TrackKind TrackRuntime VivariumShot VivariumState
@@ -1884,6 +2034,9 @@ server/src/world/chapters/r2_creek_early_branch_geography.ts | t | none | CreekE
 server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts | v | none | PRIVATE_K8_DRY_LIP_MAP PRIVATE_T1_DRY_REFUGE_MAP buildPrivateK8T1DryCliffPair
 server/src/world/chapters/r2_kiln_salt_dry_cliff_pair.ts | t | none | K8T1DryCell PrivateK8T1DryPlan
 server/src/world/chapters/r2_local_dry_retreat.ts | v | none | localPublicFootprint readLocalDryRetreat withR2AuthorCoastPaving
+server/src/world/chapters/r2_night_kiln_encounter_scene.ts | v | none | NIGHT_KILN_ANNEX_FALLBACK NIGHT_KILN_BELL_ANCHOR NIGHT_KILN_BELL_ARENA NIGHT_KILN_BELL_CROSSING NIGHT_KILN_BELL_GUARD NIGHT_KILN_ENCOUNTER_BIOME NIGHT_KILN_ENCOUNTER_MAP NIGHT_KILN_ENCOUNTER_SEED NIGHT_KILN_PRIVATE_JOINT_MAP NIGHT_KILN_PRIVATE_JOINT_SEED NIGHT_KILN_WEST_CAMPS NIGHT_KILN_WILD_SPECIES buildNightKilnWestEncounters inNightKilnBellArena nightKilnDryFloor
+server/src/world/chapters/r2_night_kiln_encounter_scene.ts | t | none | NightKilnWildSpecies
+server/src/world/chapters/r2_night_kiln_joint_layout.ts | v | none | NIGHT_KILN_PRIVATE_JOINT_ENTRY NIGHT_KILN_PRIVATE_JOINT_MODE buildNightKilnPrivateJointScene
 server/src/world/chapters/r2_orchard_salt_shores.ts | v | none | ORCHARD_SALT_SHORES ORCHARD_SALT_SHORE_CONTRACT inspectOrchardSaltShorePair readOrchardSaltShore readOrchardSaltWithdrawal
 server/src/world/chapters/r2_orchard_salt_shores.ts | t | none | OrchardSaltActor OrchardSaltRoom
 server/src/world/chapters/salt_archive_landing_scene.ts | v | behavior | SALT_ARCHIVE_CUT SALT_ARCHIVE_POST buildSaltArchiveLandingScene
@@ -1910,6 +2063,9 @@ server/src/world/fluid.ts | t | none | FluidAmountsBlob FluidCellInit FluidStepR
 server/src/world/grid.ts | v | behavior | CanalResult DIR_NAMES DIR_VECTORS WorldGrid digToDeep findCanalIntakes isCanalIntake
 server/src/world/grid.ts | v | none | isInsideChunk
 server/src/world/grid.ts | t | none | GridStats TerrainSource
+server/src/world/r2_orchard_personal_full_geometry.ts | v | none | bindOriginalOrchardPersonalFullGeometry isOriginalOrchardPersonalFullWorld originalOrchardPersonalFullLayout
+server/src/world/r2_orchard_personal_full_geometry.ts | t | none | OriginalOrchardStation
+server/src/world/r2_orchard_personal_full_terrain.ts | v | none | createOriginalOrchardPersonalFullTerrain
 server/src/world/r2_original_orchard_high_bank_axes.ts | v | none | captureOriginalOrchardHighBankAxes
 server/src/world/r2_original_orchard_high_bank_axes.ts | t | none | OriginalOrchardNativePage
 server/src/world/r2_production_regions.ts | v | none | R2_PRODUCTION_REGION_KEYS R2_REGION_CONTENT_REVISION R2_REGION_NAMESPACE R2_SEALED_LATE_TERRAIN_MANIFEST createR2ProductionRegions createR2SealedLateTerrainRegistry isR2ProductionRegion prepareR2SealedLateTerrain

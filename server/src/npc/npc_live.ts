@@ -210,6 +210,7 @@ type NativeSource = Readonly<{
   lastStepFrame(): number;
   bodyOf(npcId: string): NpcActiveBody | null;
   hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
+  heldOriginalAdultMatchesWire(npcId: string, raw: SqlConnection, x: number, y: number): boolean;
   bindCraftAttachment(current: () => boolean): void;
   hotAdultCraftOf(npcId: string): HotAdultCraftCompletion | null;
   ordinaryComponentOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null;
@@ -260,8 +261,9 @@ function originalHotCraftTablesReadIdle(conn: SqlConnection): boolean {
     conn.isTransactionActive?.() === false;
 }
 
-/** A body lookup only for the real factory hook, exact resident store, and
- * geometry epoch of the WorldSim actually driving it. Never reads wire caches. */
+/** Actual body lookups only for the real factory hook, exact resident store,
+ * and geometry epoch actually driving it. Body readers never use wire caches.
+ * The separate old held-target guard reads its passive display only to refuse. */
 export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: LivingWorldStore) {
   const source = nativeSources.get(live);
   if (!source || source.store !== store || source.roomId !== world.roomId) return null;
@@ -282,6 +284,15 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
         return inFrame(frame) ? source.ordinaryComponentFamilyOf?.(npcId, () => inFrame(frame)) ?? null : null;
       },
     }),
+    // This is a positive negative-interaction proof, not an on-duty body
+    // or a claim that the frozen resident has run in the current frame.
+    heldOriginalAdultMatchesWire(npcId: string, frame: number, raw: SqlConnection, x: number, y: number): boolean {
+      try {
+        const current=()=>nativeSources.get(live)===source && source.store===store &&
+          world.roomId===source.roomId && frame===world.frame && attachment.current();
+        return current() && source.heldOriginalAdultMatchesWire(npcId,raw,x,y) && current();
+      } catch { return false; }
+    },
     hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
       if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
       const body = source.hotAdultBirthBodyOf(npcId);
@@ -1788,7 +1799,14 @@ export function createNpcLive(
 
   let cache: NpcLivePosition[] = [];
   let wireCache: NpcLivePosition[] = [];
+  // Private negative proof only in the old default adult core. A home
+  // placeholder or an unprojected half-frame must never become a held-body
+  // observation. Other editions keep their original cache behavior.
+  let lastOriginalAdultWire: ReadonlyMap<string,NpcLivePosition> | null =
+    originalAdultFinalBiteSource ? new Map<string,NpcLivePosition>() : null;
   const refresh = (): void => {
+    const previousWire = lastOriginalAdultWire;
+    const projected = previousWire === null ? null : new Set<string>();
     const views = new Map(sim.agentViews(true).map((v) => [v.npcId, v]));
     cache = defs.map((d) => {
       const v = views.get(d.id);
@@ -1798,8 +1816,15 @@ export function createNpcLive(
           sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,d.id) === true||
           sim.hasUnconfirmedOriginalMarkedJam?.(roomId,d.id)===true)) {
         const previous = cache.find(p => p.id === d.id);
-        if (previous !== undefined) return { ...previous };
+        if (previous !== undefined) {
+          const pin = previousWire?.get(d.id);
+          if(pin && Number.isFinite(previous.x) && Number.isFinite(previous.y) &&
+             onWireGrid(previous.x-WIRE_OFFSET)===pin.x && onWireGrid(previous.y-WIRE_OFFSET)===pin.y)
+            projected?.add(d.id);
+          return { ...previous };
+        }
       }
+      if(v?.stage==='ADULT'&&Number.isFinite(v.x)&&Number.isFinite(v.y))projected?.add(d.id);
       /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
       return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
@@ -1812,6 +1837,7 @@ export function createNpcLive(
       }
     }
     wireCache = cache.map((p) => ({ id: p.id, x: onWireGrid(p.x - WIRE_OFFSET), y: onWireGrid(p.y - WIRE_OFFSET) }));
+    if(projected!==null)lastOriginalAdultWire=new Map(wireCache.filter(p=>projected.has(p.id)).map(p=>[p.id,p] as const));
   };
   refresh();
   /* 重启后库里已有的孩子立刻入册,不等第一个调度周期(与装配层 `applyRoster(listBredChildren(...))` 同一时刻)。 */
@@ -1936,6 +1962,28 @@ export function createNpcLive(
     hotAdultBirthBodyOf(npcId) {
       if (!ordinaryFile || nativeDialogue === undefined || health.failing || roster.has(npcId)) return null;
       return kidSim.hotAdultBirthBodyOf(roomId, npcId);
+    },
+    heldOriginalAdultMatchesWire(npcId,raw,x,y) {
+      try {
+        // Only the already selected original default incumbent core, its
+        // own native adapter and attached World. A known hold must not ask
+        // the fenced database for a new row or revive its old body.
+        const current=()=>originalAdultFinalBiteSource && roomId==='play' &&
+          componentConn===raw && craftConn===raw && craftPort===componentPort &&
+          hotCraftStore.get(base)===componentPort && isBoundOrdinaryFileNpcRoom(base,roomId) &&
+          isLazyLivingWorldStoreOf(base,raw) && hasOriginalNodeSqliteAdapter(raw) &&
+          originalOrdinaryManagedSqlScope(raw)===null && craftOwner?.()===true &&
+          roster.has(npcId) && !kidRoster.has(npcId);
+        const held=()=>sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,npcId)===true ||
+          sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,npcId)===true ||
+          sim.hasUnconfirmedOriginalMarkedJam?.(roomId,npcId)===true;
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!current()||!held())return false;
+        const pins=lastOriginalAdultWire,pin=pins?.get(npcId),cache=wireCache;
+        if(!pin||pin.id!==npcId||pin.x!==x||pin.y!==y)return false;
+        const displayed=cache.filter(p=>p.id===npcId);
+        return displayed.length===1 && displayed[0]===pin && held() && current() &&
+          lastOriginalAdultWire===pins && wireCache===cache;
+      } catch { return false; }
     },
     bindCraftAttachment(current) {
       if (canReadHotCraft !== undefined && craftOwner === undefined) craftOwner = current;
