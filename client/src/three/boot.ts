@@ -3563,8 +3563,9 @@ export function boot(container: HTMLElement): BootHandle {
     contactShadows?.end();
     spriteFx.endFrame();
     markLayer?.end(cam, frameNowMs);
-    /* 原画立牌排在本帧特效之后:下一帧特效层按新材质重新克隆;Boss 挡住玩家时的透明度也在这里压。 */
-    actorArt.step(playerMarker, authority.localPlayerId, entitySprites, bossSprites, camera, propTint);
+    /* 原画立牌排在本帧特效之后:下一帧特效层按新材质重新克隆;Boss 挡住玩家时的透明度也在这里压。
+       居民已按本帧滑动位置摆好，可见立牌都已有独立材质，不能在 refreshNpcSprites 里改共享图集。 */
+    actorArt.step(playerMarker, authority.localPlayerId, entitySprites, bossSprites, camera, propTint, npcSprites);
   };
 
   (window as unknown as { __dayNightDebug?: unknown }).__dayNightDebug = {
