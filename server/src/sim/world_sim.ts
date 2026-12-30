@@ -2696,7 +2696,7 @@ export class WorldSim {
 
   /**
    * 附近的地面掉落物(**玩家视角**:带格坐标与距离)。
-   * 生物 AI 那份是 `mobWorldAdapter().groundItems()`(只要 id、不要坐标);
+   * 生物 AI 那份是 `mobWorldAdapter().groundItems()`(`GroundItem`:带 id、x、y、count,不带距离);
    * 两者读的是同一个 `mobGround` ⇒ 世界上不存在"两个地面"。
    */
   groundItemsNear(
