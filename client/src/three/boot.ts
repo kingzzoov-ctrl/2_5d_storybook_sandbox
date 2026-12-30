@@ -1598,7 +1598,12 @@ export function boot(container: HTMLElement): BootHandle {
       const hudY = q.npc && meBody !== null
         ? clearHudY(cx, y, w, h, hudCards, placed, Math.min(window.innerHeight, nameplateBottomLimit), meBody)
         : clearHudY(cx, y, w, h, hudCards, placed, nameplateBottomLimit);
-      if (hudY === null) { q.el.style.transform = 'translate(-110%,-110%)'; continue; }
+      // The projection has an off-screen margin. A stacked resident can
+      // also end up above the viewport without touching a single HUD card.
+      if (hudY === null || (q.npc && (hudY < h || hudY > window.innerHeight))) {
+        q.el.style.transform = 'translate(-110%,-110%)';
+        continue;
+      }
       y = hudY;
       q.el.style.zIndex = q.me ? '2' : '1';
       q.el.style.transform = `translate(${Math.round(cx)}px,${Math.round(y)}px) translate(-50%,-100%)`;

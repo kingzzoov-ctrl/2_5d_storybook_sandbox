@@ -47,7 +47,7 @@ test('FND891-5 居民牌优先绕到头顶，绕开已排的人名和屏幕卡�
   const top = clearHudY(195, 420, W, H, [], before, 800, body);
   ok(top !== null && top < me.t && !overlaps(195, top), '不压身体或「你」');
   eq(before, [me], '不把身体写入其他玩家的队列');
-  const busy = [{ left: 90, right: 290, top: 0, bottom: 380 }];
+  const busy = [0, 95, 190, 285].map(top => ({ left: 90, right: 290, top, bottom: top + 95 }));
   eq(clearHudY(195, 420, W, H, busy, [], 500, body), 470, '上方没空，移到脚下');
   eq(clearHudY(195, 420, W, H, busy, [], 460, body), null, '放不下一整行就隐藏');
   eq(clearHudY(300, 420, W, H, [], [], 800, body), 420, '不相交不移动');
@@ -64,7 +64,7 @@ test('FND891-6 实际排布循环单独保护居民牌，主角隐去或空间�
     'const placed = [], mainlineRect = undefined;\n' + boot.slice(start, end + 6));
   const el = { offsetWidth: W, offsetHeight: H, style: { transform: '' } };
   const q = { el, x: 195, y: 420, me: false, npc: true, mob: false };
-  const busy = [{ left: 90, right: 290, top: 0, bottom: 380 }];
+  const busy = [0, 95, 190, 285].map(top => ({ left: 90, right: 290, top, bottom: top + 95 }));
   const frame = (box: PlateBox | null, height: number, cards: typeof busy) => {
     render([q], box, cards, Infinity, stackPlateY, clearMainlineY, clearHudY, { innerWidth: 390, innerHeight: height });
     return el.style.transform;
@@ -73,6 +73,11 @@ test('FND891-6 实际排布循环单独保护居民牌，主角隐去或空间�
   ok(frame(body, 500, busy).includes('195px,470px'), '复用同一节点恢复');
   ok(frame(body, 500, []).includes('195px,376px'), '优先放头顶');
   ok(frame(null, 500, []).includes('195px,420px'), '不借上一帧身体');
+  q.y = 10;
+  eq(frame(body, 500, []), 'translate(-110%,-110%)', '上缘只有部分文字');
+  q.y = 510;
+  eq(frame(body, 500, []), 'translate(-110%,-110%)', '无快捷栏时也检查下缘');
+  q.y = 420;
   q.npc = false;
   ok(frame(body, 500, []).includes('195px,420px'), '其他玩家仍按原队列');
 });
