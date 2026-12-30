@@ -104,9 +104,11 @@ END-07 报告纠错 · [#1246](https://github.com/kingzzoov-ctrl/2_5d_storybook_
 
 G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:10（UTC+8） · Codex 在 `fix/g92-resident-plates` 交主角身体避让，visit_review 核至 `494e2f3b`，bench_review 核至 `cfc0ae46`，均静审通过，已合 [#1247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1247) `e6772ebb`，未实测。基线 `15a8965d`，涉及 `stage/nameplates.ts`、`three/boot.ts` 名牌队列和 891 判据。保留 END-02 的样式与 END-03 的操作入口。
 
+G91 居民遮挡 · 12-30 10:17（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 认领主角贴身时的居民遮挡。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
+
 ## 当前六路认领
 
-[R2-INT-02](R2-STEPS-HOST.md#r2-int-02) · 12-30 10:16（UTC+8） · Codex 在 `fix/int02-preserve-readable-bags` 交 [BAG-META-A](WS-07-net-persist.md#仅保存任务时保留旧背包)。cold_review 与 session_review 静审通过 `11801552`，bench_review 核至 `65caa1a4` 通过。未执行测试。基线 `e6772ebb`。只碰 `server/src/db/repo.ts` 中原房纯元数据写前保护与 FND-304 判据。END-05 的 `room.ts`、冷开、私档与正式写权不动。
+[R2-INT-02](R2-STEPS-HOST.md#r2-int-02) · 12-30 10:16（UTC+8） · Codex 在 `fix/int02-preserve-readable-bags` 交 [BAG-META-A](WS-07-net-persist.md#仅保存任务时保留旧背包)，已合 [#1248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1248) `033df36f`。cold_review 与 session_review 静审通过 `11801552`，bench_review 核至 `65caa1a4` 通过。未执行测试。基线 `e6772ebb`。只碰 `server/src/db/repo.ts` 中原房纯元数据写前保护与 FND-304 判据。END-05 的 `room.ts`、冷开、私档与正式写权不动。
 
 **12-29 14:39（UTC+8）｜实际基线 `bc77db9e`（#1238，仅文档）：** 原 #711 本人主手/卸下/原基础攻击核心已完成六路源码联审，但共享原生驱动写入未获自动审核放行；原专档隔离/冷存的窄裁待定，六个新惰性源码尚未合入。原木剑的合法取得及本人丢拾另待裁，不能声称新档可取得木剑；退休同号冷名册候选仍未合入。六路继续排查已存在的原交易、原居民展示、原首砖账、原战斗瞄准与各区原地玩法缺口；仅候选或作者设计，不代表新业务授权、已合或验收。普通 R2 0/9、61/9、两整包暂停；未测试、构建、安装、启用或部署。
 
