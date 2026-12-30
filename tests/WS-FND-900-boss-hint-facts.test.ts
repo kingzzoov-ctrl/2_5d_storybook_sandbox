@@ -112,7 +112,7 @@ test('FND900-5 只补一份布丁的实际缺口，已有面粉和未磨小麦�
   ok(goal.hint.includes('还差 1 粒') && goal.hint.includes('再磨 2 份'), '只需再采一粒');
   ok(goal.milling.includes('共需小麦 4 粒') && goal.milling.includes('包中 3 粒'), '实包与缺口分列');
   ok(originalBoboPrepLines(view(partial)).includes(goal.milling), '手机备料页读同一份缺口');
-  const grain = { ...partial, [WHEAT]: 4 };
+  const grain = { ...partial, [WHEAT]: 4, [HONEY]: 5 };
   const mill = originalBoboPrepGoal(view(grain))!;
   ok(mill.hint.includes('搜 #163') && mill.hint.includes('留种'), '够磨时提示原配方和另留种');
   const recipe = searchCraftRows(grain, '#163');
