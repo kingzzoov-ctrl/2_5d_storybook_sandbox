@@ -107,6 +107,8 @@ G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:
 
 G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清主角) · 12-30 10:20（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 交居民前景处理，visit_review 静审通过 `401b6c9c`，已合 [#1249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1249) `c6911510`，未实测。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
 
+G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` 认领重连后的居民整表。基线 `82673ca5`，只改 `client/src/net/session.ts`、`tests/WS-12.test.ts` 和对应文档。保留 END-03 的界面和 END-06 的六步体验分工。
+
 ## 当前六路认领
 
 **12-30 17:30–17:33（UTC+8）｜实际主干 [#1261](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1261) `5691a1fe`（外部仅执行文档）：** 17:27 用户明确另批两项：仅云缆本人原空检具完整链（原迎风起步、借用、亲读双牌并手选形核验、湾灯、原台签回及归还同一检具、同档冷续作）；仅新本人 #711 木剑取得专档首次真入席沿用原七件（2 木、2 石、2 草、1 石斧）。不赠剑、不重复发放、不新增物资来源。六路 Dot 原生 GPT-6.2 Sol/Max 已实际开启云缆独占子项源码施工；不开放云缆真实货运、正式章、交通、公共入口或奖励，空检具不作背包物件。原木剑首包授权缺口已解决，但与潮盐18源码仍待 END-04/05 共享源实际交接及重锚独审；炼金待 END-03。普通 R2 0/9，编号 9/58，另3检查未勾，两整包暂停。本组无 Work/Codex、测试、构建、安装、启用、美术或部署。详见当前认领。
@@ -120,7 +122,7 @@ G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清�
 
 以下为 15:06 已交作者交接及其之前的历史快照，不表示现在施工。
 
-[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · 12-30 17:36（UTC+8） · Codex 在 `fix/cmb03-original-rack` 交[河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)。water_review 核 `2abc6ee2`、cold_review 核 `978ebcf8`、bench_review 核至 `93a5ada8` 均静审通过。未执行测试。基线 `c6911510`，同步至 `79468222`，限 `sim/r2_creek_beaver_shore.ts`、专用判据与文档。不改选线、回窝暂存、供水、工坊、数据库驱动和房间入口。
+[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · 12-30 17:36（UTC+8） · Codex 在 `fix/cmb03-original-rack` 交[河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)。water_review 核 `2abc6ee2`、cold_review 核 `978ebcf8`、bench_review 核至 `93a5ada8` 均静审通过，已合 [#1263](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1263) `82673ca5`。未执行测试。基线 `c6911510`，同步至 `79468222`，限 `sim/r2_creek_beaver_shore.ts`、专用判据与文档。不改选线、回窝暂存、供水、工坊、数据库驱动和房间入口。
 
 **12-30 15:13（UTC+8）｜实际 GitHub 主干 [#1259](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1259) `89b612ee`（仅文档）：** 潮盐原18源码目标已联审冻结，仍等真实共享源交接；未合运行源码。原本人 #711 主手/丢拾的窄批继续有效；取得候选首次入席却会真正发原普通七件（2木、2石、2草、1石斧），而此前只批原松木/#160/#502/#711及本人丢拾，不含新选档首入发料。真空包原松木需原生工具，旧石斧配方又需木石；未证另有已批原源。**取得层另持待裁**：是否只在该新本人木剑专档首次沿用原七件，或真空包且取得继续待审。不得因此重问/扩展原已批动作；无赠剑、无新开物资来源或权利。另云缆原空检具双牌、湾灯、原台签回及同一原检具归还、同档冷续作已经提出窄作者候选，待用户选择；原独立预览不暴露签后归具，空检具是原逻辑保管，不是真背包物件。未批不接，不含真实载荷/交通、物料/奖或正式章。任务计数保持 9/58 编号（另3提交检查）； ordinary R2 0/9，旧两个整包暂停。无本组测试/启用/上线或 Work/Codex。
 
