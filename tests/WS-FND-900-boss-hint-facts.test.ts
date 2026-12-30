@@ -135,10 +135,11 @@ test('FND900-5 只补一份布丁的实际缺口，已有面粉和未磨小麦�
 test('FND900-6 手机备料卡不借旧信息，入包后让给祭坛', () => {
   const live = { welcome: {}, bagFrame: {}, have: { [BERRY]: 19 }, siteKey: null, waiting: false };
   ok(originalBoboPrepGoal(live)!.hint.includes('还差 1 颗'), '甜莓只差一颗');
-  for (const change of [
+  const changes: Partial<OriginalBoboPrepView>[] = [
     { welcome: null }, { bagFrame: null }, { have: null }, { have: { [WHEAT]: -1 } },
     { have: { [HONEY]: 1.5 } }, { have: { [FLOUR]: Number.NaN } }, { have: { [PUDDING]: 1 } },
-  ]) eq(originalBoboPrepGoal({ ...live, ...change }), null, '旧包、坏数或已制好不再引导备料');
+  ];
+  for (const change of changes) eq(originalBoboPrepGoal({ ...live, ...change }), null, '旧包、坏数或已制好不再引导备料');
 });
 
 report('WS-FND-900');
