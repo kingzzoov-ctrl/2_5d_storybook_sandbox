@@ -346,7 +346,8 @@ test('FND521-6c update:别的面板展开 ⇒ 收起;背包变了件数跟着变
     /* 卡片子节点依次是 标题、终章手记行、正文…:手记行插在正文前面以后,正文是第 3 个。 */
     const firstRow = must(byId(r.root, 'npc_panel_card').children[2]!.children[0] ?? null, '正文第一行');
     r.panel.update();
-    eq(byId(r.root, 'npc_panel_card').children[2]!.children[0], firstRow, '背包没变 ⇒ 同一个节点(文字没变不碰 DOM)');
+    /* 这里要比对象本身:`eq` 是深比较,重画出的内容相同的新节点也会判等,拦不住「每帧都重画」。 */
+    ok(byId(r.root, 'npc_panel_card').children[2]!.children[0] === firstRow, '背包没变 ⇒ 同一个节点(文字没变不碰 DOM)');
 
     r.st.bag[101] = 5;
     r.panel.update();
