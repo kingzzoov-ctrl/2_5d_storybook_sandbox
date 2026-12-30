@@ -74,7 +74,7 @@ export interface ViewCard {
   centerY: number;
 }
 
-/** 挡住玩家时 Boss 与野怪的不透明度:看得见自己,也看得出对方还在。 */
+/** 挡住玩家时 Boss、原画野怪与居民的不透明度:看得见自己,也看得出对方还在。 */
 export const COVER_OPACITY = 0.45;
 
 /** `front` 是否盖在 `back` 上:不比它远,且画面上两块矩形相交。 */

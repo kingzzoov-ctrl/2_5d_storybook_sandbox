@@ -108,4 +108,78 @@ test('FND890-6 接线:原画层排在特效层收尾之后,图拷进构建产物
   ok(vite.includes("copyArtDirPlugin('actor'"), '构建应拷 assets/actor');
 });
 
+test('FND890-7 贴身谈话只淡化挡住本人的居民，换图与主角隐去后逐帧重算', () => {
+  const me = sprite(0, 0);
+  const carpenter = sprite(0, 1);
+  const neighbor = sprite(0, -1);
+  const hidden = sprite(0, 2);
+  const atlas = carpenter.material;
+  neighbor.material = atlas;
+  hidden.material = atlas;
+  hidden.visible = false;
+  const residents = new Map([['carpenter', carpenter], ['neighbor', neighbor], ['hidden', hidden]]);
+  const localFx = createSpriteFx();
+  const localArt = createActorArtLayer({ character: 2, mob: 2, boss: 4 });
+  const tick = () => {
+    localFx.beginFrame();
+    for (const [id, sp] of residents) {
+      if (sp.visible) localFx.step('npc:' + id, sp, sp.position.x, sp.position.y, Number.NaN, 0, 0.016);
+    }
+    localFx.endFrame();
+    localArt.step(me, '', new Map(), new Map(), camera, tint, residents);
+  };
+  tick();
+  eq(carpenter.material.opacity, COVER_OPACITY, '图集居民挡在前面');
+  eq(neighbor.material.opacity, 1, '同款居民在身后');
+  eq(atlas.opacity, 1, '隐藏居民没有克隆，不可污染共享图集');
+  const art = new THREE.SpriteMaterial({ transparent: true });
+  carpenter.material = art;
+  tick();
+  eq(carpenter.material.opacity, COVER_OPACITY, '异步换成原画仍遮挡');
+  eq(art.opacity, 1, '原画缓存原样');
+  me.visible = false;
+  tick();
+  eq(carpenter.material.opacity, 1, '主角隐藏时还原');
+  me.visible = true;
+  tick();
+  eq(carpenter.material.opacity, COVER_OPACITY, '主角重新出现');
+  carpenter.position.x = 6;
+  tick();
+  eq(carpenter.material.opacity, 1, '居民走开时还原');
+  localFx.dispose();
+  localArt.dispose();
+});
+
+test('FND890-8 居民在本帧滑动与材质克隆之后才参加遮挡计算', () => {
+  const boot = readFileSync(new URL('../client/src/three/boot.ts', import.meta.url), 'utf8');
+  const start = boot.indexOf('const endSpriteFx =');
+  const moved = boot.indexOf('glideNpcInto(shown, n.x, n.y, frameDtSec)', start);
+  const cloned = boot.indexOf('spriteFx.step(`npc:${n.id}`', moved);
+  const end = boot.indexOf('spriteFx.endFrame()', cloned);
+  const applied = boot.indexOf('actorArt.step(playerMarker, authority.localPlayerId, entitySprites, bossSprites, camera, propTint, npcSprites)', end);
+  ok(start >= 0 && moved > start && cloned > moved && end > cloned && applied > end, '使用同帧居民和相机');
+});
+
+test('FND890-9 主角换图当帧立即按新宽度判断居民遮挡', () => {
+  const me = sprite(0, 0);
+  const resident = sprite(1.9, 1);
+  const localFx = createSpriteFx();
+  const localArt = createActorArtLayer({ character: 2, mob: 2, boss: 4 });
+  const tick = () => {
+    localFx.beginFrame();
+    localFx.step('local-player:self', me, 0, 0, Number.NaN, 0, 0.016);
+    localFx.step('npc:postman', resident, 1.9, 0, Number.NaN, 0, 0.016);
+    localFx.endFrame();
+    localArt.step(me, 'me', new Map(), new Map(), camera, tint, new Map([['postman', resident]]));
+  };
+  tick();
+  eq(me.scale.x, 1, '原画首次请求暂用图集');
+  eq(resident.material.opacity, 1, '旧宽度不相交');
+  tick();
+  ok(me.userData.dressed === true && me.scale.x > 3, '原画换上');
+  eq(resident.material.opacity, COVER_OPACITY, '换上原画的这一帧已经相交');
+  localFx.dispose();
+  localArt.dispose();
+});
+
 report('WS-FND-890');
