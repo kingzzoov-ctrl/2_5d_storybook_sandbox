@@ -502,5 +502,84 @@ test('FND304-10 存档写口读 users 行也失败:整个存档失败(不写坏�
   } finally { r.shutdown([u]); processDies(r.roomId, [u]); }
 });
 
+test('FND304-11 只导出任务时，旧包无法无损重写就保留整行，不把跳过算成落库', () => {
+  const db = openDb(freshDbPath());
+  try {
+    const originals = [
+      '{"130":"2","$v":1,"$total":2}', // 旧的十进制字符串保护
+      '{"130":2,"$v":1,"$total":0}', // 明细有货但总量为零
+      '{"130":2,"$v":1,"$total":2,"extension":{"future":true}}',
+      '{ "130":2, "$v":1, "$total":2 }',
+      '{"0130":1,"130":2,"$v":1,"$total":3}',
+      '{"130":1,"130":2,"$v":1,"$total":2}',
+      '{"$v":1,"$total":0,"extension":"keep"}',
+      '{"$v":99,"$total":0}', '{"$v":1,"130":{"toString":1}}', '{坏',
+    ];
+    const batch = new Map<string, repo.PlayerLedgerSnapshot>();
+    const add = (u: string, raw: string, synthetic = true) => {
+      seedUser(db, u, raw);
+      const ledger = { counts: new Map<number, number>(), total: 0, quests: { [ALCH_QUEST]: 1 }, mainline: 2 };
+      if (synthetic) repo.markRoomAssetMetadataLedger(db, u, ledger);
+      batch.set(u, ledger);
+    };
+    originals.forEach((raw, i) => add('guard' + i, raw));
+    add('canonical', '{"130":2,"$v":1,"$total":2}');
+    add('newcomer', '{}');
+    add('empty', '{"$v":1,"$total":0}');
+    add('spent', '{"130":2,"$v":1,"$total":2}', false);
+    const observed: string[] = [];
+    const result = repo.savePlayerLedgers(db, batch, T0 + 10, u => observed.push(u));
+    eq(result, { saved: 4, skipped: originals.length, rows: 4, dropped: 0 }, '同批逐人计数');
+    eq(observed, ['spent'], '只有真实背包写入触发观察');
+    originals.forEach((raw, i) => eq(rowOf(db, 'guard' + i), raw, '保原字节 ' + i));
+    const empty = `{"$v":1,"$total":0,"$q":{"${ALCH_QUEST}":1},"$m":2}`;
+    for (const u of ['newcomer', 'empty', 'spent']) eq(rowOf(db, u), empty, u + ' 不复活旧物');
+    eq(rowOf(db, 'canonical'), `{"130":2,"$v":1,"$total":2,"$q":{"${ALCH_QUEST}":1},"$m":2}`,
+      '规范旧包保留明细，仍写入新进度');
+  } finally { db.close(); }
+});
+
+test('FND304-12 纯元数据来源与目标库、玩家或导出内容不一致时不得当作普通背包', () => {
+  const db = openDb(freshDbPath()), other = openDb(freshDbPath());
+  try {
+    const original = '{"130":2,"$v":1,"$total":2}';
+    const batch = new Map<string, repo.PlayerLedgerSnapshot>();
+    for (const u of ['wrongDb', 'wrongUser', 'changedItems', 'changedTotal']) {
+      seedUser(db, u, original);
+      const ledger = { counts: new Map<number, number>(), total: 0, mainline: 2 };
+      repo.markRoomAssetMetadataLedger(u === 'wrongDb' ? other : db, u === 'wrongUser' ? 'other' : u, ledger);
+      if (u === 'changedItems') ledger.counts.set(130, 1);
+      if (u === 'changedTotal') ledger.total = 1;
+      batch.set(u, ledger);
+    }
+    eq(repo.savePlayerLedgers(db, batch, T0), { saved: 0, skipped: 4, rows: 0, dropped: 0 }, '拒绝换源');
+    for (const u of batch.keys()) eq(rowOf(db, u), original, u + ' 保留旧行');
+  } finally { other.close(); db.close(); }
+});
+
+test('FND304-13 背包首读失败但读到了差事，房间长短保存均不抹掉有物品的漂移账', () => {
+  const path = freshDbPath(), u = 'q304_meta';
+  processA(path, { [u]: 'accept' }); // 已登记起始包，不以新手赠品构造热账
+  const { r, fault } = processB(path, [u]);
+  const raw = `{"130":2,"$v":1,"$total":0,"$q":{"${ALCH_QUEST}":1}}`;
+  try {
+    seedUser(r.db, u, raw);
+    fault.frames = ['restorePlayerLedgerWithSource'];
+    r.join(u);
+    ok(r.rt.lastLedgerError?.includes('模拟差事账读库失败'), '仅背包首读失败');
+    eq(r.rt.exportPlayerLedgers().get(u)?.quests?.[ALCH_QUEST], 1, '实际导出任务进度');
+    eq(r.bag(u), {}, '无热物料');
+    fault.ids.clear();
+    eq(r.rt.saveLedgerTrackNow('manual'), true, '短保存整体成功');
+    eq(r.rt.lastLedgerTrackReport?.ledgerSkipped, 1, '本人库存跳过');
+    eq(r.rt.lastLedgerTrackReport?.ledgerSaved, 0, '没有虚报写入');
+    eq(rowOf(r.db, u), raw, '短保存保留原行');
+    eq(r.rt.saveWorldNow('manual'), true, '长保存整体成功');
+    eq(r.rt.lastSaveReport?.ledgerSaved, 0, '没有虚报长保存写入');
+    eq(rowOf(r.db, u), raw, '长保存保留原行');
+    eq(r.bag(u), {}, '保存没有将冷物品补进背包');
+  } finally { r.shutdown([u]); processDies(r.roomId, [u]); }
+});
+
 rmSync(TMP_ROOT, { recursive: true, force: true });
 report('WS-FND-304');
