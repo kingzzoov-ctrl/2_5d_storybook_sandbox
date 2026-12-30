@@ -48,7 +48,7 @@ export function clearMainlineY(
   cx: number, y: number, w: number, h: number,
   card: { left: number; right: number; top: number; bottom: number } | undefined,
   placed: readonly { l: number; r: number; t: number; b: number }[],
-  bottomLimit: number,
+  bottomLimit: number, preferAbove = false,
 ): number | null {
   if (!card || card.right <= card.left || card.bottom <= card.top) return y;
   // DOM 的 offsetWidth/Height 与 transform 各有一次取整，边界留 1px 余量。
@@ -57,7 +57,7 @@ export function clearMainlineY(
   if (r <= card.left || l >= card.right || y + 1 <= card.top || y - h - 1 >= card.bottom) return y;
 
   // 每次只越过真正挡住本列的一块牌，单向走，至多跨过 placed.length 块。
-  for (const below of [true, false]) {
+  for (const below of [!preferAbove, preferAbove]) {
     let next = below ? Math.ceil(card.bottom) + 4 + h : Math.floor(card.top) - 4;
     for (let i = 0; i <= placed.length && next <= bottomLimit && next >= h; i++) {
       const blocker = placed.find(p => l < p.r && r > p.l && next - h - 1 < p.b && next + 1 > p.t);
@@ -74,14 +74,23 @@ export function clearHudY(
   cx: number, y: number, w: number, h: number,
   cards: readonly { left: number; right: number; top: number; bottom: number }[],
   placed: readonly PlateBox[],
-  bottomLimit: number,
+  bottomLimit: number, residentAvoid?: PlateBox,
 ): number | null {
   const blockers = [...placed, ...cards.map((c) => ({ l: c.left, r: c.right, t: c.top, b: c.bottom }))];
+  // G92. A resident name can land on the local player even after clearing
+  // the interface. Keep the body out of the shared stack for other kinds.
+  if (residentAvoid) blockers.push(residentAvoid);
   let next = y;
   for (const card of cards) {
     const moved = clearMainlineY(cx, next, w, h, card, blockers, bottomLimit);
     if (moved === null) return null;
     next = moved;
+  }
+  if (residentAvoid) {
+    const { l: left, r: right, t: top, b: bottom } = residentAvoid;
+    // Prefer an overhead label, then try below the feet, avoiding the
+    // mainline, HUD and previously placed names in either direction.
+    return clearMainlineY(cx, next, w, h, { left, right, top, bottom }, blockers, bottomLimit, true);
   }
   return next;
 }

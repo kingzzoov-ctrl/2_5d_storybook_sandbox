@@ -1438,7 +1438,7 @@ export function boot(container: HTMLElement): BootHandle {
   /** 本帧牌子允许出现的最低屏幕 y(快捷栏上沿);没有快捷栏 ⇒ 屏幕底。 */
   let nameplateBottomLimit = Number.POSITIVE_INFINITY;
   /** 本帧要摆的牌子;摆完统一做一次「防重叠 + 夹进屏幕」。 */
-  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean; mob: boolean }[] = [];
+  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; npc: boolean; me: boolean; mob: boolean }[] = [];
   /**
    * 摆一块牌:返回「这一块是否真的进了本帧队列」(不在屏幕内 / 落在快捷栏后面 / 立牌不可见 ⇒ `false`)。
    * ★ WS-FND-331:怪牌的封顶按这个返回值数,被挡掉的候选不占名额,由下一只更近的补上。
@@ -1499,7 +1499,7 @@ export function boot(container: HTMLElement): BootHandle {
     }
     el.style.display = 'block';
     nameplateSeen.add(key);
-    nameplateQueue.push({ el, x, y, me: kind === 'me', mob: isMob });
+    nameplateQueue.push({ el, x, y, npc: kind === 'npc', me: kind === 'me', mob: isMob });
     return true;
   };
   /** 怪立牌的格坐标(复用同一个草稿对象,`planMobPlates` 读完 x / y 就丢引用):没有立牌 / 不可见 ⇒ `null`(不画,不猜位置)。 */
@@ -1576,6 +1576,7 @@ export function boot(container: HTMLElement): BootHandle {
     }
     /* 防重叠 + 夹进屏幕:「你」先摆、位置不动;其余的牌子压到已摆的牌子上就往上错开一格,
        横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。
+       居民名牌单独避开主角的身体，不修改前面牌子的落点。
        怪牌另外还要让开主角的身体(WS-FND-891):怪牌排在队尾,摆第一块之前把主角身体算作已占,别的牌子不受影响。 */
     nameplateQueue.sort((a, b) => Number(b.me) - Number(a.me));
     const hudCards = hudCardRects(mainlineRect);
@@ -1594,8 +1595,15 @@ export function boot(container: HTMLElement): BootHandle {
         continue;
       }
       y = clearY;
-      const hudY = clearHudY(cx, y, w, h, hudCards, placed, nameplateBottomLimit);
-      if (hudY === null) { q.el.style.transform = 'translate(-110%,-110%)'; continue; }
+      const hudY = q.npc && meBody !== null
+        ? clearHudY(cx, y, w, h, hudCards, placed, Math.min(window.innerHeight, nameplateBottomLimit), meBody)
+        : clearHudY(cx, y, w, h, hudCards, placed, nameplateBottomLimit);
+      // The projection has an off-screen margin. A stacked resident can
+      // also end up above the viewport without touching a single HUD card.
+      if (hudY === null || (q.npc && (hudY < h || hudY > window.innerHeight))) {
+        q.el.style.transform = 'translate(-110%,-110%)';
+        continue;
+      }
       y = hudY;
       q.el.style.zIndex = q.me ? '2' : '1';
       q.el.style.transform = `translate(${Math.round(cx)}px,${Math.round(y)}px) translate(-50%,-100%)`;

@@ -100,7 +100,9 @@
 | END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 阻塞：等用户决定 | — | — | — | 12-30 09:22 |
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
 
-END-07 补充工作 · 12-30 09:36（UTC+8） · Codex 在 `fix/orphan-summary-accuracy` 处理审计报告中未登记项仍被称为全部登记的问题。仅限报告文案与对应反例。三项分类仍待裁决，不调整登记表、严格模式、计数或退出码。
+END-07 报告纠错 · [#1246](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1246) 已合 `15a8965d`。仅修正文案并补反例。三项分类仍待裁决，登记表、严格模式、计数和退出码未改。
+
+G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:10（UTC+8） · Codex 在 `fix/g92-resident-plates` 交主角身体避让，visit_review 核至 `494e2f3b`，bench_review 核至 `cfc0ae46`，均静审通过，未实测。基线 `15a8965d`，涉及 `stage/nameplates.ts`、`three/boot.ts` 名牌队列和 891 判据。保留 END-02 的样式与 END-03 的操作入口。
 
 ## 当前六路认领
 
