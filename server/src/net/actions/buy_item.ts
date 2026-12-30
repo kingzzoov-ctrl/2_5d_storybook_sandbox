@@ -50,6 +50,7 @@ import { bindItemSource, missingItemReadPort, ownedItemCount, unbindItemSource }
 import type { ActionOutcome } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 import { listable, readStorefrontRequest, storefrontCatalog } from '../../systems/depot.ts';
+import { SETTLEMENT_ROOMS, settleKeyOf } from '../../systems/idempotency.ts';
 
 export interface StorefrontActionContext {
   /** Server-injected for exactly this request from the current ordinary WS seat. */
@@ -57,11 +58,20 @@ export interface StorefrontActionContext {
 }
 
 type LegacyBuyHold = (state: ActionContext['state']) => boolean;
+type LegacyBuyColdReplay = (state: ActionContext['state'], actorId: string, key: string,
+  itemId:number,qty:number,charge:number,coins:number) => number | null;
 const ordinaryV1LegacyBuyHold = new WeakMap<object, LegacyBuyHold>();
+const ordinaryV1LegacyBuyColdReplay = new WeakMap<object, LegacyBuyColdReplay>();
 
-/** Installed by the native ordinary overworld owner; never a storefront admission. */
-export function bindOrdinaryV1LegacyBuyHold(host: object, read: LegacyBuyHold): void {
-  if (!ordinaryV1LegacyBuyHold.has(host)) ordinaryV1LegacyBuyHold.set(host, read);
+/** Installed by the native ordinary overworld owner; never a storefront admission.
+ * Only the existing positive cold source, with an exact old forward fit
+ * and inverse refund overflow, supplies the optional negative read for a
+ * legacy explicit order. No new order, claim or receipt is minted. */
+export function bindOrdinaryV1LegacyBuyHold(host: object, read: LegacyBuyHold, coldReplay?: LegacyBuyColdReplay): void {
+  if (!ordinaryV1LegacyBuyHold.has(host)) {
+    ordinaryV1LegacyBuyHold.set(host, read);
+    if (coldReplay !== undefined) ordinaryV1LegacyBuyColdReplay.set(host, coldReplay);
+  }
 }
 
 /**
@@ -307,6 +317,27 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
 
   if (storeBuy !== null && admitted?.() !== true) {
     return { ok: false, kind: 'PERMISSION', reason: '当前摊位席位已变更' };
+  }
+
+  // The old legacy global buyOnce key loses when its real retained cold
+  // settlement is still present. Protect only the original exact case
+  // where forward AC would fit but inverse AC would overflow. Never turn
+  // the retained value (old cost) into a time or actor/item receipt.
+  // A tagged, legal new, generated or otherwise unconfirmed path stays old.
+  if (storefront === null && givenOrderId !== null && itemId!==COIN_ITEM_ID &&
+      Number.isSafeInteger(itemId)&&Number.isSafeInteger(coins)&&
+      Number.isSafeInteger(qty)&&Number.isSafeInteger(charge)) {
+    const key = settleKeyOf(SETTLEMENT_ROOMS.CLOUD_DEPOT, { kind: 'ORDER', orderId: givenOrderId });
+    const at = key === null ? null : ordinaryV1LegacyBuyColdReplay.get(host)?.(ctx.state,ctx.actorId,key,itemId,qty,charge,coins)??null;
+    if (at !== null && Number.isSafeInteger(at) && at > 0) {
+      // Verified original forward fit: the old legacy path would reach
+      // its per-tick sequence increment for *every* explicit order, too.
+      // Keep that same bookkeeping; no source, debit, refund or sale.
+      const tick=tickOf(ctx);
+      nextOrderSeq(seqBucketOf(ctx,tick),itemId);
+      return { ok: false, kind: 'INVALID',
+        reason: '该订单号已处理过，且当前背包已超容量。本次未扣币、未发货，无需退款。请先核对背包，不要重复购买。' };
+    }
   }
   /* 6 收货并扣币,**同一批**(`applyInventory` 整批放行或整批拒 ⇒ 要么都变、要么都不变)。
      产出侧(货 +qty)必须先铸**绑定凭证**,否则按「凭空产出」拒;币是负 delta,不需要凭证。 */
