@@ -104,9 +104,11 @@ END-07 报告纠错 · [#1246](https://github.com/kingzzoov-ctrl/2_5d_storybook_
 
 G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:10（UTC+8） · Codex 在 `fix/g92-resident-plates` 交主角身体避让，visit_review 核至 `494e2f3b`，bench_review 核至 `cfc0ae46`，均静审通过，已合 [#1247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1247) `e6772ebb`，未实测。基线 `15a8965d`，涉及 `stage/nameplates.ts`、`three/boot.ts` 名牌队列和 891 判据。保留 END-02 的样式与 END-03 的操作入口。
 
-G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清主角) · 12-30 10:20（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 交居民前景处理，visit_review 静审通过 `401b6c9c`，未实测。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
+G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清主角) · 12-30 10:20（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 交居民前景处理，visit_review 静审通过 `401b6c9c`，已合 [#1249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1249) `c6911510`，未实测。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
 
 ## 当前六路认领
+
+[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · 12-30 10:23（UTC+8） · Codex 在 `fix/cmb03-original-rack` 认领河狸 TAKE 和 TURN 到站时核同批两板一绳。基线 `c6911510`，限 `sim/r2_creek_beaver_shore.ts`、专用判据与文档。不改选线、回窝暂存、供水、工坊、数据库驱动和房间入口。
 
 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) · 12-30 10:16（UTC+8） · Codex 在 `fix/int02-preserve-readable-bags` 交 [BAG-META-A](WS-07-net-persist.md#仅保存任务时保留旧背包)，已合 [#1248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1248) `033df36f`。cold_review 与 session_review 静审通过 `11801552`，bench_review 核至 `65caa1a4` 通过。未执行测试。基线 `e6772ebb`。只碰 `server/src/db/repo.ts` 中原房纯元数据写前保护与 FND-304 判据。END-05 的 `room.ts`、冷开、私档与正式写权不动。
 
