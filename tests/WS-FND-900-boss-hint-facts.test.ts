@@ -8,6 +8,9 @@ import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { ITEM_BY_ID } from '../shared/constants/items.ts';
 import { SPAWN_POINT, overworld, overworldCell, walkableFrom } from '../shared/world/overworld.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
+import { originalBoboPrepGoal, originalBoboPrepLines, originalBoboPrepRequest,
+  type OriginalBoboPrepView } from '../client/src/ui/original_bobo_prep.ts';
+import { searchCraftRows } from '../client/src/ui/craft_panel.ts';
 import { planMainlineHud } from '../client/src/ui/mainline_hud.ts';
 import { assemble } from '../server/src/index.ts';
 import { fixedClock } from '../server/src/net/anticheat.ts';
@@ -98,6 +101,45 @@ test('FND900-4 ★ 从镇子看,三样原料最近处都在右下,祭坛最近�
   }
   const altar = nearestAngle(ALTAR_OBJ);
   ok(Math.abs(altar) <= 22.5, `祭坛最近处角度 ${altar}`);
+});
+
+test('FND900-5 只补一份布丁的实际缺口，已有面粉和未磨小麦分别计数', () => {
+  const view = (have: Record<string, number>): OriginalBoboPrepView =>
+    ({ welcome: {}, bagFrame: {}, have, siteKey: null, waiting: false });
+  const partial = { [BERRY]: 20, [FLOUR]: 3, [WHEAT]: 3 };
+  const goal = originalBoboPrepGoal(view(partial))!;
+  eq(need(PUDDING, FLOUR) - partial[FLOUR], 2, '确实还差两份面粉');
+  ok(goal.hint.includes('还差 1 粒') && goal.hint.includes('再磨 2 份'), '只需再采一粒');
+  ok(goal.milling.includes('共需小麦 4 粒') && goal.milling.includes('包中 3 粒'), '实包与缺口分列');
+  ok(originalBoboPrepLines(view(partial)).includes(goal.milling), '手机备料页读同一份缺口');
+  const grain = { ...partial, [WHEAT]: 4, [HONEY]: 5 };
+  const mill = originalBoboPrepGoal(view(grain))!;
+  ok(mill.hint.includes('搜 #163') && mill.hint.includes('留种'), '够磨时提示原配方和另留种');
+  const recipe = searchCraftRows(grain, '#163');
+  eq(recipe.length, 1, '实际搜索只出面粉');
+  ok(recipe[0]!.craftable && recipe[0]!.itemId === FLOUR, '普通合成页匹配');
+  eq(originalBoboPrepRequest({ ...view(grain), siteKey: 'oven' }), null, '不能拿四粒小麦直接做布丁');
+  const honey = originalBoboPrepGoal(view({ [BERRY]: 20, [FLOUR]: 5, [HONEY]: 3 }))!;
+  ok(honey.hint.includes('还差 2 份') && honey.milling.includes('不必再磨'), '足粉只找缺的蜂蜜');
+  const ready = view({ [BERRY]: 21, [HONEY]: 5, [FLOUR]: 5 });
+  ok(originalBoboPrepGoal(ready)!.hint.includes('281,387'), '齐料但未在原炉');
+  eq(originalBoboPrepRequest(ready), null, '提示不代替脚位');
+  const onSite = { ...ready, siteKey: 'oven' };
+  ok(originalBoboPrepGoal(onSite)!.hint.includes('尝试') && originalBoboPrepRequest(onSite)?.itemId === PUDDING,
+    '原炉本人备料页仍只尝试制作一份');
+  const waiting = { ...onSite, waiting: true };
+  ok(originalBoboPrepGoal(waiting)!.hint.includes('待确认'), '未确认不能当作入包');
+  eq(originalBoboPrepRequest(waiting), null, '原按钮不重发');
+});
+
+test('FND900-6 手机备料卡不借旧信息，入包后让给祭坛', () => {
+  const live = { welcome: {}, bagFrame: {}, have: { [BERRY]: 19 }, siteKey: null, waiting: false };
+  ok(originalBoboPrepGoal(live)!.hint.includes('还差 1 颗'), '甜莓只差一颗');
+  const changes: Partial<OriginalBoboPrepView>[] = [
+    { welcome: null }, { bagFrame: null }, { have: null }, { have: { [WHEAT]: -1 } },
+    { have: { [HONEY]: 1.5 } }, { have: { [FLOUR]: Number.NaN } }, { have: { [PUDDING]: 1 } },
+  ];
+  for (const change of changes) eq(originalBoboPrepGoal({ ...live, ...change }), null, '旧包、坏数或已制好不再引导备料');
 });
 
 report('WS-FND-900');
