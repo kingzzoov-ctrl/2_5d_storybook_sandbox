@@ -50,6 +50,8 @@ class FakeEl {
   get textContent(): string { return this.text; }
   set textContent(v: string) { this.text = v; if (v === '') this.children = []; }
   append(...cs: FakeEl[]): void { for (const c of cs) this.appendChild(c); }
+  /* 面板给终章手记行设 role="status";真元素自带这个方法,假元素补一个空实现,本套不断言属性。 */
+  setAttribute(_name: string, _value: string): void { /* 不记 */ }
   appendChild(c: FakeEl): FakeEl { c.parent = this; this.children.push(c); return c; }
   addEventListener(type: string, fn: (ev: Ev) => void): void {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
@@ -341,14 +343,15 @@ test('FND521-6c update:别的面板展开 ⇒ 收起;背包变了件数跟着变
     eq(r.panel.isOpen(), false, '没开着的 update 什么都不做');
 
     r.panel.onTalk(withQuest({ have: 0 }));
-    const firstRow = must(byId(r.root, 'npc_panel_card').children[1]!.children[0] ?? null, '正文第一行');
+    /* 卡片子节点依次是 标题、终章手记行、正文…:手记行插在正文前面以后,正文是第 3 个。 */
+    const firstRow = must(byId(r.root, 'npc_panel_card').children[2]!.children[0] ?? null, '正文第一行');
     r.panel.update();
-    eq(byId(r.root, 'npc_panel_card').children[1]!.children[0], firstRow, '背包没变 ⇒ 同一个节点(文字没变不碰 DOM)');
+    eq(byId(r.root, 'npc_panel_card').children[2]!.children[0], firstRow, '背包没变 ⇒ 同一个节点(文字没变不碰 DOM)');
 
     r.st.bag[101] = 5;
     r.panel.update();
     ok(r.card.allText().includes('进度:5/5 暖松原木') && r.card.allText().includes('够了'), `背包变了面板同帧跟着变:${r.card.allText()}`);
-    ok(byId(r.root, 'npc_panel_card').children[1]!.children[0] !== firstRow, '内容变了才重画');
+    ok(byId(r.root, 'npc_panel_card').children[2]!.children[0] !== firstRow, '内容变了才重画');
 
     r.st.others = true;
     r.panel.update();
