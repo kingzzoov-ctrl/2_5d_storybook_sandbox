@@ -107,7 +107,7 @@ G92 [居民名牌避让](WS-09-client-render.md#居民名牌避让) · 12-30 10:
 
 G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清主角) · 12-30 10:20（UTC+8） · Codex 在 `fix/g91-resident-occlusion` 交居民前景处理，visit_review 静审通过 `401b6c9c`，已合 [#1249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1249) `c6911510`，未实测。基线 `033df36f`。只动 `three/boot.ts`、`three/sprite_fx_layer.ts`、`stage/actor_art.ts` 和 890 判据。不动居民移动、谈话、END-02 样式及 END-03 触屏入口。
 
-G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` 认领重连后的居民整表。基线 `82673ca5`，只改 `client/src/net/session.ts`、`tests/WS-12.test.ts` 和对应文档。保留 END-03 的界面和 END-06 的六步体验分工。
+G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` 认领重连后的居民整表与首次对时。基线 `82673ca5`，只改 `client/src/net/session.ts`、`tests/WS-12.test.ts` 和对应文档。保留 END-03 的界面和 END-06 的六步体验分工。
 
 ## 当前六路认领
 

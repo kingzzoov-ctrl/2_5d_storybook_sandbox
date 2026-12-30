@@ -305,6 +305,7 @@ export interface SessionEvents {
    * 地形是**分批**、会重复下发的;NPC 表每次收到都是**整表**
    * (不是增量,客户端不需要合并 —— 合并两份表只会多出一个漂移点)。
    * ★ WS-FND-222:主世界的居民会走动,服务端在位置变了时还会发更新帧(最多 5Hz,内容不变不发),
+   * 只接收当前打开连接的表，握手前可预览。交谈另查 npcActionView。
    * 它与握手那一帧走**同一个标签**、同样进 `applyNpcFrame` → 本回调,调用方整表替换 `npcList`。
    * 「握手后一次性的静态表」只对默认世界 / 设计图世界成立(位置不会变 ⇒ 更新帧一帧都不会发)。
    */
@@ -1125,6 +1126,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * **出声**,但**不**算 `droppedFrames` 那个"载荷形态不对"的计数器)。
    */
   const npcFrameReceiverFor = (source: WebSocketLike) => (payload: Uint8Array): void => {
+    // 显示端整表替换，旧连接的迟到帧不能把居民画回原位或覆盖本次诊断。
+    if (!isCurrentOpenSocket(source)) return;
     const d = tryDecodeNpcFrame(payload);
     if (d.error !== null) {
       lastNpcError = d.error;
@@ -1134,7 +1137,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     npcFrames += 1;
     const room = ordinaryRoomOf(source);
     if (room !== null) {
-      // 保留这个解码数组本身，旧 socket 或预显只走原绘制口。
+      // 保留这个解码数组本身，当前连接在 welcome 前的表只走绘制口。
       const prior = publishedNpcAction;
       const welcome = prior !== null && prior.room === room ? prior.view.welcome : Object.freeze({});
       publishedNpcAction = { room, view: Object.freeze({ welcome, npcs: d.npcs }) };
@@ -1320,6 +1323,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * (下一个好帧仍是这条连接的第一帧)。
    */
   const applyClockFrame = (source:WebSocketLike,raw:ClockFrame,nativeMessage:boolean): void => {
+    // 旧连接的钟点不能消耗新连接第一次对时的机会。
+    if (!isCurrentOpenSocket(source)) return;
     const hour = parseClockFrame(raw);
     if (hour === null) {
       opts.events.onDrop?.('钟点帧解码失败:形状不对(整帧丢弃)');
