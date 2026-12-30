@@ -614,7 +614,7 @@ const registeredNotMeasured = [...ORPHAN_KNOWN.keys()].filter(
   (rel) => !measuredFiles.has(rel) && !unreachableRegistered.includes(rel),
 );
 
-console.log('\n══ 生产零引用审计(测试专用模块)══\n');
+console.log('\n══ 生产零引用审计(扫描生产与测试目录，不含脚本目录)══\n');
 console.log(`  生产文件 ${prodFiles.length} / 测试文件 ${testFiles.length}`);
 console.log(`  实测 orphan:${found.length} 个 / ${totalLines} 行`);
 console.log(`  真死文件(生产 0 **且** 测试 0):${dead.length} 个`);
@@ -639,7 +639,7 @@ if (dead.length > 0) {
   for (const x of dead) {
     const reg = ORPHAN_KNOWN.has(x.file);
     console.log(`  ${reg ? '登记' : ' !  '} ${x.file.padEnd(48)} ${String(x.lines).padStart(4)} 行`
-      + `${reg ? '  ⚠ 登记理由称「测试专用」,实测无任何引用者' : '  未登记'}`);
+      + `${reg ? '  生产与测试目录均未引用，脚本入口另核' : '  未登记'}`);
   }
   console.log('\n  → 处置:接线,或从内容里删除,或(若确属门禁专属)另立 gate-only 类别;');
   console.log('    绝不能把「没人用」记成「测试专用」。');
@@ -672,9 +672,13 @@ if (unlistedDead.length > 0) {
 if (!failed) {
   /* ⚠️ 这里**不许**再写常量。旧版硬写「0 处失真」——
      它正好在「实测 9 / 登记 10」的那一轮里印出「0 处失真」。 */
-  console.log(`\n  ✓ 生产零引用审计通过(${found.length} 个实测 orphan(全部已登记)`
-    + ` / ${dead.length} 个死文件(其中 ${dead.filter((x) => ORPHAN_KNOWN.has(x.file)).length} 个已登记)`
-    + ` / 登记 ${ORPHAN_KNOWN.size} 条 / 失真 ${stale.length + registeredNotMeasured.length} 处)`);
+  // Report mode keeps its zero exit on missing registrations. It must
+  // still surface both counts, even when no registered entry is stale.
+  const missing = unlisted.length + unlistedDead.length;
+  const summary = missing > 0 ? `⚠ 生产零引用审计有 ${missing} 项未登记` : '✓ 生产零引用审计通过';
+  console.log(`\n  ${summary}（有测试引用 ${found.length} 个，未登记 ${unlisted.length} 个`
+    + ` / 无测试引用 ${dead.length} 个，未登记 ${unlistedDead.length} 个`
+    + ` / 登记 ${ORPHAN_KNOWN.size} 条 / 登记失真 ${stale.length + registeredNotMeasured.length} 处）`);
 }
 
 /* ── 机读出口:给 `count-audit.ts` 做「登记 ↔ 实测」互校用 ──

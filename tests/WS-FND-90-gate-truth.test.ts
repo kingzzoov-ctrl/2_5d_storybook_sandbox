@@ -314,6 +314,48 @@ test('FND90-7 互校有牙(注入):实测归不进登记时必须报出来,不�
       parsed.measured + parsed.dead !== parsed.registered,
       '★ 互校必须暴露「登记非零 / 实测 0」的差额(修复前这组数字从不互相校验)',
     );
+
+    // Also cover report mode with a valid registry and one missing file
+    // in each category. A successful process is not proof of registration.
+    const audit = join(fakeOrphan, 'scripts', 'orphan-audit.ts');
+    const src = readFileSync(audit, 'utf8');
+    const start = src.indexOf('export const ORPHAN_KNOWN');
+    const end = src.indexOf(']);', start);
+    if (start < 0 || end < start) throw new Error('无法构造独立登记样本');
+    writeFileSync(audit, src.slice(0, start) + [
+      'export const ORPHAN_KNOWN = new Map<string, string>([',
+      "  ['server/src/sim/registered.ts', 'fixture with a reason'],", '',
+    ].join('\n') + src.slice(end), 'utf8');
+    mkdirSync(join(fakeOrphan, 'tests'), { recursive: true });
+    const moduleFile = (name: string) => writeFileSync(
+      join(fakeOrphan, 'server', 'src', 'sim', name + '.ts'), 'export const value = 1;\n', 'utf8');
+    moduleFile('registered');
+    const clean = run(fakeOrphan, ['scripts/orphan-audit.ts']);
+    eq(clean.status, 0, '已登记的无测试引用文件通过');
+    ok(clean.out.includes('✓ 生产零引用审计通过'), '无缺项才显示通过');
+    moduleFile('noTest');
+    const omitted = run(fakeOrphan, ['scripts/orphan-audit.ts']);
+    eq(omitted.status, 0, '报告模式仍允许列出未登记项');
+    ok(omitted.out.includes('审计有 1 项未登记') && !omitted.out.includes('✓ 生产零引用审计通过'),
+      '仅无测试引用一类有缺项时也应告警');
+    eq(run(fakeOrphan, ['scripts/orphan-audit.ts', '--strict']).status, 1, '仅无测试引用漏登也必须拒绝');
+    moduleFile('hasTest');
+    writeFileSync(join(fakeOrphan, 'tests', 'consumer.test.ts'), "import '../server/src/sim/hasTest.ts';\n", 'utf8');
+    const mixed = run(fakeOrphan, ['scripts/orphan-audit.ts']);
+    const counts = parseOrphanJson(mixed.out);
+    eq(mixed.status, 0, '报告模式退出码保持不变');
+    eq(counts?.unlisted, 1, '有测试引用的未登记数');
+    eq(counts?.unlistedDead, 1, '无测试引用的未登记数');
+    ok(mixed.out.includes('审计有 2 项未登记') && mixed.out.includes('有测试引用 1 个，未登记 1 个') &&
+      mixed.out.includes('无测试引用 2 个，未登记 1 个') && !mixed.out.includes('全部已登记'), '摘要必须与机器结果一致');
+    const strict = run(fakeOrphan, ['scripts/orphan-audit.ts', '--strict']);
+    eq(strict.status, 1, '严格模式仍须拒绝未登记项');
+    eq(parseOrphanJson(strict.out), counts, '模式不改变统计');
+    writeFileSync(join(fakeOrphan, 'server', 'src', 'sim', 'noTest.ts'), '// empty fixture\n', 'utf8');
+    const testedOnly = run(fakeOrphan, ['scripts/orphan-audit.ts', '--strict']);
+    eq(testedOnly.status, 1, '仅有测试引用漏登也必须拒绝');
+    eq(parseOrphanJson(testedOnly.out)?.unlisted, 1, '剩下有测试引用的漏登');
+    eq(parseOrphanJson(testedOnly.out)?.unlistedDead, 0, '没有额外无测试引用项');
   } finally {
     rmSync(fakeOrphan, { recursive: true, force: true });
   }
