@@ -14,7 +14,8 @@
  */
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { ENTRY_IDLE_STATUS, panelStatusOf, type EntryOutcome } from '../net/action_entry.ts';
-import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
+import { ACTION_KEYS, cellUnder } from '../net/action_target.ts';
+import { facingLabel } from './screen_facing.ts';
 import type { HaveDetail } from '../net/have_ledger.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX } from '../net/touch_intent.ts';
 import { craftRows, craftSummary, craftTap, searchCraftRows, type CraftRow } from './craft_panel.ts';
@@ -23,6 +24,9 @@ import { originalBoboPrepLines, originalBoboPrepRequest, sameOriginalBoboPrepVie
 import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
 
 type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
+type DropRequest = { action: string; x: number; y: number; itemId: number; count: 1 };
+/** 手指挪开超过这么多像素就算拖走,不丢。 */
+const DROP_SLOP_PX = 12;
 type DesktopCraftOwner = Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
 type ReadDesktopCraftOwner = () => DesktopCraftOwner | null;
 type TouchCraftPaint = Readonly<{ welcome: object; have: HaveDetail }>;
@@ -54,7 +58,7 @@ export interface TouchActionsPorts {
   /** 放置判定所需的视图(联机态 / 本机位置 / 朝向 / 手持物)。 */
   placeView: () => PlaceView;
   /** 与键盘 Q 是同一个 `session.sendAction`。 */
-  sendAction: (request: PlaceRequest) => boolean;
+  sendAction: (request: PlaceRequest | DropRequest) => boolean;
   /** 写进 main 的 `lastAction`(调试 HUD / 自检读它)。 */
   say: (text: string) => void;
 }
@@ -128,7 +132,7 @@ function selectedSeedName(itemId: number, have: HaveDetail): string | null {
 
 export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let els: {
-    layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement | null; badge: HTMLElement;
+    layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement | null; dropBtn: HTMLElement | null; badge: HTMLElement;
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
     sowButton: HTMLButtonElement | null;
     relight: HTMLButtonElement | null;
@@ -395,6 +399,28 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const text = sent
       ? `${ACTION_KEYS.q.label} → 格(${out.cell.x},${out.cell.y}) 朝向 ${facingLabel(view.facing)}`
       : `${ACTION_KEYS.q.label} ✗ 链路没写进去(socket 未开)`;
+    flash(text);
+    ports.say(text);
+  };
+
+  /* 触屏丢下(G95):与键盘 G 同一个请求(脚下那格、手上那件、1 个),按下那一刻不发,松手才发。 */
+  const onDrop = (): void => {
+    const view = ports.placeView();
+    const itemId = view.heldItemId;
+    const have = Number(ports.have()[String(itemId)] ?? 0);
+    const label = ACTION_KEYS.g.label;
+    let text: string;
+    if (!view.connected || view.placementReady === false || view.me === null) {
+      text = `${label} ✗ 人物和背包尚未同步,请稍后再点`;
+    } else if (itemId === 0 || !(have > 0)) {
+      text = `${label} ✗ 手上没有东西:先在快捷栏点一件物品`;
+    } else {
+      const cell = cellUnder(view.me);
+      const sent = ports.sendAction({ action: ACTION_KEYS.g.action, x: cell.x, y: cell.y, itemId, count: 1 });
+      text = sent
+        ? `丢下 1 件 ${ITEM_BY_ID.get(itemId)?.name ?? itemId}(原有 ${have})→ 格(${cell.x},${cell.y})`
+        : `${label} ✗ 链路没写进去(socket 未开)`;
+    }
     flash(text);
     ports.say(text);
   };
@@ -700,7 +726,29 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 
-      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, relight, boboPrep, recipeSearch: null, status, close, notice };
+      /* 最后挂:前面几个子节点的次序不变;层级压在本层其余控件之下,展开的面板盖住它而不是反过来。 */
+      const dropBtn = desktop ? null : mk(btnCss(140, 180) + 'z-index:-1;', layer, '丢下');
+      if (dropBtn !== null) {
+        dropBtn.dataset.touchAction = 'drop';
+        dropBtn.setAttribute('role', 'button');
+        dropBtn.setAttribute('aria-label', ACTION_KEYS.g.label);
+        let from: { id: number; x: number; y: number } | null = null;
+        const strayed = (ev: PointerEvent): boolean => from === null || ev.pointerId !== from.id
+          || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > DROP_SLOP_PX;
+        dropBtn.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+        });
+        dropBtn.addEventListener('pointermove', (ev) => { if (from?.id === ev.pointerId && strayed(ev)) from = null; });
+        dropBtn.addEventListener('pointercancel', () => { from = null; });
+        dropBtn.addEventListener('pointerup', (ev) => {
+          const ok = !strayed(ev);
+          from = null;
+          if (ok) onDrop();
+        });
+      }
+      els = { layer, craftBtn, placeBtn, dropBtn, badge, panel, summary: summaryEl, list, sowButton, relight, boboPrep, recipeSearch: null, status, close, notice };
     },
 
     mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
@@ -764,7 +812,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       };
       return (!els.craftBtn.hidden && inside(els.craftBtn)) ||
-        (els.placeBtn !== null && inside(els.placeBtn)) || (open && inside(els.panel));
+        (els.placeBtn !== null && inside(els.placeBtn)) || (els.dropBtn !== null && inside(els.dropBtn))
+        || (open && inside(els.panel));
     },
 
     update(): void {
