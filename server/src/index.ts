@@ -656,7 +656,8 @@ export function createHost(
           const birthArchiveConn = archiveDb.connection();
           if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
               ordinaryAssetTransactionActive !== undefined && !isV1SwordNativeDb(archiveDb)) {
-            bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn);
+            bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn,
+              roomId === 'play' && originalOrdinaryFormation === undefined ? breedOptions.nowMs : undefined);
             bindOrdinaryHotCraftRead(lazyStore, roomId, birthArchiveConn);
           }
           const grid = sim.grid;
