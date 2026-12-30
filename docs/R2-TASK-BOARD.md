@@ -81,6 +81,23 @@
 | [#1046](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1046) | [d81443c](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d81443c9ea9607c4553ab4b09bab03e91d3fff59) → [236ae1c](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/236ae1c4b896339def34447a02e49c601f6647e4) | cold_review、visit_review 核 83c703c3。晨曦六站原脚与事务复查，未做运行验收 |
 | [#1047](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1047) | [66fe754](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/66fe75465e8946bdc5d0e44e90d977d2f3c826f8) → [d7e3414](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d7e3414993d47409b762b4b017ea26222b4b21b3) | visit_review、bench_review 核 7b96519b。晨曦退件仅首访房主，未做运行验收 |
 
+## 收尾认领｜2026-12-30（时限 15:00，UTC+8）
+
+本轮只收不需要新裁决的尾项；下面各节的 R2 任务不在本轮范围，状态不变。缺口编号见 [GAME-VISION §2.2](GAME-VISION.md)。认领方式同上：把状态改成「进行中」，补负责人和分支，先推这一行再动手；独占路径有交叉的不要同时领。交件改「待审」并贴提交号。基线 `b4c3f34a`。代码交件由 root-29 复审后合并；root-29 自己写的改动另派只读复审。
+
+| 任务号 | 内容 | 状态 | 负责人 / 分支 | 独占路径 | 验收 | 更新时间 |
+| --- | --- | --- | --- | --- | --- | --- |
+| END-01 | 订正过期记录：覆盖台账、D-26 行号、README 哈希、缺口表 G1/G57/G58/G97/G104、G67 过时注释 | 进行中 | root-29 / close/wrapup-20261230 | docs/COVERAGE-MATRIX.md、DECISIONS.md、HANDOVER.md、GAME-VISION.md；G67 所涉注释 | WS-FND-143、175 全绿；103 只剩计数审计那项 | 12-30 09:22 |
+| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 可领 | — | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-30 09:22 |
+| END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 可领 | — | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-30 09:22 |
+| END-04 | G83：圆心已在实心格里时有时推不出来 | 可领 | — | server/src/physics/world.ts | 复现判据改前红、改后绿 | 12-30 09:22 |
+| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 可领 | — | server/src/net/room.ts | WS-07 全绿，判据不改 | 12-30 09:22 |
+| END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 可领 | — | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-30 09:22 |
+| END-07 | 3 个零引用模块未登记（WS-FND-90、103、117、522 受影响） | 阻塞：等用户决定 | — | scripts/orphan-audit.ts | 三个都不是验证脚本，按现行口径不登记 | 12-30 09:22 |
+| END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 阻塞：等定方向（改代码还是登记） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 12-30 09:22 |
+| END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 阻塞：等用户决定 | — | — | — | 12-30 09:22 |
+| END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
+
 ## 当前六路认领
 
 **12-29 14:39（UTC+8）｜实际基线 `bc77db9e`（#1238，仅文档）：** 原 #711 本人主手/卸下/原基础攻击核心已完成六路源码联审，但共享原生驱动写入未获自动审核放行；原专档隔离/冷存的窄裁待定，六个新惰性源码尚未合入。原木剑的合法取得及本人丢拾另待裁，不能声称新档可取得木剑；退休同号冷名册候选仍未合入。六路继续排查已存在的原交易、原居民展示、原首砖账、原战斗瞄准与各区原地玩法缺口；仅候选或作者设计，不代表新业务授权、已合或验收。普通 R2 0/9、61/9、两整包暂停；未测试、构建、安装、启用或部署。
