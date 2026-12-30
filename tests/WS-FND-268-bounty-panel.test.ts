@@ -435,4 +435,13 @@ test('FND268-11 补判据:图层叠放层级不低于炼金面板 / 挂载后面
   });
 });
 
+/* G105:同 WS-FND-249 的 FND249-28,底色带透明度时后面的卡片和主线字会从面板底下透上来。 */
+test('FND268-12 面板底色不透明,底下的卡片和主线字不透上来', () => {
+  withDoc(() => {
+    const { root } = mounted();
+    const bg = decl(cssOf(byId(root, 'bounty_panel')), 'background') ?? '';
+    ok(/^#[0-9a-f]{6}$/i.test(bg), `面板底色应是不带透明度的 #rrggbb,实得「${bg}」`);
+  });
+});
+
 report('WS-FND-268');

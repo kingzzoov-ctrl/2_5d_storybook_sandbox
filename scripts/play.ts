@@ -63,6 +63,7 @@ import { DEFAULT_DB_PATH, assemble, assemblePrivateSwordSource, errorText, shutd
 import { DESIGN_SIZE } from '../shared/world/design.ts';
 import { WORLD_SIZE } from '../shared/world/overworld.ts';
 import { startWsServer } from '../server/src/net/ws_server.ts';
+import { accountsPathOf, openPlayAccounts } from '../server/src/auth/play_accounts.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH } from '../shared/content/ordinary_valley_crab_pinch.ts';
 import { startGmServer, type AiCallLog } from '../server/src/gm/gm_server.ts';
 import { askNpcAi, loadGmConfig } from '../server/src/npc/ai.ts';
@@ -253,6 +254,13 @@ async function main(): Promise<void> {
   const aiLog: Record<string, AiCallLog> = {};
 
   /* ── 2 WS 服务端(32Hz;room.step 推进世界) ── */
+  /* G106:进游戏必须登录,不留游客开关(用户 2026-12-29 定)。账号库跟着世界存档走;
+     `--memory` 时账号也只在内存里,另一个进程发不进邀请码,所以开服时直接打一个出来。 */
+  const accounts = await openPlayAccounts(DB_TARGET === null ? ':memory:' : accountsPathOf(DB_TARGET));
+  process.on('exit', () => accounts.close());
+  log(DB_TARGET === null
+    ? `账号:进游戏要登录;本次内存模式的邀请码(可用 8 次):${accounts.createInvite(8)}`
+    : `账号:进游戏要登录;发邀请码:node scripts/play-accounts.ts --db ${DB_TARGET} invite [可用次数]`);
   const srv = await startWsServer({
     port: WS_PORT,
     ...(swordMode === undefined ? {} : { loopbackOnly: true as const }),
@@ -268,8 +276,10 @@ async function main(): Promise<void> {
        ⇒ 若保持 `true`,**任何浏览器都进不去**(现象:NO_IDENTITY + 画面有、逻辑没有)。
        ⚠️ 这条**只**影响 play:生产网络路径走的是 `server/src/net/ws_demo.ts` 与
        `scripts/soak.ts` 各自的调用,它们**不传**这个选项 ⇒ 仍是默认 `true`,一字未动。
-       身份仍要**声明**(url 的 `?userId=`)—— 只是不强制它由服务端签发的凭证背书。 */
+       身份仍要**声明**(url 的 `?userId=`)。G106 起声明不再单独算数:下面的 `accounts` 要求握手带账号会话,
+       会话里的 userId 和声明的对不上就不进房。`requireToken: false` 现在只表示不要房间的加入凭证。 */
     requireToken: false,
+    accounts,
     /* NPC 对话的 AI 后续:脚本台词已经随回执发出(兜底),这里只在 AI 答上来时追加一帧
        同形回执(`effect.line` 换成 AI 那句)⇒ 客户端不需要认识新报文。 */
     onActionDone: ({ action, outcome, reply }) => {
@@ -294,7 +304,7 @@ async function main(): Promise<void> {
   });
   log(`WS 服务端:ws://${URL_HOST}:${srv.port}/ws`
     + (BIND_ALL ? '(监听 0.0.0.0 = 全部网卡;浏览器请用 <本机IP>)' : ''));
-  log('加入凭证:**不强制**(play 模式:身份由客户端声明的 ?userId= 承担)');
+  log('加入凭证:房间凭证**不强制**;身份以账号会话为准(G106),客户端声明的 ?userId= 要和会话对得上');
   if (GM_PORT > 0) {
     await startGmServer({
       port: GM_PORT,

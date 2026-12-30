@@ -80,7 +80,7 @@
  * ```
  */
 
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import type { Socket } from 'node:net';
 import { isOriginalOrdinaryPlayWriterRoom } from './original_ordinary_play_writer_mount.ts';
@@ -730,6 +730,15 @@ export type WsServerOptions = {
   requireToken?: boolean;
 
   /**
+   * 玩家账号(G106)。装了它,握手必须带它发的会话令牌(`hello.session`),且令牌解出的 userId
+   * 要等于客户端声明的那个;否则不进房。不装时行为与从前一致。
+   */
+  accounts?: {
+    handleHttp(req: IncomingMessage, res: ServerResponse): boolean;
+    resolve(session: unknown): string | null;
+  };
+
+  /**
    * ★ WS-FND-161(P1-1):**待握手**(已升级、还没 hello)连接数上限。
    * 默认 `MAX_PENDING_HELLO_CONNS`。可覆盖是为了让判据不必真连 64 条 TCP
    * (理由与 `frameMs` 相同:参数化的是**量**,不是语义 —— 超限一律拒升级)。
@@ -1247,6 +1256,8 @@ export interface HelloFrame {
   originalValleyCrabView?:unknown;
   passwordHash?: string;
   asGuest?: boolean;
+  /** 账号会话令牌(G106)。只在装了 `accounts` 时核对。 */
+  session?: string;
 }
 
 /* ═══════════ ★ WS-FND-134(P1-2):失败日志的**出口** ═══════════
@@ -2048,7 +2059,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   };
 
   /* ── HTTP upgrade 握手 ── */
-  const server: Server = createServer((_req, res) => {
+  const server: Server = createServer((req, res) => {
+    /* 账号的注册、登录、登出挂在同一个端口上;其它请求照旧回 426。 */
+    if (opts.accounts?.handleHttp(req, res) === true) return;
     res.writeHead(426, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('需要 WebSocket 升级(Upgrade: websocket)');
   });
@@ -2425,6 +2438,18 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       helloRejected += 1;
       log('hello', `hello 被拒 code=NO_IDENTITY:${reason}`);
       sendJson(c, { t: 'reject', code: 'NO_IDENTITY', reason });
+      closeRejected(c, 1008, reason);
+      return;
+    }
+    /* G106:装了账号口时,声明的 userId 要有会话令牌作证。放在 `room.join` 之前:被拒的连接
+       不占席位,`c.userId` 仍是 null,断开时不会踢掉同名的在线玩家。令牌单独用 `session` 字段,
+       因为 `token` 会被房间当作进房令牌校验。 */
+    if (opts.accounts !== undefined
+      && opts.accounts.resolve((hello as { session?: unknown }).session) !== claimed) {
+      const reason = '账号会话无效或与 userId 不符,请重新登录';
+      helloRejected += 1;
+      log('hello', `hello 被拒 code=AUTH_REQUIRED:${reason}`);
+      sendJson(c, { t: 'reject', code: 'AUTH_REQUIRED', reason });
       closeRejected(c, 1008, reason);
       return;
     }

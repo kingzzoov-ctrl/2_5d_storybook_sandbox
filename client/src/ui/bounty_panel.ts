@@ -110,8 +110,8 @@ export interface BountyRowText {
 const TOUCH_MIN_PX = 48;
 const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
-const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
-  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
+const S_CARD = 'position:absolute;background:#3e2723;border:2px solid #f6d9a8;'
+  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;'; /* 底色不透明(G105),同 alchemy_panel.ts */
 /* 竖屏:炼金钮(bottom 308..364)正上方 8px;横屏的位置由 client/index.html 的媒体规则覆盖(见 WS-FND-226 / 268)。 */
 const S_ENTRY = 'position:absolute;right:calc(12px + env(safe-area-inset-right,0px));'
   + 'bottom:calc(372px + env(safe-area-inset-bottom,0px));width:56px;height:56px;'

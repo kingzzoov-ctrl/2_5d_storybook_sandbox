@@ -87,6 +87,8 @@ import { createJoystickUI } from './ui/joystick_ui.ts';
 /* ★ 2026-11-22:进房间要**自带** userId(url query 里没有就 `NO_IDENTITY` 拒连接),
    取法与理由全在模块里 —— 本文件只把结果拼进地址(`serverUrlFromLocation`)。 */
 import { resolveUserId, withUserId } from './net/identity.ts';
+import { loadAccount, requestAccount, saveAccount } from './net/account.ts';
+import { openAccountPanel } from './ui/account_panel.ts';
 /* ═══ ★ WS-FND-166:触屏入口(手机没有键盘,而 `PANEL_KEYS` 全是字母键)═══
    判定全在**纯模块**里(可单测),本文件只接线:
    ```
@@ -273,6 +275,13 @@ function main(): void {
   const identity = resolveUserId(window.location.search, identityStore);
   /* 身份必须**说得出话**:排障第一个问题就是「我是谁 / 为什么我是新号」。 */
   console.info(`[identity] userId=${identity.userId}(来源:${identity.source})`);
+  /* G106:本机登录过这台服务器,就以账号的 userId 为准 —— 握手里声明的 userId 和账号会话对不上就进不了房。
+     账号按服务器分开存,所以先拼一次联机地址去查(查账号只看协议和主机,不看地址里的 userId)。 */
+  const signedIn = loadAccount(identityStore, serverUrlFromLocation(identity.userId));
+  if (signedIn !== null) {
+    identity.userId = signedIn.userId;
+    console.info(`[identity] 本机已登录账号,userId 改用 ${signedIn.userId}`);
+  }
   const url = serverUrlFromLocation(identity.userId);
   /* 动作状态**先于** `createSession` 与键处理声明:两处都要用它们
      (声明在后面会 TDZ —— 回执回调是异步的,但键处理不是)。 */
@@ -288,6 +297,8 @@ function main(): void {
    * 现在它同时进 HUD(状态条)与 `__stageReady`(机读),不再被覆盖。
    */
   let lastReject = '';
+  /* G106:服务端要求登录后会话已关、不再重连,左上角不能接着写"连接中…"。 */
+  let loginRequired = false;
   /**
    * ★ WS-FND-184:最近一次**地形下行**的读数(自检口径;`null` = 还没收到过一帧)。
    *
@@ -622,6 +633,8 @@ function main(): void {
          与类型名 `ClientChunkStore` 不是一回事:写错**选项名** TS 会当场报错,
          而名字写对、传错**对象**则不会(那才是静默形态)。 */
       chunks: chunkStore,
+      /* G106:账号会话令牌每次握手(含重连)现取;没登录回 null ⇒ 握手不带它,由服务端回 `AUTH_REQUIRED`。 */
+      accountSession: () => loadAccount(identityStore, url)?.session ?? null,
       /* ★ WS-FND-113 第 4 处:被动断开 ⇒ 自动重连(主动 `close()` 不重连)。
          没有它,"重连路径"在生产里根本不存在,那一堆复位也就无从触发。
          ★ WS-FND-167:1500 是**退避基数**(不再是固定间隔)—— 间隔按
@@ -787,6 +800,23 @@ function main(): void {
           }
           if (code === 'AC_REJECTED') {
             lastReject = '移动被反作弊拒收 ⇒ 回退权威坐标(游戏内事件,不是连接级失败)';
+            return;
+          }
+          if (code === 'AUTH_REQUIRED') {
+            /* G106:没登录或会话失效。先关会话停掉自动重连(主动 `close()` 不重连),再弹登录框;
+               登录成功后刷新页面,让 userId 和令牌从头走一遍。 */
+            lastReject = '要登录账号才能进房';
+            loginRequired = true;
+            session?.close();
+            openAccountPanel(
+              async (route, name, password, invite, email) => {
+                const reply = await requestAccount(url, route, name, password, invite, email);
+                /* 令牌存不下就不能当登录成功:刷新后它就丢了,登录框会一直弹。 */
+                if (reply.ok && !saveAccount(identityStore, url, reply.account)) return { ok: false, error: 'NO_STORAGE' };
+                return reply;
+              },
+              () => { window.location.reload(); },
+            );
             return;
           }
           lastReject = `服务端拒绝 ${code}:${r.reason ?? '没给理由'}`;
@@ -2847,7 +2877,7 @@ function main(): void {
         placeMode: placeModeOn(tapPlaceMode, lastItemId),
         footTerrainUnconfirmed: footTerrainUnconfirmedNow(),
         online: st === 'live',
-        offlineText: session === null ? '单机模式' : '连接中…',
+        offlineText: session === null ? '单机模式' : loginRequired ? '请先登录' : '连接中…',
       }, nowMs());
       touchActions.update();
       alchemyPanel.update();

@@ -125,6 +125,8 @@ export interface HelloFrame {
   /** 可选入场凭据(形状取自 `room.colyseus.ts:134` 的 `onJoin` 形参)。 */
   passwordHash?: string;
   asGuest?: boolean;
+  /** 账号会话令牌(G106):联机服务在注册、登录时发的,只发回签发它的那台服务器。 */
+  session?: string;
 }
 
 /** 握手:服务端 → 客户端。 */
@@ -865,6 +867,11 @@ export interface SessionOptions {
   reconnectMaxMs?: number;
   /** ★ WS-FND-167:退避**倍率**。省略 ⇒ `RECONNECT_FACTOR`;`< 1` 视为 2(间隔越等越短会加剧空转)。 */
   reconnectFactor?: number;
+  /**
+   * G106:账号会话令牌的读口,每次握手(含重连)现取。
+   * 省略或回 `null` ⇒ 握手帧不带 `session` 字段。
+   */
+  accountSession?: () => string | null;
   events: SessionEvents;
 }
 
@@ -1486,11 +1493,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
         opts.events.onOpen?.(epoch);
         if (!isCurrentOpenSocket(sock)) return;
         /* 连接建立后**先**发握手。上行也走 1 字节类型头,服务端据此分流。 */
+        const account = opts.accountSession?.() ?? null;
         const hello: HelloFrame = {
           t: 'hello',
           protocolVersion: PROTOCOL_VERSION,
           contentClaim: null,          /* ★ 阶段 3 留空:见文件头 */
           ...(nativeValleyCrabRoute===null?{}:{originalValleyCrabView:ORIGINAL_VALLEY_CRAB_PINCH.legacyView}),
+          ...(account===null?{}:{session:account}),
         };
         try {
           sock.send(encodeClientFrame(new TextEncoder().encode(JSON.stringify(hello)), true));
