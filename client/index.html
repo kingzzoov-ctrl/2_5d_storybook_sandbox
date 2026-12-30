@@ -190,6 +190,7 @@
   body.bag-open #gh_dismantle,
   body.bag-open #alchemy_entry,
   body.bag-open #bounty_entry,
+  body.bag-open #gh_prompt,
   body.bag-open [data-action-key="e"],
   body.bag-open [data-action-key="f"] { display: none !important; }
   /* ★ WS-FND-913:配方面板开着时背包同屏可点,右侧动作钮、快捷栏、「炼」「悬」照样让开。 */
@@ -198,12 +199,41 @@
   body.recipe-open #gh_dismantle,
   body.recipe-open #alchemy_entry,
   body.recipe-open #bounty_entry,
+  body.recipe-open #gh_prompt,
   body.recipe-open [data-action-key="e"],
   body.recipe-open [data-action-key="f"] { display: none !important; }
-  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到,不收。 */
+  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到背包,不收;竖屏开配方时血条卡、主线卡仍压着详情框(390×844 实量,未修)。 */
   @media (pointer: coarse) and (max-height: 500px) {
     body.bag-open #gh_me, body.bag-open #gh_target, body.bag-open #mainline_line,
     body.recipe-open #gh_me, body.recipe-open #gh_target, body.recipe-open #mainline_line { display: none !important; }
+  }
+  /* ★ WS-FND-930:竖着拿开配方时,顶栏压在详情框上(390×844、320×568 实量);与横屏的让位一样只留「关」。 */
+  @media (pointer: coarse) and (max-width: 479px) {
+    body.recipe-open #touch_bar > :not([data-touch-id="close"]) { display: none !important; }
+  }
+  /* ★ WS-FND-930:画架、音高、组队面板画在画布上,网页控件在它上面,会盖住内容、截走点按(568 宽实量两到四成)。
+     页面上认得出"开的是哪个面板"的只有按钮栏那颗钮的高亮色(`ui/touch_bar.ts#setActivePanel` 写的行内样式),
+     这里按色值认,色值一改判据 WS-FND-930 会红。不认 `:has` 的旧浏览器整条丢弃,停在改前的样子。 */
+  @media (pointer: coarse) {
+    body:has(#touch_bar > :is([data-touch-id="panel:PIXEL_EASEL"], [data-touch-id="panel:PITCH_EDITOR"], [data-touch-id="panel:PARTY"])[style*="240, 200"])
+      :is(#touch_actions, #alchemy_entry, #bounty_entry, #nameplates, #gh_prompt,
+        #gh_hotbar, #gh_dismantle, #gh_bobo_altar_read, [data-action-key="e"], [data-action-key="f"]) { display: none !important; }
+  }
+  /* 三张状态卡只在横屏和矮竖屏上压到这几个面板;390×844 实量碰不到,照常显示。 */
+  @media (pointer: coarse) and (max-height: 620px) {
+    body:has(#touch_bar > :is([data-touch-id="panel:PIXEL_EASEL"], [data-touch-id="panel:PITCH_EDITOR"], [data-touch-id="panel:PARTY"])[style*="240, 200"]) :is(#gh_me, #gh_target, #mainline_line) { display: none !important; }
+  }
+  /* 横着拿时顶栏也压在这三个面板上,只留「关」;竖着拿时顶栏碰不到它们,不收。 */
+  @media (pointer: coarse) and (max-height: 500px) {
+    body:has(#touch_bar > :is([data-touch-id="panel:PIXEL_EASEL"], [data-touch-id="panel:PITCH_EDITOR"], [data-touch-id="panel:PARTY"])[style*="240, 200"]) #touch_bar > :not([data-touch-id="close"]) { display: none !important; }
+  }
+  /* ★ WS-FND-930:屏又窄又矮时(568×270 实量),默认位置的「关」压住组队面板第一档右端和当前档文字。
+     挪进右上角、收窄到 40px:568 宽时面板内容右沿是 528,档位从 y=46 起,两样都碰不到。 */
+  @media (pointer: coarse) and (min-width: 480px) and (max-width: 591px) and (max-height: 281px) {
+    body:has(#touch_bar > [data-touch-id="panel:PARTY"][style*="240, 200"]) #touch_bar > [data-touch-id="close"] {
+      left: auto !important; right: env(safe-area-inset-right, 0px) !important;
+      top: env(safe-area-inset-top, 0px) !important; width: 40px !important;
+    }
   }
   /* 矮屏(高 291px 及以下):右列动作钮按离屏幕下沿定位时,「合成」「拾取」的上沿会顶进顶栏
      (568×270 实量上沿 y=34,顶栏下沿 y=52),改成从屏幕上沿往下排。
