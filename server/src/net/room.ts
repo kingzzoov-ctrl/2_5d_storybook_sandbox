@@ -167,7 +167,8 @@ import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile,type
   from '../db/r2_original_orchard_private_file.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
-import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
+import { bindNativeLongPlayerSnapshotOmission, isNativeWorld, hasExactNativeWorldPrototype,
+  sameNativeWorldMethod, nativeWorldOriginalMethod, type NativeWorld, type NativeBasicWildlifeHit } from './native_world_port.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort, NativeStoneAxeAlchemyOverflowReadPort, NativeLegacyBottleAlchemyOverflowReadPort } from './actions/use_alchemy_furnace.ts';
@@ -2542,7 +2543,7 @@ type DepartedOrdinaryPersonalLedger = Readonly<{
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
 
-const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: WorldSim; db: SqliteDb }>();
+const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: NativeWorld; db: SqliteDb }>();
 // Pure publication eligibility, never an action or room-custody decision.
 const ordinaryValleyCrabRole=(role:RoomRole):boolean=>
   role===RoomRole.OWNER||role===RoomRole.ADMIN||role===RoomRole.MEMBER;
@@ -2550,11 +2551,11 @@ const ordinaryValleyCrabRole=(role:RoomRole):boolean=>
 type OrdinaryFinaleTownStage = 'origin' | 'return';
 type OrdinaryFinaleTownSpot = Readonly<{ x: number; y: number; inRegion(x: number, y: number): boolean }>;
 type OrdinaryFinaleTownPin = Readonly<{
-  host: WorldSim;
+  host: NativeWorld;
   db: SqliteDb;
   connection: ReturnType<SqliteDb['connection']>;
   file: string;
-  grid: WorldSim['grid'];
+  grid: NativeWorld['grid'];
   sites: Readonly<Record<OrdinaryFinaleTownStage, OrdinaryFinaleTownSpot>>;
   issued: Set<string>;
   returned: Set<string>;
@@ -2576,7 +2577,9 @@ export function bindOrdinaryV1FinaleTownReturn(room: RoomRuntime, file: string,
 }
 
 /** The actual ordinary assembly binds this refusal-only read, not a pickup grant. */
-export function bindOrdinaryV1PickupFullRead(room: RoomRuntime, host: WorldSim, db: SqliteDb): void {
+export function bindOrdinaryV1PickupFullRead(room: RoomRuntime, host: NativeWorld, db: SqliteDb): void {
+  // This binding is native-only. Do not fall through to the old unbound route on missing provenance.
+  if (!isNativeWorld(host)) throw Error('Native pickup host unavailable');
   if (!nativeV1PickupRooms.has(room)) nativeV1PickupRooms.set(room, { host, db });
 }
 
@@ -2767,10 +2770,10 @@ export class RoomRuntime {
    */
   worldSaveHost: WorldSaveHost | null = null;
   private originalOrchardJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:object|null;
-    file:OriginalOrchardPrivateFile;world:WorldSim}>|null=null;
+    file:OriginalOrchardPrivateFile;world:NativeWorld}>|null=null;
   private originalOrchardStepping=false;
   private privateRegionalFrameFence:{
-    readonly db:SqliteDb;readonly world:WorldSim;readonly raw:ReturnType<SqliteDb['connection']>;
+    readonly db:SqliteDb;readonly world:NativeWorld;readonly raw:ReturnType<SqliteDb['connection']>;
     readonly current:()=>boolean;readonly hold:()=>void;readonly currentBambooActor?:()=>string|null;held:boolean;
   }|null=null;
   /**
@@ -3044,7 +3047,7 @@ export class RoomRuntime {
   sleepCount = 0;
   wakeCount = 0;
 
-  private swordSource: { writer: SwordSourceWriter; host: WorldSim } | null = null;
+  private swordSource: { writer: SwordSourceWriter; host: NativeWorld } | null = null;
   private readonly swordSeats = new WeakSet<MemberSession>();
   private readonly swordPending = new Map<string, { current: () => boolean; chain: readonly SwordIssueDraft[] }>();
 
@@ -3244,11 +3247,11 @@ export class RoomRuntime {
   /** Only this mounted private file may use the existing trusted visit flow.
    * Fresh G still writes the original snapshot; cold reconstruction reuses
    * exactly the original confirmed row and never updates it. */
-  joinOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:WorldSim,
+  joinOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:NativeWorld,
       landing:TrustedVisitLanding,cold?:Readonly<{root:object;tick:number;snapshot:Uint8Array}>):JoinResult {
     const deny=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'原河原本人席待核'});
     const source=readOriginalOrchardPrivateFile(file),db=this.db,actor=this.ownerId;
-    if(!source||!(db instanceof SqliteDb)||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
+    if(!source||!isNativeWorld(world)||!(db instanceof SqliteDb)||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
        source.raw!==db.connection()||this.originalOrchardJoin!==null||this.status!==RoomStatus.OPEN||
        this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||
        this.state.players.length!==0||world.playerCount!==0||world.physics.bodies.has(actor)||
@@ -3281,9 +3284,9 @@ export class RoomRuntime {
   /** Keep stock Room motion/clock without the competing ordinary periodic
    * asset saves. The selected terminal writer, not an old save track, owns
    * the mutually consistent terrain/body/crop cut. */
-  advanceOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:WorldSim,canStep:()=>boolean):boolean {
+  advanceOriginalOwnOrchardSelected(file:OriginalOrchardPrivateFile,world:NativeWorld,canStep:()=>boolean):boolean {
     const source=readOriginalOrchardPrivateFile(file),db=this.db,actor=this.ownerId;
-    if(!source||!db||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
+    if(!source||!isNativeWorld(world)||!db||!this.isOriginalOwnOrchardRoom()||!source.ownsRoom(this,world)||
        !source.current('idle')||this.originalOrchardStepping||!canStep())return false;
     const member=RoomRuntime.prototype.pinOriginalDetachedLowlandsActor.call(this,db,world,actor);
     if(!member||this.members.size!==1||this.members.get(actor)?.role!==RoomRole.OWNER||
@@ -3857,9 +3860,9 @@ export class RoomRuntime {
           const { db, host: world } = native, grid = world.grid;
           const isCurrent = () => this.status !== RoomStatus.CLOSED && this.db === db &&
             this.worldSaveHost === world && world.grid === grid && world.roomId === this.id &&
-            this.state.roomId === this.id && world.inventoryDetailOf === WorldSim.prototype.inventoryDetailOf &&
-            world.saveToDb === WorldSim.prototype.saveToDb &&
-            world.saveLedgerTrackToDb === WorldSim.prototype.saveLedgerTrackToDb &&
+            this.state.roomId === this.id && sameNativeWorldMethod(world,'inventoryDetailOf') &&
+            sameNativeWorldMethod(world,'saveToDb') &&
+            sameNativeWorldMethod(world,'saveLedgerTrackToDb') &&
             this.members.get(starterUserId) === session && session.userId === starterUserId &&
             this.memberGens.get(starterUserId) === memberGen && source.generation === memberGen &&
             this.ordinaryStarterReads.get(session) === source && !source.uncertain &&
@@ -4418,8 +4421,8 @@ export class RoomRuntime {
   /** Pure pre-dispose proof for the separately selected original formal pair.
    * The admin and old lowlands close paths do not call this. Native fauna is
    * not a player. An invisible queued removal is not sufficient absence. */
-  confirmsOriginalFormalVacantRoom(db:DbLike,world:WorldSim,owner:string,status:RoomStatus):boolean {
-    return /^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.status===status&&this.ownerId===owner&&
+  confirmsOriginalFormalVacantRoom(db:DbLike,world:NativeWorld,owner:string,status:RoomStatus):boolean {
+    return isNativeWorld(world)&&/^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.status===status&&this.ownerId===owner&&
       this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state.roomId===this.id&&
       this.members.size===0&&this.visitLedgers.size===0&&this.memberGens.size===0&&
       this.pendingWorldRemovals.size===0&&!this.autosaveInFlight&&this.state.players.length===0&&
@@ -4697,7 +4700,7 @@ export class RoomRuntime {
           starter.generation !== generation || starter.uncertain || body === undefined || body.id !== userId ||
           ![body.x, body.y, body.z].every(Number.isFinite) || projection?.id !== userId ||
           !seat.connected || seat.userId !== userId || this.members.get(userId) !== seat ||
-          host.exportPlayerSnapshots !== WorldSim.prototype.exportPlayerSnapshots) return;
+          !sameNativeWorldMethod(host,'exportPlayerSnapshots')) return;
       const raw = SqliteDb.prototype.connection.call(db);
       if (!hasOriginalNodeSqliteAdapter(raw) || readOriginalNodeSqliteNativeTransactionActive(raw) !== false) return;
       const file = raw.all('PRAGMA database_list', []).find(r => r.name === 'main')?.file;
@@ -4726,9 +4729,9 @@ export class RoomRuntime {
             this.visitLedgers.has(userId) || this.members.get(userId) !== seat || seat.userId !== userId || !seat.connected ||
             this.memberGens.get(userId) !== generation || this.ordinaryStarterReads.get(seat) !== starter || starter.uncertain ||
             this.playerState(userId) !== projection || physics.bodies.get(userId) !== body ||
-            host.ordinaryAssetCommitUnknownFor !== WorldSim.prototype.ordinaryAssetCommitUnknownFor ||
+            !sameNativeWorldMethod(host,'ordinaryAssetCommitUnknownFor') ||
             host.ordinaryAssetCommitUnknownFor(db, this.id) ||
-            host.exportPlayerSnapshots !== WorldSim.prototype.exportPlayerSnapshots ||
+            !sameNativeWorldMethod(host,'exportPlayerSnapshots') ||
             SqliteDb.prototype.connection.call(db) !== raw) return false;
         const now = readGrowth();
         return now !== null && now.level === hot.level && now.rawExp === hot.rawExp &&
@@ -4858,8 +4861,8 @@ export class RoomRuntime {
 
   /** Verify the current original actor for the optional closed-row Salt
    * Tide joint workshop. No admission, permission, writer or scheduler. */
-  pinPrivateSaltTideVisitBody(db:DbLike,world:WorldSim,actorId:string){
-    if(!this.id.startsWith('r2:salt-t3-t4:')||db!==this.db||this.ownerId!==actorId)return null;
+  pinPrivateSaltTideVisitBody(db:DbLike,world:NativeWorld,actorId:string){
+    if(!isNativeWorld(world)||!this.id.startsWith('r2:salt-t3-t4:')||db!==this.db||this.ownerId!==actorId)return null;
     const member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
     const {grid,physics}=world,body=physics.bodies.get(actorId),row=this.playerState(actorId);
     if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
@@ -4897,8 +4900,8 @@ export class RoomRuntime {
 
   /** Private, server-only read pin for an actually admitted native visit.
    * This never calls join, mounts a writer, or grants a new action. */
-  pinPrivateNativeVisitBody(db: DbLike, world: WorldSim, actorId: string) {
-    if(!this.id.startsWith('r2:kiln-joint:')||db!==this.db||this.ownerId!==actorId)return null;
+  pinPrivateNativeVisitBody(db: DbLike, world: NativeWorld, actorId: string) {
+    if(!isNativeWorld(world)||!this.id.startsWith('r2:kiln-joint:')||db!==this.db||this.ownerId!==actorId)return null;
     const member=this.visitLedgers.get(actorId), generation=this.memberGens.get(actorId);
     const body=world.physics.bodies.get(actorId), row=this.playerState(actorId), grid=world.grid;
     if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
@@ -4920,31 +4923,31 @@ export class RoomRuntime {
   }
 
   /** Server-only check on an admitted original Creek C1 visit. No action or write. */
-  pinNativeCreekWitnessActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+  pinNativeCreekWitnessActor(db:DbLike,world:NativeWorld,actorId:string):(()=>boolean)|null {
     return /^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
   /** Same read-only generation pin for the original native Dawn postal relay. */
-  pinNativeDawnPostalActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+  pinNativeDawnPostalActor(db:DbLike,world:NativeWorld,actorId:string):(()=>boolean)|null {
     return /^r2:dawn:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
   /** Original formal Lowlands only: a detached-visit checkpoint can pin
    * the current native member/body even when that character is downed. */
-  pinOriginalDetachedLowlandsActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+  pinOriginalDetachedLowlandsActor(db:DbLike,world:NativeWorld,actorId:string):(()=>boolean)|null {
     return /^r2:(?:dawn|creek|orchard):[A-Za-z0-9._-]{1,88}$/.test(this.id)
       ?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
   /** True member-generation pin for the selected K0 landing, not admission. */
-  pinNativeKilnSouthFirstVisitActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+  pinNativeKilnSouthFirstVisitActor(db:DbLike,world:NativeWorld,actorId:string):(()=>boolean)|null {
     return /^r2:kiln-south-active:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
   /** A pending original world removal is not native absence. This read
    * cannot run the world-removal queue or clear any member generation. */
-  confirmsPrivateCreekKilnSouthActorAbsent(db:DbLike,world:WorldSim,actorId:string):boolean {
-    return /^r2:(?:dawn|creek|kiln-south-active):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&
+  confirmsPrivateCreekKilnSouthActorAbsent(db:DbLike,world:NativeWorld,actorId:string):boolean {
+    return isNativeWorld(world)&&/^r2:(?:dawn|creek|kiln-south-active):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&
       this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state.roomId===this.id&&
       this.ownerId===actorId&&!this.members.has(actorId)&&!this.visitLedgers.has(actorId)&&!this.memberGens.has(actorId)&&
       !this.pendingWorldRemovals.has(actorId)&&!this.playerState(actorId)&&!world.physics.bodies.has(actorId)&&!world.vitalsOf(actorId);
@@ -4952,8 +4955,8 @@ export class RoomRuntime {
 
   /** Positive local absence after the original, already committed active
    * owner's release. No deletion, retry, or absence-derived admission. */
-  confirmsOriginalFormalOwnerReleased(db:DbLike,world:WorldSim,actor:string):boolean {
-    return /^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.ownerId===actor&&
+  confirmsOriginalFormalOwnerReleased(db:DbLike,world:NativeWorld,actor:string):boolean {
+    return isNativeWorld(world)&&/^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.ownerId===actor&&
       this.status===RoomStatus.OPEN&&this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&
       this.state.roomId===this.id&&!this.members.has(actor)&&!this.visitLedgers.has(actor)&&
       !this.memberGens.has(actor)&&!this.pendingWorldRemovals.has(actor)&&!this.playerState(actor)&&
@@ -4961,8 +4964,8 @@ export class RoomRuntime {
       !world.physics.bodies.has(actor)&&!world.vitalsOf(actor);
   }
 
-  private pinOriginalNativeStoryActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
-    if(this.db!==db||this.worldSaveHost!==world)return null;
+  private pinOriginalNativeStoryActor(db:DbLike,world:NativeWorld,actorId:string):(()=>boolean)|null {
+    if(!isNativeWorld(world)||this.db!==db||this.worldSaveHost!==world)return null;
     const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
     const row=this.playerState(actorId),physics=world.physics,body=physics.bodies.get(actorId);
     if(!member||generation===undefined||row?.id!==actorId||body?.id!==actorId)return null;
@@ -4975,8 +4978,8 @@ export class RoomRuntime {
 
   /** Read pin for the original private Windpass member admitted by W0.
    * No join, action, schedule, persistence or independent authority. */
-  pinPrivateBambooVisitActor(db:DbLike,world:WorldSim,actorId:string){
-    if(!this.id.startsWith('r2:windpass-active:')||this.db!==db||this.worldSaveHost!==world)return null;
+  pinPrivateBambooVisitActor(db:DbLike,world:NativeWorld,actorId:string){
+    if(!isNativeWorld(world)||!this.id.startsWith('r2:windpass-active:')||this.db!==db||this.worldSaveHost!==world)return null;
     const member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId),row=this.playerState(actorId);
     const {grid,physics}=world,body=physics.bodies.get(actorId);
     if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
@@ -5106,8 +5109,8 @@ export class RoomRuntime {
     if(!before||cold.kind!=='canonical-positive'||typeof initial!=='string'||before.total<2||
        before.total!==cold.ledger.total||before.counts.size!==cold.ledger.counts.size||
        [...before.counts].some(([id,n])=>cold.ledger.counts.get(id)!==n)||
-       !originalNightWhiteBrickRecipe(before.counts)||!(host instanceof WorldSim)||Object.getPrototypeOf(host)!==WorldSim.prototype||
-       host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+       !originalNightWhiteBrickRecipe(before.counts)||!(isNativeWorld(host))||!hasExactNativeWorldPrototype(host)||
+       !sameNativeWorldMethod(host,'inventoryDetailOf')||!sameNativeWorldMethod(host,'carrySlotsOf')||
        this.readCraftBaseline(userId)!==0||
        this.authoritativeItemTotal(userId)!==before.total||this.inventoryDetailSource(userId).source!=='room')
       return fail('original-night-brick-bag-unconfirmed');
@@ -5888,9 +5891,9 @@ export class RoomRuntime {
         projection=this.playerState(actorId),body=physics.bodies.get(actorId),role=seat.role;
       if(!body||body.id!==actorId||projection?.id!==actorId||![body.x,body.y,body.z].every(Number.isFinite)||
          Object.getPrototypeOf(db)!==SqliteDb.prototype||(db as SqliteDb).connection!==SqliteDb.prototype.connection|| // 前面的类型守卫把 db 收窄成了 never,这里只补类型
-         Object.getPrototypeOf(host)!==WorldSim.prototype||host.materials!==WorldSim.prototype.materials||
-         host.placeBlock!==WorldSim.prototype.placeBlock||host.setCell!==WorldSim.prototype.setCell||
-         host.captureOriginalNearNpcPlayerPlacement!==WorldSim.prototype.captureOriginalNearNpcPlayerPlacement)return undefined;
+         !hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'materials')||
+         !sameNativeWorldMethod(host,'placeBlock')||!sameNativeWorldMethod(host,'setCell')||
+         !sameNativeWorldMethod(host,'captureOriginalNearNpcPlayerPlacement'))return undefined;
       const raw=SqliteDb.prototype.connection.call(db),pose={x:body.x,y:body.y,z:body.z};
       const current=()=>nativeV1PickupRooms.get(this)===native&&this.db===db&&this.worldSaveHost===host&&
         this.id===state.roomId&&host.roomId===this.id&&this.state===state&&this.status===RoomStatus.OPEN&&
@@ -5898,8 +5901,8 @@ export class RoomRuntime {
         hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&raw.isTransactionActive?.()===false&&
         readOriginalNodeSqliteNativeTransactionActive(raw)===false&&SqliteDb.prototype.connection.call(db)===raw&&
         !host.ordinaryAssetCommitUnknownFor(db,this.id)&&state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&host.physics===physics&&
-        host.materials===WorldSim.prototype.materials&&host.materials()===host&&host.placeBlock===WorldSim.prototype.placeBlock&&
-        host.setCell===WorldSim.prototype.setCell&&this.members.get(actorId)===seat&&seat.userId===actorId&&seat.connected&&
+        sameNativeWorldMethod(host,'materials')&&host.materials()===host&&sameNativeWorldMethod(host,'placeBlock')&&
+        sameNativeWorldMethod(host,'setCell')&&this.members.get(actorId)===seat&&seat.userId===actorId&&seat.connected&&
         seat.role===role&&this.memberPresence(seat)===MemberPresence.ACTIVE&&this.memberGens.get(actorId)===generation&&
         this.playerState(actorId)===projection&&physics.bodies.get(actorId)===body&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
         !this.visitLedgers.has(actorId);
@@ -5919,7 +5922,7 @@ export class RoomRuntime {
     const root = ordinaryFinaleTownRooms.get(this);
     return root !== undefined && this.db === root.db && this.worldSaveHost === root.host &&
       this.state.roomId === this.id && root.host.roomId === this.id &&
-      root.host.saveToDb === WorldSim.prototype.saveToDb ? root : undefined;
+      sameNativeWorldMethod(root.host,'saveToDb') ? root : undefined;
   }
 
   private captureOwnFinaleTownTalk(actorId: string, npcId: ActionPayload['npcId']):
@@ -6568,7 +6571,7 @@ export class RoomRuntime {
       const seat = native === undefined ? undefined : this.members.get(userId);
       const bag = seat?.connected === true ? this.ordinaryStarterReads.get(seat)?.assetBag : undefined;
       worldAccepted = rawSeatUse !== undefined && bag?.emptied === true && native !== undefined && native.host === host &&
-        host.applyPlayerMove === WorldSim.prototype.applyPlayerMove && authBefore !== null &&
+        sameNativeWorldMethod(host,'applyPlayerMove') && authBefore !== null &&
         this.status === RoomStatus.OPEN && !this.questUnread.has(userId)
         ? native.host.applyPlayerMove(userId, intent.x, intent.y, intent.z, (read) => {
           if (this.ordinaryExactEmptyBag(userId) === bag) bag.travelAtLeave = { rawSeatUse, read };
@@ -6959,7 +6962,7 @@ export class RoomRuntime {
       if(gen===undefined||row?.id!==actor||raw.nativeTransactionStatusSupported!==true)return null;
       const current=()=>nativeV1PickupRooms.get(this)===native&&this.swordSource===null&&this.status===RoomStatus.OPEN&&
         this.db===native.db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state===state&&state.roomId===this.id&&
-        world.captureNativeBasicWildlifeHit===WorldSim.prototype.captureNativeBasicWildlifeHit&&
+        sameNativeWorldMethod(world,'captureNativeBasicWildlifeHit')&&
         this.nativeBasicWildlifeAttackAttempt.get(member)===attempt&&
         state.meta.tick===tick&&member.connected&&member.role===role&&this.memberPresence(member)===MemberPresence.ACTIVE&&
         this.members.get(actor)===member&&member.userId===actor&&this.memberGens.get(actor)===gen&&this.playerState(actor)===row&&
@@ -7197,8 +7200,8 @@ export class RoomRuntime {
        this.visitLedgers.has(actor)||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
        this.id!=='play'||host.roomId!==this.id||this.db!==db||this.worldSaveHost!==host||
        Object.getPrototypeOf(this.ac)!==AntiCheatRoom.prototype||this.ac.inventory!==AntiCheatRoom.prototype.inventory||
-       host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-       host.playerPosition!==WorldSim.prototype.playerPosition||this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||
+       !sameNativeWorldMethod(host,'inventoryDetailOf')||!sameNativeWorldMethod(host,'carrySlotsOf')||
+       !sameNativeWorldMethod(host,'playerPosition')||this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||
        this.authoritativeItemTotal!==RoomRuntime.prototype.authoritativeItemTotal||
        this.authoritativeItemCount!==RoomRuntime.prototype.authoritativeItemCount)
       return held===undefined?refuse():unknown();
@@ -7218,8 +7221,8 @@ export class RoomRuntime {
         (originalKnownBasis||this.nativeTownStorageRetainedLocalSources.has(starter))&&
         this.playerState(actor)===player&&state.players.filter(p=>p.id===actor).length===1&&ctx.authorize(actor,RoomAction.USE_OWN_CHEST).allowed&&
         host.physics===physics&&physics.bodies.get(actor)===body&&body.id===actor&&
-        host.inventoryDetailOf===WorldSim.prototype.inventoryDetailOf&&host.inventoryDetailOf(actor)===null&&
-        host.carrySlotsOf===WorldSim.prototype.carrySlotsOf&&host.playerPosition===WorldSim.prototype.playerPosition&&
+        sameNativeWorldMethod(host,'inventoryDetailOf')&&host.inventoryDetailOf(actor)===null&&
+        sameNativeWorldMethod(host,'carrySlotsOf')&&sameNativeWorldMethod(host,'playerPosition')&&
         this.carryCapacityOf===RoomRuntime.prototype.carryCapacityOf&&this.authoritativeItemTotal===RoomRuntime.prototype.authoritativeItemTotal&&
         this.authoritativeItemCount===RoomRuntime.prototype.authoritativeItemCount&&
         this.applyItemTotalDelta===RoomRuntime.prototype.applyItemTotalDelta&&this.applyItemCountDelta===RoomRuntime.prototype.applyItemCountDelta&&
@@ -7345,8 +7348,8 @@ export class RoomRuntime {
     // The original full asset checkpoint must succeed before any real AC.
     // A real exact already-canonical empty row may legitimately be omitted
     // by the old exporter; require its own unchanged prior image instead.
-    if(this.saveLedgerTrackNow!==RoomRuntime.prototype.saveLedgerTrackNow||host.saveLedgerTrackToDb!==WorldSim.prototype.saveLedgerTrackToDb||
-       host.exportPlayerSnapshots!==WorldSim.prototype.exportPlayerSnapshots)return refuse();
+    if(this.saveLedgerTrackNow!==RoomRuntime.prototype.saveLedgerTrackNow||!sameNativeWorldMethod(host,'saveLedgerTrackToDb')||
+       !sameNativeWorldMethod(host,'exportPlayerSnapshots'))return refuse();
     const beforeCount=this.ledgerTrackCount,oldReport=this.lastLedgerTrackReport,reason='native-town-513-own-cold';
     let saved=false;
     try{saved=this.saveLedgerTrackNow(reason);}catch{/* before actual AC */}finally{if(!pin.rawIdleOrFence())saved=false;}
@@ -7568,7 +7571,7 @@ export class RoomRuntime {
   /** Process-local hold of the actual native file/room's affected actor.
    * Leave and safe movement remain possible; no later action/asset export
    * may silently turn that payment's uncertain warm state into new assets. */
-  private readonly nativeBountyOwnColdHolds=new Map<string,{host:WorldSim;db:SqliteDb}>();
+  private readonly nativeBountyOwnColdHolds=new Map<string,{host:NativeWorld;db:SqliteDb}>();
   private nativeBountyOwnColdHeld(actor:string):boolean{
     const original=this.nativeBountyOwnColdHolds.get(actor);
     return original!==undefined&&nativeV1PickupRooms.get(this)===original&&
@@ -7590,8 +7593,8 @@ export class RoomRuntime {
          !Number.isSafeInteger(read.rewardCount)||read.rewardCount<=0||
          this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
          db.select!==SqliteDb.prototype.select||db.get!==SqliteDb.prototype.get||this.worldSaveHost!==host||
-         Object.getPrototypeOf(host)!==WorldSim.prototype||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||host.playerPosition!==WorldSim.prototype.playerPosition||
+         !hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||!sameNativeWorldMethod(host,'playerPosition')||
          !hasOrdinaryV1NpcLedgerScope(state,host))return false;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
         starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
@@ -7681,8 +7684,8 @@ export class RoomRuntime {
       const saved = this.ordinaryStarterReads.get(seat);
       if (this.db !== db || this.worldSaveHost !== host || !hasOrdinaryV1NpcLedgerScope(state,host) ||
           !body || body.id !== actorId || player?.id !== actorId || !saved || saved.uncertain ||
-          saved.generation !== generation || host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
-          host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf) return undefined;
+          saved.generation !== generation || !sameNativeWorldMethod(host,'inventoryDetailOf') ||
+          !sameNativeWorldMethod(host,'carrySlotsOf')) return undefined;
       const {x,y,z} = body;
       if (![x,y,z].every(Number.isFinite) || !Number.isSafeInteger(tick) ||
           !Number.isSafeInteger(frame) || tick < 0 || frame < 0) return undefined;
@@ -7691,8 +7694,8 @@ export class RoomRuntime {
         this.id === 'play' && host.roomId === this.id && this.status === RoomStatus.OPEN &&
         this.swordSource === null && originalOrdinaryPlayWriterRoom(this) === null &&
         this.state === state && state.roomId === this.id && state.meta.tick === tick && host.frame === frame &&
-        hasOrdinaryV1NpcLedgerScope(state,host) && host.inventoryDetailOf === WorldSim.prototype.inventoryDetailOf &&
-        host.carrySlotsOf === WorldSim.prototype.carrySlotsOf &&
+        hasOrdinaryV1NpcLedgerScope(state,host) && sameNativeWorldMethod(host,'inventoryDetailOf') &&
+        sameNativeWorldMethod(host,'carrySlotsOf') &&
         host.grid === grid && host.physics === physics && physics.bodies.get(actorId) === body &&
         body.id === actorId && body.x === x && body.y === y && body.z === z &&
         this.playerState(actorId) === player && this.members.get(actorId) === seat &&
@@ -7785,8 +7788,8 @@ export class RoomRuntime {
           if(!current(false)||!saved.knownDepartureBagBasis||this.questUnread.has(actorId)||
              this.ordinaryUnreadableQuestFiles.get(actorId)===db||!safe(nowMs)||host.sizeCells!==512||
              this.saveLedgerTrackNow!==RoomRuntime.prototype.saveLedgerTrackNow||
-             host.saveLedgerTrackToDb!==WorldSim.prototype.saveLedgerTrackToDb||
-             host.exportPlayerSnapshots!==WorldSim.prototype.exportPlayerSnapshots)return undefined;
+             !sameNativeWorldMethod(host,'saveLedgerTrackToDb')||
+             !sameNativeWorldMethod(host,'exportPlayerSnapshots'))return undefined;
           const bag=this.itemCounts.get(actorId),fluid=host.fluid;
           if(!bag)return undefined;
           const readWarm=()=>{
@@ -7913,10 +7916,10 @@ export class RoomRuntime {
         return false;
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(this.db!==db||db.connection!==SqliteDb.prototype.connection||this.worldSaveHost!==host||
-         Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
-         host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-         host.hasOnlyOriginalV1ToastOven!==WorldSim.prototype.hasOnlyOriginalV1ToastOven)return false;
+         !hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'useItem')||
+         !sameNativeWorldMethod(host,'itemUseKind')||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||
+         !sameNativeWorldMethod(host,'hasOnlyOriginalV1ToastOven'))return false;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
         seatRead=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
       if(!body||body.id!==actorId||player?.id!==actorId||seatRead===undefined||seatRead.generation!==generation||
@@ -7965,7 +7968,7 @@ export class RoomRuntime {
       const oven=this.nativeToastOvenReadFor(actorId)?.(host);
       if(oven?.kind!=='fire-out'||oven.x!==ORIGINAL_TOAST_OVEN.x||oven.y!==ORIGINAL_TOAST_OVEN.y||!oven.current()||
          Math.hypot(oven.x+.5-body.x,oven.y+.5-body.y)>EXTINGUISH_RADIUS||
-         !WorldSim.prototype.hasOnlyOriginalV1ToastOven.call(host,this.id))return false;
+         !nativeWorldOriginalMethod('hasOnlyOriginalV1ToastOven').call(host,this.id))return false;
       const finalProjection=this.inventoryDetailSource(actorId);
       return current()&&oven.current()&&this.carryCapacityOf(actorId)===capacity&&
         finalProjection.source==='room'&&projectInventoryTotal(finalProjection.detail)===local&&
@@ -7992,11 +7995,11 @@ export class RoomRuntime {
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
          db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||
-         this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
-         host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-         (kind==='duplicate'&&host.readOriginalNativeBoboDuplicateOfferingRefusal!==WorldSim.prototype.readOriginalNativeBoboDuplicateOfferingRefusal)||
-         (kind==='altar-range'&&host.readOriginalNativeBoboAltarRangeRefusal!==WorldSim.prototype.readOriginalNativeBoboAltarRangeRefusal))return null;
+         this.worldSaveHost!==host||!hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'useItem')||
+         !sameNativeWorldMethod(host,'itemUseKind')||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||
+         (kind==='duplicate'&&!sameNativeWorldMethod(host,'readOriginalNativeBoboDuplicateOfferingRefusal'))||
+         (kind==='altar-range'&&!sameNativeWorldMethod(host,'readOriginalNativeBoboAltarRangeRefusal')))return null;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
         starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
       if(!body||body.id!==actorId||player?.id!==actorId||!starter||starter.generation!==generation||starter.uncertain||
@@ -8061,10 +8064,10 @@ export class RoomRuntime {
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
          db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||
-         this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
-         host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-         host.readOriginalNativeFeatherRangeRefusal!==WorldSim.prototype.readOriginalNativeFeatherRangeRefusal)return null;
+         this.worldSaveHost!==host||!hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'useItem')||
+         !sameNativeWorldMethod(host,'itemUseKind')||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||
+         !sameNativeWorldMethod(host,'readOriginalNativeFeatherRangeRefusal'))return null;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),target=physics.bodies.get(targetId),
         player=this.playerState(actorId),recipient=this.playerState(targetId),starter=this.ordinaryStarterReads.get(seat),
         bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
@@ -8136,10 +8139,10 @@ export class RoomRuntime {
         state.roomId===this.id && tick===state.meta.tick && frame===host.frame && grid===host.grid &&
         physics===host.physics && physics.bodies.get(actorId)===body && this.playerState(actorId)===player &&
         this.members.get(actorId)===seat && seat.userId===actorId && seat.connected && this.memberGens.get(actorId)===generation;
-      let site:ReturnType<WorldSim['readOriginalV1ToastOven']>;
+      let site:ReturnType<NativeWorld['readOriginalV1ToastOven']>;
       try{
-        if (!here() || host.readOriginalV1ToastOven!==WorldSim.prototype.readOriginalV1ToastOven) return null;
-        site=WorldSim.prototype.readOriginalV1ToastOven.call(host,this.id,actorId);
+        if (!here() || !sameNativeWorldMethod(host,'readOriginalV1ToastOven')) return null;
+        site=nativeWorldOriginalMethod('readOriginalV1ToastOven').call(host,this.id,actorId);
       }catch{return null;}
       const actual=site;
       if (actual===null) return null;
@@ -8176,10 +8179,10 @@ export class RoomRuntime {
     const host=this.worldSaveHost, ids=ORIGINAL_TOAST_OVEN,native=nativeV1PickupRooms.get(this);
     const refuse=(reason:string):ActionOutcome=>({ok:false,kind:'INVALID',reason});
     const fail=()=>refuse('炉火暂未确认。没有扣料或出餐，可在炉旁重新查看。');
-    if (!(host instanceof WorldSim) || this.id!==ids.roomId || originalOrdinaryPlayWriterRoom(this)!==null ||
+    if (!(isNativeWorld(host)) || this.id!==ids.roomId || originalOrdinaryPlayWriterRoom(this)!==null ||
         !native || native.host!==host || native.db!==this.db ||
-        host.relightStationAt!==WorldSim.prototype.relightStationAt ||
-        host.hasOnlyOriginalV1ToastOven!==WorldSim.prototype.hasOnlyOriginalV1ToastOven) return fail();
+        !sameNativeWorldMethod(host,'relightStationAt') ||
+        !sameNativeWorldMethod(host,'hasOnlyOriginalV1ToastOven')) return fail();
     try {
       const raw=SqliteDb.prototype.connection.call(native.db);
       if(!hasOriginalNodeSqliteAdapter(raw)||native.db.connection()!==raw)return fail();
@@ -8194,11 +8197,11 @@ export class RoomRuntime {
       if (before.kind==='unconfirmed'||before.x!==ids.x||before.y!==ids.y||!before.current()||!samePose()) return fail();
       // The old kitchen heat is shared by device ID. This new control must
       // never change acceptance or fire state at another built #508.
-      if (!WorldSim.prototype.hasOnlyOriginalV1ToastOven.call(host,this.id))
+      if (!nativeWorldOriginalMethod('hasOnlyOriginalV1ToastOven').call(host,this.id))
         return refuse('暂不能确认房里只有姜饼糖屋这一座 508，未点火或扣料。');
       if (!before.current()||!samePose()) return fail();
       const needsFire=before.kind==='fire-out';
-      if (needsFire && WorldSim.prototype.relightStationAt.call(host,ids.id)!==true) return fail();
+      if (needsFire && nativeWorldOriginalMethod('relightStationAt').call(host,ids.id)!==true) return fail();
       const after=read(host);
       if (after?.kind!=='ready'||after.x!==ids.x||after.y!==ids.y||!after.current()||!samePose()) return fail();
       return {ok:true,kind:'OK',
@@ -8250,9 +8253,9 @@ export class RoomRuntime {
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(observed!==host||this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||
          db.connection!==SqliteDb.prototype.connection||db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||
-         this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||
-         host.brewAtFurnace!==WorldSim.prototype.brewAtFurnace||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||host.roomSystemsReplayBlocked!==WorldSim.prototype.roomSystemsReplayBlocked)return false;
+         this.worldSaveHost!==host||!hasExactNativeWorldPrototype(host)||
+         !sameNativeWorldMethod(host,'brewAtFurnace')||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||!sameNativeWorldMethod(host,'roomSystemsReplayBlocked'))return false;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
         starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
       if(!body||body.id!==actorId||player?.id!==actorId||!starter||starter.generation!==generation||starter.uncertain||
@@ -8317,9 +8320,9 @@ export class RoomRuntime {
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(observed!==host||this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||
          db.connection!==SqliteDb.prototype.connection||db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||
-         this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||
-         host.brewAtFurnace!==WorldSim.prototype.brewAtFurnace||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||host.roomSystemsReplayBlocked!==WorldSim.prototype.roomSystemsReplayBlocked||
+         this.worldSaveHost!==host||!hasExactNativeWorldPrototype(host)||
+         !sameNativeWorldMethod(host,'brewAtFurnace')||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'carrySlotsOf')||!sameNativeWorldMethod(host,'roomSystemsReplayBlocked')||
           Object.getPrototypeOf(this.ac)!==AntiCheatRoom.prototype||this.ac.inventory!==AntiCheatRoom.prototype.inventory||
           this.ac.readInventoryBounds!==AntiCheatRoom.prototype.readInventoryBounds||
           this.applyInventory!==RoomRuntime.prototype.applyInventory||
@@ -8463,9 +8466,9 @@ export class RoomRuntime {
         const seatRead = this.ordinaryStarterReads.get(seat);
         if (!exactExchange ||
             !(db instanceof SqliteDb) || this.db !== db || this.status !== RoomStatus.OPEN ||
-            !(host instanceof WorldSim) || host.roomId !== this.id ||
-            host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
-            host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf ||
+            !(isNativeWorld(host)) || host.roomId !== this.id ||
+            !sameNativeWorldMethod(host,'inventoryDetailOf') ||
+            !sameNativeWorldMethod(host,'carrySlotsOf') ||
             generation === undefined || this.memberGens.get(userId) !== generation ||
             seatRead === undefined || seatRead.generation !== generation || seatRead.uncertain ||
             this.visitLedgers.has(userId) || this.itemCounts.get(userId) !== owned ||
@@ -8564,10 +8567,10 @@ export class RoomRuntime {
       const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
       if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
          db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||this.worldSaveHost!==host||
-         Object.getPrototypeOf(host)!==WorldSim.prototype||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
-         host.alchemyForgePort!==WorldSim.prototype.alchemyForgePort||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-         host.ordinaryAssetCommitUnknownFor!==WorldSim.prototype.ordinaryAssetCommitUnknownFor||
-         host.roomSystemsReplayBlocked!==WorldSim.prototype.roomSystemsReplayBlocked||
+         !hasExactNativeWorldPrototype(host)||!sameNativeWorldMethod(host,'inventoryDetailOf')||
+         !sameNativeWorldMethod(host,'alchemyForgePort')||!sameNativeWorldMethod(host,'carrySlotsOf')||
+         !sameNativeWorldMethod(host,'ordinaryAssetCommitUnknownFor')||
+         !sameNativeWorldMethod(host,'roomSystemsReplayBlocked')||
          this.authoritativeItemIds!==RoomRuntime.prototype.authoritativeItemIds||
          this.authoritativeItemCount!==RoomRuntime.prototype.authoritativeItemCount||
          this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||!hasOrdinaryV1NpcLedgerScope(state,host))return null;
@@ -8762,10 +8765,10 @@ export class RoomRuntime {
     const { host, db } = source;
     if (savedBasis === undefined || savedBasis.generation !== generation || savedBasis.uncertain ||
         this.worldSaveHost !== host ||
-        this.db !== db || host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
-        host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf ||
-        host.groundItemsNear !== WorldSim.prototype.groundItemsNear ||
-        host.takeGroundItemNear !== WorldSim.prototype.takeGroundItemNear) return undefined;
+        this.db !== db || !sameNativeWorldMethod(host,'inventoryDetailOf') ||
+        !sameNativeWorldMethod(host,'carrySlotsOf') ||
+        !sameNativeWorldMethod(host,'groundItemsNear') ||
+        !sameNativeWorldMethod(host,'takeGroundItemNear')) return undefined;
     const body = host.physics.bodies.get(actorId), row = this.playerState(actorId);
     if (body === undefined || body.id !== actorId || row === undefined) return undefined;
     const tick = this.state.meta.tick, grid = host.grid;
@@ -8975,7 +8978,7 @@ export class RoomRuntime {
       this.worldSaveHost!==source.host||this.db!==source.db||this.visitLedgers.has(actorId))return null;
     const world=source.host,body=world.physics.bodies.get(actorId),row=this.playerState(actorId);
     if(!body||body.id!==actorId||!row||world.roomId!==this.id||
-      world.readOriginalValleyCrabPinch!==WorldSim.prototype.readOriginalValleyCrabPinch)return null;
+      !sameNativeWorldMethod(world,'readOriginalValleyCrabPinch'))return null;
     const frame=world.frame,tick=this.state.meta.tick;
     const rings=world.readOriginalValleyCrabPinch(actorId,seatUse).map(r=>({...r,endTick:tick+(r.endTick-frame)}));
     if(this.status!==RoomStatus.OPEN||this.worldSaveHost!==world||this.db!==source.db||
@@ -9168,8 +9171,8 @@ export class RoomRuntime {
         this.state.roomId !== this.id || native.db !== this.db || native.host !== this.worldSaveHost ||
         native.host.roomId !== this.id || this.swordSource !== null || originalOrdinaryPlayWriterRoom(this) !== null ||
         !hasOrdinaryV1NpcLedgerScope(this.state, native.host) ||
-        native.host.saveToDb !== WorldSim.prototype.saveToDb ||
-        native.host.saveLedgerTrackToDb !== WorldSim.prototype.saveLedgerTrackToDb) return undefined;
+        !sameNativeWorldMethod(native.host,'saveToDb') ||
+        !sameNativeWorldMethod(native.host,'saveLedgerTrackToDb')) return undefined;
     const db = native.db;
     try {
       if (!hasOriginalNodeSqliteAdapter(SqliteDb.prototype.connection.call(db))) return undefined;
@@ -9937,10 +9940,10 @@ export class RoomRuntime {
   }
 
   /** Install only on the exact private native, unloaded one-seat room. */
-  bindPrivateRegionalFrameFence(db:SqliteDb,world:WorldSim,authority:Readonly<{current:()=>boolean;hold:()=>void;
+  bindPrivateRegionalFrameFence(db:SqliteDb,world:NativeWorld,authority:Readonly<{current:()=>boolean;hold:()=>void;
       currentBambooActor?:()=>string|null}>):void {
     const bamboo=/^r2:windpass-active:[a-zA-Z0-9._-]{1,88}$/.test(this.id);
-    if(this.privateRegionalFrameFence!==null||db!==this.db||world!==this.worldSaveHost||world.roomId!==this.id||
+    if(!isNativeWorld(world)||this.privateRegionalFrameFence!==null||db!==this.db||world!==this.worldSaveHost||world.roomId!==this.id||
         (!/^r2:(?:kiln-joint|salt-t3-t4|cloud-cable-joint|archive-relay-joint|sugar-receiving-rebound):[A-Za-z0-9._-]{1,72}$/.test(this.id)&&!bamboo)||
         this.status!==RoomStatus.OPEN||this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||world.frame!==0||
         typeof authority?.current!=='function'||typeof authority.hold!=='function'||
@@ -10088,8 +10091,8 @@ export class RoomRuntime {
   }
 
   /** One private edition, bound before the first member exists. */
-  bindNativeSwordSource(writer: SwordSourceWriter, host: WorldSim): void {
-    if (this.swordSource !== null || !isSwordSourceWriter(writer) || !isV1SwordNativeDb(this.db) ||
+  bindNativeSwordSource(writer: SwordSourceWriter, host: NativeWorld): void {
+    if (!isNativeWorld(host) || this.swordSource !== null || !isSwordSourceWriter(writer) || !isV1SwordNativeDb(this.db) ||
         this.db !== writer.db || !swordRoomOwners.has(writer.db) || this.id !== writer.roomId ||
         this.worldSaveHost !== host || host.roomId !== this.id || this.members.size !== 0) {
       throw Error('Wrong ordinary native sword source');
@@ -10154,8 +10157,8 @@ export class RoomRuntime {
   ): { hook: SwordCheckpoint; retire: () => void } | null {
     const source = this.swordSource;
     if (!source || db !== source.writer.db || host !== source.host) return null;
-    if (track==='short' ? host.saveLedgerTrackToDb!==WorldSim.prototype.saveLedgerTrackToDb :
-        !source.writer.custody || host.saveToDb!==WorldSim.prototype.saveToDb) return null;
+    if (track==='short' ? !sameNativeWorldMethod(host,'saveLedgerTrackToDb') :
+        !source.writer.custody || !sameNativeWorldMethod(host,'saveToDb')) return null;
     const picked = [...this.swordPending].filter(([id,p]) => p.current() &&
       ledgers.get(id)?.counts.get(711) === p.chain.at(-1)?.countAfter);
     const custody=source.writer.custody;
@@ -10719,8 +10722,8 @@ export class RoomRuntime {
         this.state.meta.tick<=0xffffffff-ORIGINAL_VALLEY_CRAB_PINCH.endAfterFrames?nativeV1PickupRooms.get(this):undefined;
       const nativeWorld=native?.host;
       if(native&&nativeWorld&&nativeWorld===host&&this.db===native.db&&this.id==='play'&&
-        nativeWorld.advanceOriginalValleyCrabFrame===WorldSim.prototype.advanceOriginalValleyCrabFrame){
-        const readers=new Map<string,{body:NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;seatUse:symbol}>();
+        sameNativeWorldMethod(nativeWorld,'advanceOriginalValleyCrabFrame')){
+        const readers=new Map<string,{body:NonNullable<ReturnType<NativeWorld['physics']['bodies']['get']>>;seatUse:symbol}>();
         for(const input of valleyCrabReaders??[]){
           const member=this.members.get(input.actorId),body=nativeWorld.physics.bodies.get(input.actorId);
           if(member?.connected&&ordinaryValleyCrabRole(member.role)&&member.userId===input.actorId&&body?.id===input.actorId&&

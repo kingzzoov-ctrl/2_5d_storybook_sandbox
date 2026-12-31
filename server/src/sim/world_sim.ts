@@ -47,6 +47,7 @@ import {
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
 import type { OrchardCropColdCell } from '../net/r2_orchard_private_crop_checkpoint.ts';
+import { installNativeWorldPort } from '../net/native_world_port.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
@@ -15924,3 +15925,13 @@ export class WorldSim {
     };
   }
 }
+
+/** This is the actual native provider, including direct host construction.
+ * Register only after the class exists; do not snapshot/bind prototype methods.
+ */
+installNativeWorldPort(Object.freeze({
+  isInstance: (value: unknown) => value instanceof WorldSim,
+  hasExactPrototype: (value: unknown) => Object.getPrototypeOf(value) === WorldSim.prototype,
+  originalMethods: () => WorldSim.prototype,
+  bindLongPlayerSnapshotOmission: bindNativeLongPlayerSnapshotOmission,
+}));
