@@ -105,6 +105,8 @@
 2. 优先解释互相回引与跨层依赖。先追 db、net、sim，再核 world 与 npc、quests 的回边。为每条提出抽离最小读口、移动装配或保留依赖的理由及影响范围。类型导入也要计入。
 3. 方向确认后小步提交，每轮给出变动前后的边和环。架构允许的新依赖按项目规则同步文档与判据，原本禁止的依赖优先拆解。不能扩大允许列表来覆盖未查明的环。
 
+**01-01（UTC+8）｜实际源 [#1315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1315) `6f70629b`：** 只把[夜窑原空箱归架几何](../server/src/world/r2_night_own_rack_shift_geometry.ts) 与[夜窑原场景布局](../server/src/world/r2_night_own_rack_shift_layout.ts) 两个 `import type` 从任务层原导出别名直接改为同一既存[共享十成员 `NightOwnOperation` 类型](../shared/types/r2_original_night_rack_shift_private_play.ts)，原别名、结构和运行语义不变。按现行 244 静态相对导入目录图（含类型边），`server/src/world` → `server/src/quests` 恰好去一条，实际目录边 83→82、未登记边 18→17；原 17 目录强连通分量仍在。本轮不改变 `MODULES.md` 的允许层级、244 判据或任何授权，不称解决大环；独立源码静审通过，未运行 244、其他测试或构建，END-08 保持未验。上列 11 条为历史基线候选，不与这次的当前实读数混用。
+
 ## END-09
 
 1. 对照[愿景缺口表](GAME-VISION.md)梳理下表各项的最新实现与原证据。历史已修、体验待验、尚缺方案分别标注。先找后来提交，避免重新打开已解决的问题。
