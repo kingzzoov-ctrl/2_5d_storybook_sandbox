@@ -1346,9 +1346,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
 
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
   const clearRetry = (): void => {
-    if (retryTimer === null) return;
-    clearTimeout(retryTimer);
+    if (retryTimer !== null) clearTimeout(retryTimer);
     retryTimer = null;
+    retryDelayMs = null;
+    nextRetryAtMs = null;
   };
 
   /**
@@ -1383,8 +1384,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * 连续失败一路退避到上限,而真的连上过一次之后立刻回到基数(服务恢复时不再干等)。
    * 例外:打开之后、进房之前就收到连接级 `reject` 的,把打开时清掉的次数还回去,否则一直被拒的客户端永远停在第 1 次。
    */
-  const scheduleRetry = (): void => {
-    if (closedByCaller) return;
+  const scheduleRetry = (source: WebSocketLike): void => {
+    // A state listener can synchronously reconnect before this callback resumes.
+    if (closedByCaller || socket !== source) return;
     const base = opts.autoReconnectMs ?? 0;
     if (!(base > 0) || retryTimer !== null) return;
     const attempt = retryCount + 1;
@@ -1394,10 +1396,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
       opts.reconnectFactor ?? RECONNECT_FACTOR,
     );
     const t = setTimeout(() => {
-      retryTimer = null;
-      retryDelayMs = null;
-      nextRetryAtMs = null;
-      dial();
+      if (retryTimer !== t) return;
+      clearRetry();
+      if (!closedByCaller && socket === source) dial();
     }, delayMs);
     /* Node 里别让"待重连"把进程吊住(与 `ws_server.ts` 的 broadcaster 同一做法)。 */
     unrefTimer(t);
@@ -1418,7 +1419,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
     /* ★ WS-FND-167:换一条连接 ⇒ 上一条的"等 open / 等 welcome"定时器必须作废,
        否则它们会在**新**连接上开火,把一条正在握手的连接判成超时。 */
     clearTimeouts();
+    const previous = socket;
     setState('connecting');
+    if (state !== 'connecting' || socket !== previous) return;
     const sock = make(opts.url);
     let sawValleyCrabWelcome=false;
     socket = sock;
@@ -1446,7 +1449,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
         timedOutSocket = sock;
         setState('failed', text);
         try { sock.close(); } catch { /* 已经坏掉:幂等 */ }
-        scheduleRetry();
+        scheduleRetry(sock);
       }, connectMs);
       unrefTimer(connectTimer);
     }
@@ -1487,7 +1490,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
             timedOutSocket = sock;
             setState('failed', text);
             try { sock.close(); } catch { /* 已经坏掉:幂等 */ }
-            scheduleRetry();
+            scheduleRetry(sock);
           }, handshakeMs);
           unrefTimer(handshakeTimer);
         }
@@ -1656,6 +1659,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             lastReject = w;
             rejectedFrames += 1;
             opts.events.onReject?.(w);
+            // The listener may have replaced this connection or closed the session.
+            if (socket !== sock) return;
             /* ★★ 2026-11-22(w82):**只有连接级拒绝才落到 `failed`**。
                服务端对「世界侧拒收本次移动」也发 `{t:'reject', kind:'MOVE',
                code:'WORLD_REJECTED'}`,而且**不关连接**(见 `ws_server.ts` 的
@@ -1761,11 +1766,11 @@ export function createSession(opts: SessionOptions): SessionHandle {
         try {
           if (timedOutSocket === sock && lastTimeout !== null) {
             setState('closed', lastTimeout.text);
-            scheduleRetry();
+            scheduleRetry(sock);
             return;
           }
           setState('closed', lastReject === null ? undefined : describeReject(lastReject));
-          scheduleRetry();
+          scheduleRetry(sock);
         } finally {
           retireLostGround(ground);
         }
@@ -1778,9 +1783,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
         try {
           clearTimeouts();
           /* ★ WS-FND-167:超时已经判死 ⇒ 不许用一句 "socket error" 盖掉具名原因。 */
-          if (timedOutSocket === sock) { scheduleRetry(); return; }
+          if (timedOutSocket === sock) { scheduleRetry(sock); return; }
           setState('failed', 'socket error');
-          scheduleRetry();
+          scheduleRetry(sock);
         } finally {
           retireLostGround(ground);
         }
