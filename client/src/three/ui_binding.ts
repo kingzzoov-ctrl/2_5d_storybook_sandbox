@@ -33,6 +33,7 @@ import {
   layoutBossHudBand,
   layoutEaselPanel,
   layoutInventoryPanel,
+  INVENTORY_PAGE_SLOTS,
   layoutPartyPanel,
   layoutPitchPanel,
   /* ★ WS-FND-166:`drawRecipe` 必须读**同一个**布局(修前自己写 w=320/h=…) */
@@ -522,7 +523,7 @@ export class UiOverlay {
 
     /* 格子 */
     const page = s.view.page;
-    const start = page * 160;
+    const start = page * INVENTORY_PAGE_SLOTS;
     for (let i = 0; i < L.cols * L.rows; i += 1) {
       const r = slotRect(L, i);
       const slot = start + i;
@@ -927,7 +928,7 @@ export class UiOverlay {
        `UiOverlay.tooltipFor()` 修前**零读者** ⇒ 悬停到格子上永远看不到物品说明。
        现在悬停格有 tooltip(文本仍由 `inventory.slotTooltip` 给出,本层只画)。 */
     if (s.view.owned === undefined && s.hoverSlot >= 0 && (s.panel === 'INVENTORY' || s.panel === 'RECIPE_TREE')) {
-      const text = this.tooltipFor(s.view.page * 160 + s.hoverSlot, s.view);
+      const text = this.tooltipFor(s.view.page * INVENTORY_PAGE_SLOTS + s.hoverSlot, s.view);
       const L = this.invLayout;
       if (text !== '') {
         const r = slotRect(L, s.hoverSlot);
@@ -1022,7 +1023,7 @@ export class UiOverlay {
 
   /** 某格位的 tooltip 文本(直接来自 inventory,不在这里拼字符串) */
   tooltipFor(slot: number, view: InventoryView): string {
-    const i = slot - view.page * 160;
+    const i = slot - view.page * INVENTORY_PAGE_SLOTS;
     const sl = view.slots[i];
     if (!sl || !sl.visible) return '';
     return slotTooltip(sl.item.id);
