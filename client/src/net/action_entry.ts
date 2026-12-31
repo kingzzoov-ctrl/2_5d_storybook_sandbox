@@ -890,11 +890,16 @@ function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): strin
     查不到物品名就返回 `null`,走通用写法。 */
 function namedPickupLine(r: EntryReceipt, ctx?: ReceiptContext): string | null {
   if (r.action !== 'GATHER' && r.action !== 'BREAK_BLOCK') return null;
-  const { objId, gained, dropped } = (r.effect ?? {}) as Record<string, unknown>;
+  const effect = r.effect ?? {};
+  const { objId, gained, dropped } = effect;
   const name = typeof objId === 'number' ? ctx?.craftProductName?.(objId) : undefined;
   if (name === undefined) return null;
-  if (typeof gained === 'number' && gained > 0) return ` ${name} ×${gained}`;
-  if (typeof dropped === 'number' && dropped > 0) return ` 背包收不下，${name} ×${dropped} 掉在原地`;
+  if (typeof gained === 'number' && gained > 0) {
+    return ` ${name} ×${gained}${materialPickupPartyTail(r, effect)}`;
+  }
+  if (typeof dropped === 'number' && dropped > 0) {
+    return ` 背包收不下，${name} ×${dropped} 掉在原地${materialPickupPartyTail(r, effect)}`;
+  }
   return null;
 }
 
@@ -904,6 +909,22 @@ function isCraftForgeRoomDenial(reason: unknown): boolean {
   const suffix = ')要 505 高级锻造台(站在 FORGE_MASTER 房间里才解锁,见 D-11)⇒ 未消耗任何材料';
   return reason.endsWith(suffix)
     && /^未解锁高级锻造:#[1-9]\d*\([^\u0000-\u001f\u007f\u2028\u2029]+$/u.test(reason.slice(0, -suffix.length));
+}
+
+/** Keep a party notice already sent to the actor in the validated original material receipt. */
+function materialPickupPartyTail(r: EntryReceipt, effect: Record<string, unknown>): string {
+  const { x, y, objId, gained, dropped, gatherMul, tool, note, ...notices } = effect;
+  if (r.ok !== true || r.kind !== 'OK' || r.reason !== undefined || Array.isArray(effect) ||
+      !['x', 'y', 'objId', 'gained'].every(key => Object.hasOwn(effect, key)) ||
+      !isNum(x) || !isNum(y) || !isInt(objId) || objId <= 0 ||
+      Object.hasOwn(notices, 'itemId')) return '';
+  const has = (key: string): boolean => Object.hasOwn(effect, key);
+  if (has('gatherMul') && !isNum(gatherMul)) return '';
+  if (has('tool') && (typeof tool !== 'string' || tool === '')) return '';
+  const toBag = (gained === 1 || gained === 2) && !has('dropped') && !has('note');
+  const toGround = gained === 0 && has('dropped') && (dropped === 1 || dropped === 2) &&
+    has('note') && typeof note === 'string' && note !== '';
+  return toBag || toGround ? nativePickupPartyTail(notices) ?? '' : '';
 }
 
 /** RoomRuntime.withPartyReceipt adds only these scalar bundles to an otherwise unchanged pickup receipt. */
