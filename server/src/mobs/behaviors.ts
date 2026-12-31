@@ -429,15 +429,31 @@ export class BeaverAi extends BaseMobAi {
     rt.mem.carrying = rt.mem.carrying ?? 0;
     /* 只偷地上的木板(151)。 */
     if (rt.mem.carrying < 2) {
-      const planks = world.groundItems().filter((g) => g.id === ITEM.PLANK);
-      if (planks.length > 0) {
-        const g = planks[0];
-        const stolen = world.consumeGroundItem(ITEM.PLANK, 1);
-        if (stolen > 0) {
+      const ground = world.groundItems();
+      let lastPlank: GroundItem | null = null;
+      let exactGround = true;
+      /* 原地面扣账从尾部开始：保持同一合法堆的原顺序，不再把首堆坐标记给末堆。 */
+      for (let i = ground.length - 1; i >= 0; i -= 1) {
+        const row = ground[i];
+        if (row === undefined || row === null) { exactGround = false; break; }
+        const alias = (row as GroundItem & { itemId?: unknown }).itemId;
+        if (row.id !== ITEM.PLANK && alias !== ITEM.PLANK) continue;
+        if (row.id !== ITEM.PLANK || (alias !== undefined && alias !== null && alias !== ITEM.PLANK) ||
+            row === lastPlank) {
+          exactGround = false;
+          break;
+        }
+        if (lastPlank === null) lastPlank = row;
+      }
+      if (exactGround && lastPlank !== null && Number.isSafeInteger(lastPlank.count) &&
+          lastPlank.count > 0 && Number.isFinite(lastPlank.x) && Number.isFinite(lastPlank.y)) {
+        const { x, y } = lastPlank;
+        const stolen = world.consumeGroundItem(ITEM.PLANK, 1, { stack: lastPlank, x, y });
+        if (stolen === 1) {
           rt.mem.carrying += stolen;
           rt.mem.stolenTotal = (rt.mem.stolenTotal ?? 0) + stolen;
-          rt.mem.targetX = g.x;
-          rt.mem.targetY = g.y;
+          rt.mem.targetX = x;
+          rt.mem.targetY = y;
         }
       }
     } else {
