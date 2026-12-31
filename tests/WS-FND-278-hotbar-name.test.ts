@@ -426,4 +426,25 @@ test('谈话卡拒绝只显示本地提示，不落入普通点击，重复点�
   eq(fallbacks, 0, '全程没有普通点击');
 });
 
+test('FND278-19 同字新提示重新计时，单纯重画不能续时', () => {
+  const { hud, byId } = rig(undefined, []);
+  const toast = byId('gh_toast');
+  const draw = (t: number, toastRevision: number, line = '命中') => hud.update({
+    me: null, target: null, prompt: '', toast: line, toastRevision,
+    bag: [], bagCapacity: 20, heldItemId: 0, online: true, offlineText: '',
+  }, t);
+  eq(TOAST_MS, 3500);
+  draw(0, 1);
+  draw(1000, 2);
+  draw(TOAST_MS, 2);
+  eq(toast.style.display, 'block', '同字新提示从第二次收到时算');
+  draw(1000 + TOAST_MS, 2);
+  eq(toast.style.display, 'none');
+  draw(1001 + TOAST_MS, 3);
+  eq(toast.style.display, 'block', '过期后同字仍重现');
+  eq(toast.textContent, '命中');
+  draw(1002 + TOAST_MS, 3, '');
+  eq(toast.style.display, 'none');
+});
+
 report('WS-FND-278');
