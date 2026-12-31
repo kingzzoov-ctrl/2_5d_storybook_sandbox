@@ -54,8 +54,8 @@ import {
    与 `store` 同一纪律:**由本文件持有、传给会话**(理由见下面 `createSession` 的接线点)。 */
 import { ClientChunkStore } from './net/chunk_store.ts';
 import {
-  ACTION_KEYS, FACING_DEFAULT, cellInFront, cellUnder, describeActionResult,
-  facingLabel, keyHints, nextFacing, type Facing,
+  ACTION_KEYS, FACING_DEFAULT, cellUnder, describeActionResult,
+  keyHints, type Facing,
 } from './net/action_target.ts';
 /* ★ 2026-11-15:动作入口层(合成 / 睡觉 / 开箱 / 派对开局)。
    纯逻辑在 `net/action_entry.ts`(0 import、可单测),键位薄绑定在 `net/action_binding.ts`;
@@ -84,6 +84,9 @@ import {
    本文件只剩三根线:落指 → `show`、拖动 → `moveTo`、抬手/取消 → `hide`。
    —— 只画不接 = 玩家仍然看不见手柄,而那**不会**让任何断言变红。 */
 import { createJoystickUI } from './ui/joystick_ui.ts';
+/* 朝向八向(G80):直向沿用 `net/action_target.ts`,单按方向键走的斜线也对得上挖放格。 */
+import { cellInFront, facingLabel, nextFacing } from './ui/screen_facing.ts';
+import { createBlockedHint } from './ui/blocked_hint.ts';
 /* ★ 2026-11-22:进房间要**自带** userId(url query 里没有就 `NO_IDENTITY` 拒连接),
    取法与理由全在模块里 —— 本文件只把结果拼进地址(`serverUrlFromLocation`)。 */
 import { resolveUserId, withUserId } from './net/identity.ts';
@@ -3384,6 +3387,17 @@ function main(): void {
     inputDueAt = behind + 1 > INPUT_CATCHUP_MAX ? now : inputDueAt + n * DT * 1000;
     for (let i = 0; i < n; i += 1) inputStep();
   }, DT * 1000);
+  /* 顶着阻挡物时的提示(G34):独立于 `inputStep`,只读预测位置与推杆,不改移动、不发包。 */
+  const blockedHint = createBlockedHint(root);
+  const blockedCells = cellReaderOf(chunkStore);
+  const blockedLoop: ReturnType<typeof setInterval> = setInterval(() => {
+    const me = handle.store.state.players.find((p) => p.id === handle.store.localPlayerId);
+    blockedHint.update({
+      now: performance.now(),
+      pos: seeded && session?.state === 'live' && me !== undefined && me.hp > 0 && !predictParamsOf(me).frozen ? predictor.pos : null,
+      stick: stick.vector(), keys: input.dir(), cellAt: blockedCells,
+    });
+  }, 100);
 
   window.__stageReady = () => ({
     ...handle.summary(),
@@ -3568,6 +3582,8 @@ function main(): void {
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();
     clearInterval(inputLoop);
+    clearInterval(blockedLoop);
+    blockedHint.dispose();
     session?.close();
     detachActionKeys();
     window.removeEventListener('keyup', releaseNpcTalkPress, true);

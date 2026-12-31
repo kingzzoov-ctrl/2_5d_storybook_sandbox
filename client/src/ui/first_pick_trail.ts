@@ -56,17 +56,21 @@ const dist = (x: number, y: number, p: Point) => Math.hypot(x - p.x, y - p.y);
 /* 键是地图格方向(←→ 为 x 轴,↑↓ 为 y 轴);值是玩家该往屏幕哪边推(镜头转了 45°)。 */
 const directionWord: Record<string, string> = { '←': '向右上↗', '→': '向左下↙', '↑': '向左上↖', '↓': '向右下↘' };
 
+/* 地图斜向一格在屏幕上是正上下左右。 */
+const diagonalWord: Record<string, string> = { '-1,-1': '上↑', '1,1': '下↓', '1,-1': '左←', '-1,1': '右→' };
+
 /** Show the real facing cell without choosing the item or dispatching a placement.
  * Other bodies, permissions and any changed tiles are still checked by the server. */
 function wallHint(v: TrailInput, me: Point, build: NonNullable<TrailInput['buildWall']>): TrailStep {
   const lead='主线 3/6｜';
   if (build.held!==WALL) return step(lead+'在底栏选暖松原木圆墙，没看到可翻页');
   const {x,y}=build.front, dx=x-Math.floor(me.x), dy=y-Math.floor(me.y);
-  if (!Number.isInteger(x) || !Number.isInteger(y) || Math.abs(dx)+Math.abs(dy)!==1)
+  if (!Number.isInteger(x) || !Number.isInteger(y) || Math.max(Math.abs(dx),Math.abs(dy))!==1)
     return step(lead+'轻推摇杆，面朝一格空地');
   const tile=trailCells(v.chunks)(x,y);
   if (!tile) return step(lead+'面前地形还没收到，稍等');
-  const dir=directionWord[dx<0?'←':dx>0?'→':dy<0?'↑':'↓']!.slice(1);
+  const dir=dx!==0 && dy!==0 ? diagonalWord[`${dx},${dy}`]!
+    : directionWord[dx<0?'←':dx>0?'→':dy<0?'↑':'↓']!.slice(1);
   if (tile.obj!==0 || isFluidBase(tile.base)) return step(lead+dir+' 不是空地，转向空地');
   const nx=Math.min(Math.max(me.x,x),x+1), ny=Math.min(Math.max(me.y,y),y+1);
   if (Math.hypot(me.x-nx,me.y-ny)<RADIUS_PLAYER) return step(lead+dir+' 离身体太近，挪到脚下格中央');

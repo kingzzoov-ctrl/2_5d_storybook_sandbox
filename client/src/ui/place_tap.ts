@@ -10,7 +10,8 @@
  *
  * ⚠️ 顶层不碰 DOM:判据在 node 里直接 import(`tests/WS-FND-217-*`)。
  */
-import { ACTION_KEYS, cellInFront, type Cell, type Facing } from '../net/action_target.ts';
+import { ACTION_KEYS, type Cell, type Facing } from '../net/action_target.ts';
+import { cellInFront } from './screen_facing.ts';
 
 /** 判定所需的最小视图(由装配根从会话 / 快照 / 手持物里取,本文件不读任何全局)。 */
 export interface PlaceView {
