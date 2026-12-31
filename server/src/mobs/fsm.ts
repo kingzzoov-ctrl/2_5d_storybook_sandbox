@@ -162,6 +162,8 @@ export class MobFsm {
   /** 本次原羊受惊动作交来的水平逃跑速度；只存于当前 FSM，不从物种 mem 读档。 */
   private originalSheepFleeSpeedMul = 1;
   private originalSheepFleeCalmDistance = 0;
+  /** 真姜饼原逃逸拍只为下一次同目标、同剩余时间的移动提供倍率，不进入 mem。 */
+  private originalGingerEscapeTurn: Readonly<{ nextTick: number; speedMul: number; remaining: number; targetId: string }> | null = null;
   /** 攻击后摇剩余秒数:>0 时不得再次进入 TELEGRAPH_ATTACK。 */
   attackCd = 0;
   /** 启用避障:测「无寻路」成本时置 false。 */
@@ -222,12 +224,22 @@ export class MobFsm {
     }
   }
 
+  /** 由原姜饼真实逃逸计时动作提供一次移动证；钩回、缺目标等只清证。 */
+  noteOriginalGingerEscapeSpeed(speedMul = 1, remaining = 0, targetId = ''): void {
+    this.originalGingerEscapeTurn = this.autoMelee && this.state === MobFsmState.ALERT_FLEE_OR_CHASE &&
+      this.flee && !this.homing && Number.isFinite(speedMul) && speedMul > 1 &&
+      Number.isFinite(remaining) && remaining > 0 && typeof targetId === 'string' && targetId !== '' &&
+      Number.isSafeInteger(this.ticks) && this.ticks >= 0 && this.ticks < Number.MAX_SAFE_INTEGER
+      ? { nextTick: this.ticks + 1, speedMul, remaining, targetId } : null;
+  }
+
   /** 切换状态并清理上一状态残留。 */
   setState(next: string): void {
     if (this.state === next) return;
     this.state = next;
     this.originalSheepFleeSpeedMul = 1;
     this.originalSheepFleeCalmDistance = 0;
+    this.originalGingerEscapeTurn = null;
     if (next === MobFsmState.IDLE_GRAZE) {
       this.telegraph = null;
       this.resetGraze();
@@ -263,7 +275,8 @@ export class MobFsm {
    * @param probe  地形探针:`true` 表示该点被阻挡。
    * @returns 本帧结算的预警几何(未结算则 null)。
    */
-  tick(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number = DT): WarnGeom | null {
+  tick(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number = DT,
+    originalGingerEscape?: Readonly<{ targetId: string; remaining: number }>): WarnGeom | null {
     this.ticks += 1;
     if (this.attackCd > 0) this.attackCd = Math.max(0, this.attackCd - dt);
     // 即使调用方直接改状态，这次原羊受惊动作也不能跨到另一段移动。
@@ -271,11 +284,18 @@ export class MobFsm {
         (this.state !== MobFsmState.ALERT_FLEE_OR_CHASE || !this.flee || this.homing)) {
       this.noteOriginalSheepFleeSpeed();
     }
+    const gingerTurn = this.originalGingerEscapeTurn;
+    if (gingerTurn !== null) this.originalGingerEscapeTurn = null;
+    const originalGingerMoveMul = gingerTurn !== null && gingerTurn.nextTick === this.ticks &&
+      target !== null && originalGingerEscape !== undefined &&
+      originalGingerEscape.targetId === gingerTurn.targetId && originalGingerEscape.remaining === gingerTurn.remaining &&
+      this.autoMelee && this.state === MobFsmState.ALERT_FLEE_OR_CHASE && this.flee && !this.homing
+      ? gingerTurn.speedMul : 1;
     switch (this.state) {
       case MobFsmState.IDLE_GRAZE:
         return this.tickGraze(target, probe, dt);
       case MobFsmState.ALERT_FLEE_OR_CHASE:
-        return this.tickAlert(target, probe, dt);
+        return this.tickAlert(target, probe, dt, originalGingerMoveMul);
       case MobFsmState.TELEGRAPH_ATTACK:
         return this.tickTelegraph(dt);
       default:
@@ -339,7 +359,8 @@ export class MobFsm {
     return null;
   }
 
-  private tickAlert(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number): WarnGeom | null {
+  private tickAlert(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number,
+    originalGingerMoveMul: number): WarnGeom | null {
     /* 拴绳:离家太远就放弃,直走回家。放在一切判定之前 —— 追击、逃跑(受惊的温顺怪也不许跑出营地)、
        预警结算后的下一帧一视同仁。已经在回家路上的怪不会走到这里(`tickGraze` 先拦)。 */
     if (Math.hypot(this.x - this.homeX, this.y - this.homeY) > this.leash) {
@@ -381,6 +402,12 @@ export class MobFsm {
       dist <= this.originalSheepFleeCalmDistance ? v * this.originalSheepFleeSpeedMul : v;
     this.vx = steer.dir.x * moveSpeed;
     this.vy = steer.dir.y * moveSpeed;
+    // 原姜饼证只覆盖既有逃跑水平速度，旧羊/普通步速、预警起手与回家都不消费它。
+    if (originalGingerMoveMul > 1) {
+      const gingerSpeed = v * originalGingerMoveMul;
+      this.vx = steer.dir.x * gingerSpeed;
+      this.vy = steer.dir.y * gingerSpeed;
+    }
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.target = { x: target.x, y: target.y };

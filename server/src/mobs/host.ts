@@ -305,6 +305,9 @@ export interface MobTickResult {
  */
 const PROBE_SWEEP_STEP = 0.5;
 
+/** 原姜饼移动只读原 FSM 已选中的玩家对象；不把玩家身份放进通用目标坐标。 */
+type OriginalGingerTargetRead = { selected: Readonly<{ id: string; x: number; y: number; afk: boolean }> | null };
+
 /** 宿主内部持有的生物条目:定义 + 运行时 + AI 实例。 */
 interface HostedMob {
   rt: MobRuntime;
@@ -593,8 +596,9 @@ export class MobHost implements MobWorld {
         const keepBoarChargeOrigin = stockBoar && !keepBoarWindupOrigin &&
           this.world.keepOriginalNativeBoarChargeOrigin?.(rt) === true;
         const keepBoarAuthoredOrigin = keepBoarWindupOrigin || keepBoarChargeOrigin;
-        const fsmTarget = this.pickFsmTarget(rt);
-        let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
+        const gingerTargetRead: OriginalGingerTargetRead | undefined = rt.def.id === 'mob_ginger_imp' ? { selected: null } : undefined;
+        const fsmTarget = this.pickFsmTarget(rt, gingerTargetRead);
+        let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt, gingerTargetRead?.selected);
         // The old species winds up in place and then charges along its
         // locked bearing. Keep the FSM's timers/telegraph and return-home
         // transition, but not extra base displacement in either selected turn.
@@ -795,7 +799,7 @@ export class MobHost implements MobWorld {
    * 用**最近的**而不是第一个:多人在场时,「先追上谁」应当按距离而非
    * 玩家加入顺序决定,否则后加入的玩家永远被忽略。
    */
-  private pickFsmTarget(rt: MobRuntime): { x: number; y: number } | null {
+  private pickFsmTarget(rt: MobRuntime, gingerTargetRead?: OriginalGingerTargetRead): { x: number; y: number } | null {
     const ps = this.players();
     let best: { x: number; y: number } | null = null;
     let bestD = Infinity;
@@ -805,6 +809,7 @@ export class MobHost implements MobWorld {
       if (d < bestD) {
         bestD = d;
         best = { x: p.x, y: p.y };
+        if (gingerTargetRead !== undefined) gingerTargetRead.selected = p;
       }
     }
     return best;
@@ -817,14 +822,24 @@ export class MobHost implements MobWorld {
    * (实测 `steer45` 会做 3 次探针读)。传进去的是**阻塞语义**
    * (`true` = 被挡),与 `MobWorld.probe` 一致。
    */
-  private advanceFsmBase(rt: MobRuntime, target: { x: number; y: number } | null, dt: number): boolean {
+  private advanceFsmBase(rt: MobRuntime, target: { x: number; y: number } | null, dt: number,
+    originalGingerTarget?: OriginalGingerTargetRead['selected']): boolean {
     const fsm = rt.fsm;
     /* FSM 的位置可能与 rt 不同步(构造时是从 anchor 起算的)。
        每帧先对齐,保证 FSM 的轨迹接着 rt 走,而不是从老位置重算 ——
        否则第一次启用方案 D 时生物会朝 anchor 方向「瞬移」。 */
     fsm.x = rt.x;
     fsm.y = rt.y;
-    const g = fsm.tick(target, (px, py) => this.probe(px, py), dt);
+    // 不重选目标或替打盹玩家找替身；只用本次原选择中的同一真实活跃玩家和当前原逃逸余秒。
+    const remaining = rt.def.id === 'mob_ginger_imp' ? rt.mem.escapeTimer : undefined;
+    const originalGingerEscape = rt.def.id === 'mob_ginger_imp' && target !== null &&
+      originalGingerTarget !== undefined && originalGingerTarget !== null && originalGingerTarget.afk === false &&
+      typeof originalGingerTarget.id === 'string' && originalGingerTarget.id !== '' &&
+      Number.isFinite(target.x) && Number.isFinite(target.y) && originalGingerTarget.x === target.x && originalGingerTarget.y === target.y &&
+      rt.alive && Number.isFinite(rt.hp) && rt.hp > 0 && (rt.mem.escaped === undefined || rt.mem.escaped === 0) &&
+      typeof remaining === 'number' && Number.isFinite(remaining) && remaining > 0
+      ? { targetId: originalGingerTarget.id, remaining } : undefined;
+    const g = fsm.tick(target, (px, py) => this.probe(px, py), dt, originalGingerEscape);
     /* FSM 产出的预警**只在 AI 没产出预警时**采用:AI 的特色预警
        (如火环、矩形冲锋)语义更精确,不该被通用圆形预警覆盖。 */
     if (g) this.pendingFsmWarn = g;
@@ -957,6 +972,8 @@ export class MobHost implements MobWorld {
         skipped += 1;
         continue;
       }
+      // 原姜饼的实际上一拍证从不随记忆导入；即便导入同值也必须等下一次原逃逸动作。
+      if (m.rt.def.id === 'mob_ginger_imp') m.rt.fsm.noteOriginalGingerEscapeSpeed();
       /* 就地覆盖而不是替换对象:AI 可能已持有 `rt.mem` 的引用
          (`rt.mem.xxx = ...` 遍布 behaviors.ts),换掉对象会让旧引用失效。 */
       for (const k of Object.keys(incoming)) {
