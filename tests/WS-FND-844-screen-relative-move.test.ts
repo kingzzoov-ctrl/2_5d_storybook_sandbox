@@ -412,8 +412,8 @@ test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧�
   } };
   const display = { get: (key: string) => store.get(key), dirty: () => dirty ? [...band] : [] };
   const step = () => trail(owner, me, me, terrain, display);
-  const town = { ...SPAWN_POINT, z: 0 };
-  ok(trail(owner, town, town, terrain, display) !== null, '先搜近处');
+  const near = { x: court.x + 6.5, y: court.y + .5, z: court.deckZ };
+  ok(trail(owner, near, near, terrain, display) !== null, '先查坛外同层近点');
   // Both windows together fit in two expansion budgets, including a cold start.
   const finish = () => step() ?? step();
   ok(finish() !== null, '同一连接走远后可接着搜索到原炉');
@@ -429,7 +429,7 @@ test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧�
     const key = me.x + ',' + me.y;
     ok(!visited.has(key), '南路进入旧寻路区后不回头');
     visited.add(key);
-    const leg = finish();
+    const leg = i === 0 ? finish() : step();
     ok(leg !== null && Math.abs(leg.dx) + Math.abs(leg.dy) === 1 && leg.steps >= 1 && leg.steps <= 6,
       '从格心沿已核实的一轴走一步');
     const before = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
@@ -462,7 +462,7 @@ test('FND844-14 大片通地分次搜索，南路同版换块或换线均不能�
   const display = { get: (key: string) => painted.get(key), dirty: () => [] };
   let owner = {};
   const read = () => trail(owner, me, me, blocks, display);
-  eq(read(), null, '远端超过原镇区一次扩展上限，不能预支箭头');
+  eq(read(), null, '远端超过一次扩展上限，不能预支箭头');
   owner = {};
   eq(read(), null, '换线后即使块相同也要重查');
   ok(read() !== null, '下一次沿队列续查到远端');

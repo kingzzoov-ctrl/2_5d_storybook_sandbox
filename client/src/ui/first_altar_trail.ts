@@ -21,8 +21,10 @@ export type AltarLeg = Readonly<{ dx: number; dy: number; steps: number }>;
 // changing windows at a junction must not send the player back and forth.
 const town = { left: 199, top: 248, right: 269, bottom: 327 };
 const south = { left: 240, top: 272, right: 288, bottom: 400 };
-// Never expand more nodes per HUD update than the old town window held.
-const expansionLimit = (town.right - town.left) * (town.bottom - town.top);
+// The original 30 chunks also contain 453 cells of the new south road.
+// Keep all 5,983 cells within one HUD update. A stable full map needs at
+// most two updates to expand both windows (10,079 cells in their union).
+const expansionLimit = 6000;
 const { left, top } = town, width = south.right - left, height = south.bottom - top;
 const index = (x: number, y: number) => (y - top) * width + x - left;
 const inside = (x: number, y: number) =>
