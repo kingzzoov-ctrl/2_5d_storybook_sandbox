@@ -115,7 +115,7 @@ G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` �
 
 G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉至草甸祭坛的第六步路线](WS-10-combat-progress.md#糖屋制好布丁后)。session_review 核 `1a71bebe`，visit_review 与 bench_review 复核至 `940dd475`，均静审通过，已合 [#1269](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1269) `e472c080`，未运行测试。基线 `5a4c7251`，只改 `ui/first_altar_trail.ts`、`ui/original_bobo_prep.ts`、844 判据和相关文档。END-03 已入主线 `739e78af`，不改其操作文件，不接公共入口。
 
-[R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) · 12-31 10:48（UTC+8） · Codex 在 `fix/que03-original-board-lots` 认领本人原 D1 导板退料及安装时的托管材料核对。基线 `e472c080`，限 `db/r2_creek_workshop_supply.ts`、`sim/r2_creek_repair_room.ts`、923 判据和对应文档。保留私滤架、河狸、邮务、场景装配和其他组共享源。
+[R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) · 12-31 10:48（UTC+8） · Codex 在 `fix/que03-original-board-lots` 交[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)。cold_review、water_review 通过 `7dd5ac8a`，同步 `cc0a7e85` 后 bench_review 通过 `b783e740` 和补强回滚判据 `7e719e7b`。仅静审，未运行测试。基线 `e472c080`，限 `db/r2_creek_workshop_supply.ts`、`sim/r2_creek_repair_room.ts`、923 判据和对应文档。保留私滤架、河狸、邮务、场景装配和其他组共享源。
 
 ## 当前六路认领
 
