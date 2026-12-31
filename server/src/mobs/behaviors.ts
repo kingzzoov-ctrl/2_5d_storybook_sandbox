@@ -214,18 +214,29 @@ export abstract class BaseMobAi {
 
 /* ═════════════════════ 1. 云朵绵羊 ═════════════════════ */
 
+const SHEEP_FLEE_CALM_DISTANCE = 8;
+
 export class SheepAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
     const p = this.nearest(rt, world);
+    const stockLiveSheep = this.constructor === SheepAi && this.tick === SheepAi.prototype.tick &&
+      rt.def === this.def && rt.def.id === 'mob_sheep' && rt.alive &&
+      Number.isFinite(rt.hp) && rt.hp > 0 && rt.fsm.id === rt.id && rt.fsm instanceof MobFsm &&
+      rt.fsm.tick === MobFsm.prototype.tick && rt.fsm.noteOriginalSheepFleeSpeed === MobFsm.prototype.noteOriginalSheepFleeSpeed;
     /* 受惊:玩家进入 5 格 → 棉花糖式弹跳逃跑(z 弹跳 + 1.6 倍速)。 */
     if (p && this.distTo(rt, p) <= 5) {
       rt.mem.scared = 1;
       rt.mem.bounceZ = 1;
       rt.mem.fleeSpeedMul = 1.6;
       rt.fsm.flee = true;
-    } else if (p && this.distTo(rt, p) > 8) {
+      // 只有这次原活体受惊动作才提供实际逃跑速度，旧 mem/冷档不能代替。
+      if (stockLiveSheep) rt.fsm.noteOriginalSheepFleeSpeed(rt.mem.fleeSpeedMul, SHEEP_FLEE_CALM_DISTANCE);
+    } else if (p && this.distTo(rt, p) > SHEEP_FLEE_CALM_DISTANCE) {
       rt.mem.scared = 0;
       rt.mem.fleeSpeedMul = 1;
+      if (stockLiveSheep) rt.fsm.noteOriginalSheepFleeSpeed();
+    } else if (!p && stockLiveSheep) {
+      rt.fsm.noteOriginalSheepFleeSpeed();
     }
     /* 群体吃草:3 只为一批,朝羊群质心慢走。 */
     rt.mem.flockSize = 3;

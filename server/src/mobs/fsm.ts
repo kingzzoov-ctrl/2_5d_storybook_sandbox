@@ -159,6 +159,9 @@ export class MobFsm {
   target: Vec2 = { x: 0, y: 0 };
   /** 是否「逃跑」而非「追击」(温顺/受惊生物)。 */
   flee = false;
+  /** 本次原羊受惊动作交来的水平逃跑速度；只存于当前 FSM，不从物种 mem 读档。 */
+  private originalSheepFleeSpeedMul = 1;
+  private originalSheepFleeCalmDistance = 0;
   /** 攻击后摇剩余秒数:>0 时不得再次进入 TELEGRAPH_ATTACK。 */
   attackCd = 0;
   /** 启用避障:测「无寻路」成本时置 false。 */
@@ -207,10 +210,24 @@ export class MobFsm {
     this.grazeTarget = { x: this.homeX + Math.cos(a) * r, y: this.homeY + Math.sin(a) * r };
   }
 
+  /** 原羊真实受惊动作提供现有倍率与恢复距离；没有当前逃跑状态时不保留。 */
+  noteOriginalSheepFleeSpeed(speedMul = 1, calmDistance = 0): void {
+    if (!this.autoMelee && this.state === MobFsmState.ALERT_FLEE_OR_CHASE && this.flee && !this.homing &&
+        Number.isFinite(speedMul) && speedMul > 1 && Number.isFinite(calmDistance) && calmDistance > 0) {
+      this.originalSheepFleeSpeedMul = speedMul;
+      this.originalSheepFleeCalmDistance = calmDistance;
+    } else {
+      this.originalSheepFleeSpeedMul = 1;
+      this.originalSheepFleeCalmDistance = 0;
+    }
+  }
+
   /** 切换状态并清理上一状态残留。 */
   setState(next: string): void {
     if (this.state === next) return;
     this.state = next;
+    this.originalSheepFleeSpeedMul = 1;
+    this.originalSheepFleeCalmDistance = 0;
     if (next === MobFsmState.IDLE_GRAZE) {
       this.telegraph = null;
       this.resetGraze();
@@ -249,6 +266,11 @@ export class MobFsm {
   tick(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number = DT): WarnGeom | null {
     this.ticks += 1;
     if (this.attackCd > 0) this.attackCd = Math.max(0, this.attackCd - dt);
+    // 即使调用方直接改状态，这次原羊受惊动作也不能跨到另一段移动。
+    if (this.originalSheepFleeSpeedMul !== 1 &&
+        (this.state !== MobFsmState.ALERT_FLEE_OR_CHASE || !this.flee || this.homing)) {
+      this.noteOriginalSheepFleeSpeed();
+    }
     switch (this.state) {
       case MobFsmState.IDLE_GRAZE:
         return this.tickGraze(target, probe, dt);
@@ -354,8 +376,11 @@ export class MobFsm {
     this.lastSteer = steer;
 
     const v = this.speed * CHASE_SPEED_MUL;
-    this.vx = steer.dir.x * v;
-    this.vy = steer.dir.y * v;
+    // 当前目标仍在原受惊恢复线内，才在这一段水平逃跑上用原倍率。
+    const moveSpeed = !this.autoMelee && this.flee && !this.homing && this.originalSheepFleeSpeedMul > 1 &&
+      dist <= this.originalSheepFleeCalmDistance ? v * this.originalSheepFleeSpeedMul : v;
+    this.vx = steer.dir.x * moveSpeed;
+    this.vy = steer.dir.y * moveSpeed;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.target = { x: target.x, y: target.y };
