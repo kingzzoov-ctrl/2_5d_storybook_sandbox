@@ -93,7 +93,7 @@ V7 · [首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#conf
 
 V7 · [溪湾首次见证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)要求三处水尺均到工作水位，退回底水时保留出工记录。仅限 R2 服务端，普通入口无变化。
 
-R2 任务分解见[执行手册](R2-EXECUTION.md)。R2-QUE-02 补 V7 溪湾邮路签后撤权的[取回与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)，只到受信装配，普通玩家画面未变。
+R2 任务分解见[执行手册](R2-EXECUTION.md)。R2-QUE-02 补 V7 溪湾邮路签后撤权的[取回与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)，只到受信装配，普通玩家画面未变。V7 补[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)，丢回执后在原台核对同号历史。
 
 V3 / V4 · [普通小档的冷读保存](WS-07-net-persist.md)补上重启后首次只改地形时的水位保留条件，尚无二次重启证据。
 
@@ -170,7 +170,7 @@ G35 · 河原原单已提交、磨轴待发时已解除对退役连接的授权�
 
 G30 · [QUE-03](R2-STEPS-STORY.md#r2-que-03)区分首次见证与本人历史回读，尚缺正式同档跨房和重连验收。
 
-R2 的重连、存档和触屏操作可从[总装任务](R2-STEPS-HOST.md)与[触控复核](R2-STEPS-COMBAT.md#r2-ux-00)追查。R2-QUE-02 需复核同档重入与出工对账，尚不关闭 G30 等旧版存档缺口。
+R2 的重连、存档和触屏操作可从[总装任务](R2-STEPS-HOST.md)与[触控复核](R2-STEPS-COMBAT.md#r2-ux-00)追查。R2-QUE-02 已为[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)补同档校验，仍需复核同档重入与出工对账，尚不关闭 G30 等旧版存档缺口。
 
 G35 · [INT-02](R2-STEPS-HOST.md#r2-int-02)的水位修正仅限原生小档，512² 超限、正式跨房写权和关服仍须分别核实。
 
@@ -309,6 +309,8 @@ M7 · 先核撤权后原单、过门两岸终存与重复清理，再核重启�
 
 M5 · 两端读数按人、访次、实水验收。接下来核两轮不同负载、保留种子与本人交托。
 ## 3 路线图(里程碑 + 可机检验收 + 并行车道)
+
+M5 · [溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)补 922 三组用例，覆盖提交后丢回执、站位变化回滚和隔批复查。未实测。
 
 M3 / M5 · [河狸两站核对原料](R2-CREEK-D3-SPILLWAY-WINDOW.md#河狸两站核对原料)新增 921 的四组判据。热态同批、同库重装和真实重启须分开记录。
 

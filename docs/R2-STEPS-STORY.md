@@ -112,6 +112,8 @@
 
 ## R2-QUE-02
 
+> [QUE-02](R2-TASK-BOARD.md#r2-que-02) 的 U 取回之后查[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。区分刚退回、同号已退和结果未明。真实撤权与完整工作记录仍待接入。
+
 > 供水前核对[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)。D1 重点核用料后站位失效时整笔回滚，D2/D3 分别核原件和护岸窗口。
 
 > **V1 手机催办已合**｜[#555](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/555) 梆子原已接未送的半音提醒能在手机卡显示本次原话；关闭不送、不发奖。D0 没已装显示者。 仅静态复核，未运行。

@@ -190,7 +190,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
    * or memory caller must retain its old physical work behavior. Losing
    * native proof never falls back to that old implementation. */
   const selectedFormalWork=host.pinOriginalIntakeReturn!==undefined&&host.authorizeOriginalSluiceReclaim!==undefined;
-  function pinSettledFormalPostWork(a:string,k:CreekPostStation){
+  function pinSettledFormalPostFoot(a:string,k:CreekPostStation,purpose:'work'|'return'){
     if(!selectedFormalWork||!hasOriginalNodeSqliteAdapter(db)||!world.terrainCollision||
        !/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(world.roomId)||world.worldSeed!==0x7258||world.sizeCells!==96)return null;
     const {grid,fluid,physics}=world,body=physics.bodies.get(a),at=world.playerPosition(a),frame=world.frame;
@@ -202,9 +202,12 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
          world.frame!==frame||fluid.width!==96||fluid.height!==96||!world.terrainCollision||
          !v||![p.x,p.y,p.z].every(Number.isFinite)||v.x!==p.x||v.y!==p.y||v.z!==p.z||
          physics.bodies.get(a)!==body||body!.id!==a||body!.x!==p.x||body!.y!==p.y||body!.z!==p.z||
-         p.z!==0||body!.vz!==0||body!.radius!==r||body!.state!==BodyState.NORMAL||world.bodyStateOf(a)!==BodyState.NORMAL||
-         body!.carriedBy!==null||body!.carrying!==null||world.isPlayerAfk(a)||!hasCreekPostWorkVitals(world,a)||
-         !physical(a,k)||physics.groundZAt(p.x,p.y)!==0||physics.isBlockedAt(p.x,p.y,r))return false;
+         p.z!==0||body!.vz!==0||body!.radius!==r||body!.carriedBy!==null||body!.carrying!==null)return false;
+      // A return releases custody. It shares the physical station check,
+      // but must remain possible without work eligibility or a vitals row.
+      if(purpose==='work'&&(body!.state!==BodyState.NORMAL||world.bodyStateOf(a)!==BodyState.NORMAL||
+         world.isPlayerAfk(a)||!hasCreekPostWorkVitals(world,a)))return false;
+      if(!physical(a,k)||physics.groundZAt(p.x,p.y)!==0||physics.isBlockedAt(p.x,p.y,r))return false;
       // Keep the original entire station cell service range, but prove all
       // cells actually touched by the original native .35 foot circle.
       // No bridge, wet shoulder or fixture may stand in for a dry work foot.
@@ -254,7 +257,9 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       (pin.workFoot===undefined||pin.workFoot());
   }
   /** The already selected original formal host only. A stale touch may
-   * carry the old sequence even if a later envelope is now in this bag. */
+   * carry the old sequence even if a later envelope is now in this bag.
+   * Only the original two-room P desk can read its last committed return
+   * again. The separately selected D2 edition has its own request journal. */
   function returnOriginal(s:S,seq:unknown){
     if(typeof seq!=='number'||!Number.isSafeInteger(seq)||seq<1)return no('return-needs-the-original-consignment');
     const expected=seq;
@@ -267,6 +272,9 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       if(!a||!physical(a,'intake')||!selectedWork(s,a,'return',false))return no('go-to-registered-station');
       // The old return remains possible if postal-work permission has been
       // withdrawn. Only the same still-authorized native claimant may return.
+      const originalDesk=selectedFormalWork&&!newD2;
+      const foot=originalDesk?pinSettledFormalPostFoot(a,'intake','return'):null;
+      if(originalDesk&&!foot)return no('need-original-settled-post-foot');
       const body=host.pinOriginalIntakeReturn?.(s,a);
       if(!body)return no('need-current-owner-at-original-post-intake');
       const x=db.get('PRAGMA main.data_version',[])?.data_version, changes=db.get('SELECT total_changes() AS n',[])?.n;
@@ -278,8 +286,9 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
             !planFormalCreekPostStations(scope.mapVersion,cells,water,true)||!physical(a,'intake'))return false;
         const mark=db.get('SELECT map,station_pack FROM main.r2_creek_post_installation WHERE '+sqlKey,prefix);
         return mark?.map===scope.mapVersion&&mark.station_pack===CREEK_POST_STATIONS_VERSION&&
-          db.get('PRAGMA main.data_version',[])?.data_version===x&&db.get('SELECT total_changes() AS n',[])?.n===n&&
-          body(inside);
+          body(inside)&&(!originalDesk||(foot!==null&&foot()&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===inside))&&
+          db.get('PRAGMA main.data_version',[])?.data_version===x&&db.get('SELECT total_changes() AS n',[])?.n===n;
       };
       const original=()=>{
         const rows=db.all(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM main.r2_creek_post_consignment c
@@ -290,6 +299,18 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       const open=()=>db.all('SELECT seq FROM main.r2_creek_post_consignment WHERE '+sqlKey+
         " AND actor=? AND phase!='returned' LIMIT 2",[...prefix,a]);
       const first=original();
+      if(originalDesk&&first?.phase==='returned'){
+        // Lost acknowledgement: prove this very row, never infer a return
+        // from an empty hand. No writes, no claim that this call returned it.
+        const latest=()=>db.get('SELECT seq FROM main.r2_creek_post_consignment WHERE '+sqlKey+
+          ' AND actor=? AND seq>? LIMIT 1',[...prefix,a,expected])===undefined;
+        if((first.reclaimed!==null&&first.reclaimed!==expected)||actor(s)!==a||
+           !exact(false,changes)||open().length!==0||!latest())return no('need-same-own-sealed-batch');
+        const row=original();
+        if(row?.phase!=='returned'||row.reclaimed!==first.reclaimed||!exact(false,changes))
+          return no('post-return-commit-unconfirmed');
+        return Object.freeze({status:'already-returned-original-post' as const,returnedSeq:expected});
+      }
       if(!first||(first.phase!=='sealed'&&first.phase!=='stamped')||newD2&&first.reclaimed!==null||
           (first.reclaimed!==null&&(first.phase!=='stamped'||first.reclaimed!==expected)))
         return no('need-same-own-sealed-batch');
@@ -327,7 +348,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
         const a=actor(s);
         if(!a||!physical(a,loc)||newD2&&(a!==ownD2Actor||!selectedWork(s,a,op,true)))return no('go-to-registered-station');
         const newFormalWork=selectedFormalWork&&op!=='return';
-        const foot=newFormalWork?pinSettledFormalPostWork(a,loc):null;
+        const foot=newFormalWork?pinSettledFormalPostFoot(a,loc,'work'):null;
         if(newFormalWork&&!foot)return no('need-original-settled-post-foot');
         const workCurrent=()=>selectedWork(s,a,op,true)&&(!newFormalWork||(foot!==null&&foot()&&actor(s)===a&&foot()));
         if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');
