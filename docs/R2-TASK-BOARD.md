@@ -93,7 +93,7 @@
 | END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 待认领（部分已合入，待审） | — / 6016e260 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-31 18:49 |
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
-| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 待认领 | — | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts、scripts/play.ts（装配）；server/src/db/r2_original_orchard_private_file.ts（只改类型）；受影响测试（只补装配） | WS-07 全绿，判据不改 | 01-01 00:56 |
+| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中（仅源码） | Dot：`end08_x_0101` / `g65_docs_x_0101` / `end02_x_0101` | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts、scripts/play.ts（装配）；server/src/db/r2_original_orchard_private_file.ts（只改类型）；受影响测试（只补装配） | WS-07 全绿，判据不改 | 01-01 00:57 |
 | END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 进行中 | root-29 子代理 / 仓外脚本 | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-31 19:04 |
 | END-07 | 3 个零引用模块未登记（WS-FND-90、103、117、522 受影响） | 阻塞：等用户决定 | — | scripts/orphan-audit.ts | 三个都不是验证脚本，按现行口径不登记 | 12-30 09:22 |
 | END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 阻塞：等定方向（改代码还是登记） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 12-30 09:22 |
@@ -141,14 +141,18 @@ G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 交[触屏
 
 **2027-01-01 00:46（UTC+8）｜现行六路（Dot 原生 GPT-6.2 Sol / XHigh）**：用户 00:40 明确先做可做未认领项，00:43 六路 Max 起步；00:44 用户要求 XHigh，已停止旧六路、保留已交结果并重开。每路仅以下具体子项，不占 END-01/03/04/05 外组文件或全面裁定权。源核基线为实际 [#1292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1292) `601a7f06` 至 [#1293](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1293) `4b96acc9`。
 
-- END-09/G65｜执行中：`g65_docs_x_0101`｜独立核已合 #1293（原实际 4 段全量正反复原，原 16×10=160；旧 Max 复审 `g65_review_0101`），复审文档及独立页绘制后续（非 owned 页2/3 从页内数组误用全局索引，源码候选待独审；仅本文件独占）；G22 旧固定 demo 夹界已修不重做。仅 `client/src/three/ui_binding.ts` 独立源与文档复审。
-- END-07｜执行中：`end07_x_0101`｜真实账号 CLI 消费、炼金两纯函数实际入口与审计分类；只读及精确候选，禁止假引用/白名单或新写权。
-- END-08｜执行中：`end08_x_0101`｜刷新现有跨层边和值/类型/循环、最小独立拆口方案，只读及候选，不触共享文件或放宽判据。
-- END-09/G33/G36/G62/G63/G71/G72｜执行中：`end09_social_x_0101`｜社交与家户真实旧缺口、已修与待裁区分；共享/新产品规则只查不改。
-- END-09/G68/G69/G73/G74/G76｜执行中：`end09_econ_x_0101`｜实际经济、历史账、原配方/炼金路径；已修不重做，禁止新生产/奖励/清档和冻结层权限。
-- END-02/G105｜执行中：`end02_x_0101`｜新 #1292 后横屏未覆盖面板独立源码核对，仅实际不重叠 `client/index.html` 候选；不改外组 UI/main，不做体验或真机测试。
+- END-09/G65｜已合本轮源码、交文档复审：`g65_docs_x_0101`（原页绘制作者、END02 与文档独审）｜#1293 `4b96acc9` 原页容量同源，#1295 `f0e19d9a` 非 owned 页2/3 读页内切片，目录原可命中但未画现纠正。独审 `end07_x_0101`；不改拥有包/点击/拖拽/tooltip/权限。G22 旧固定 demo 夹界已修，地图权威全边界仍不冒称。 现执行 END-05 装配，独占 index/play/Orchard private type。
+- END-07｜执行中：`end07_x_0101`｜真实账号 CLI 消费与炼金两纯模块未接；审计分类待裁，明确 CLI 静态入口与实际加载探针分开，勿全扫 scripts 或白名单掩盖。原生产炼金仍为原普通投炉/取回，非新 durable order。 [#1300](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1300) `860713a9` 已合证据文档；真实 CLI 静态闭包扩四生产叶，有过期 GM 死文件判据冲突，源改需明确裁定。
+- END-08｜本轮独立源码已合：`end08_x_0101`｜#1299 `cdf01e9b` V1 HOLD（公开结构收窄），V2 仅夜窑同形 private camp type，原 readonly 层次和 runtime 原样；39 个 world 源证明只移 world→mobs 一条 type edge，244/大环未解决，其他10条见分层方案，不取共享源。 END-05 实际释放后接 Room+new native_world_port 独占源码，先原身份校验与装配契约。
+- END-09/G33/G36/G62/G63/G71/G72｜执行中：`end09_social_x_0101`｜#1297 `4ac1e413` 原 WS 同人成功采拆回执中已收到且合法的 scalar party 尾文保留，未扩收件/帧/权限，完整全房赛事播报仍待共享及裁定。G36/G62 原真修、G63 已裁方案C仍12格有豁免；实例旧裁及床位持久与玩家住宅不同权。 全房赛事作者原合同已核，当前在线席位单播方案待独立产品裁定/新共享接线。
+- END-09/G68/G69/G73/G74/G76｜执行中：`end09_econ_x_0101`｜#1298 `19bc91cc` 仅旧3键非法 itemId 文案改成原目标成品编号及两注释，G33/D11 保持；旧 #523 炉零扣回执仍待冻结炉接线，D11 原 #505 名称不单边改。G69 原 v8 快路径已实在、不删历史，G68 与 G73/G74 新降级/外观尚待裁。
+- END-02/G105｜本轮独立源码已合：`end02_x_0101`｜#1296 `9bcbd643` 仅 coarse ≤479 的炼金 footer wrap，原 44px 点击/纵滚/原先 #1292 与其他面板原样；静态 320 目标缺口，不冒称实测或 END02 全验收。并独审 #1298 与 #1299。 现执行 END-05 原生产/测试源码调用 census 与独立契约核对（仅阅读原判据，不测试或改测试）。
 
 仍为 58 编号9勾、另三检查未勾，普通 R2 0/9。四包、#502、炼金共享接线不接管。
+
+**1月1日 00:56（UTC+8）｜独立六路实际源进展**： [#1295](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1295) `f0e19d9a` (00:50:01) 页内绘制；[#1296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1296) `9bcbd643` (00:51:19) 窄触屏原炼金 footer；[#1297](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1297) `4ac1e413` (00:53:03) 原同人采拆已收通知；[#1298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1298) `19bc91cc` (00:54:28) 旧炼金成品号提示；[#1299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1299) `cdf01e9b` (00:55:52) 夜窑同形 private camp type 去一条 type 边。以上各经实际独立源码正反差异与依赖核对，未改变物权、配方、派奖、原地图运行值或公共入口；G33 全房赛事送达、END02 全验收、244 大环均未完成。外组 END-01/03/04 原认领保留；END-05 已由外组真实 [释放 `f2f7440c`](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f2f7440c9137fa95e8748afd7b6f0741f7f8ae44)，本组 00:57 接管原生端口源码，先独立端口再重锚四包与 #502；未占 Work/Codex、未测试/构建/启用/美术/部署，58编号9勾、另3检查未勾，普通 R2 0/9。
+
+**01-01 00:57（UTC+8）｜[#1300](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1300) `860713a9`** 已合 END-07 证据文档，真 CLI 与未接炼金纯域分账，未改审计判据、库存和权限。END-05 当前源码施工拆三条：`end08_x_0101` Room/新 port，`g65_docs_x_0101` index/play/原 Orchard 类型装配，`end02_x_0101` 原消费者 census 独审。保留 END04 对 world_sim 独占，不运行测试或改原判据；无真端口落地前不称四包已接。
 
 **12-31 15:08（UTC+8）｜实际主干 [#1286](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1286) `28326f8c`：** 原悬赏 V1.1 和七文档已独立源码复核并实合，#1271–1286 共16次独立已合。15:00 五路继续实际源只读核玩家主线、普通地图引路、NPC日常、战斗成长及生产闭环：本轮无不越权的可独立施工叶。关键真实接力缺口已写对应细化卡：普通设备安装、真站实例/持货/冷存与原炉出货；同字真事件 HUD 去重；热出生成年故障保护；河原地方/正式章及潮盐两槽原证区分。前两项需当前 END03/04/05 共享接线，热成年需原范围单独裁定；无新增写权、真实章、交通/入口，不重开中止操作。保11 END，58编号9勾另3未勾，普通R2 0/9。不占 Work/Codex，不测试、构建、启用、美术或部署。
 
