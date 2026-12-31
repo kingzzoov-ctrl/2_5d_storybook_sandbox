@@ -16,12 +16,16 @@ type Display = Pick<ClientChunkStore, 'get' | 'dirty'>;
 type Court = Point & { readonly deckZ: number };
 export type AltarLeg = Readonly<{ dx: number; dy: number; steps: number }>;
 
-// Bound the search to town, the southwest fork and the meadow court.
-// Keep a margin for the circle probes. Never fall back to the preview map.
-const left = 199, top = 248, width = 70, height = 79;
+// Half-open windows around the original town/altar and the southern road
+// through (264,336) to the dessert house. Their overlap is one search:
+// changing windows at a junction must not send the player back and forth.
+const town = { left: 199, top: 248, right: 269, bottom: 327 };
+const south = { left: 240, top: 272, right: 288, bottom: 400 };
+const { left, top } = town, width = south.right - left, height = south.bottom - top;
 const index = (x: number, y: number) => (y - top) * width + x - left;
 const inside = (x: number, y: number) =>
-  x >= left && x < left + width && y >= top && y < top + height;
+  (x >= left && x < town.right && y >= top && y < town.bottom) ||
+  (x >= south.left && x < south.right && y >= south.top && y < south.bottom);
 const center = (i: number) => ({ x: left + i % width + .5, y: top + Math.floor(i / width) + .5 });
 const dry = (c: CellView | null): c is CellView =>
   c !== null && groundZOf(c) >= 0 && !isFluidBase(c.base) && !isSolidObj(c.obj);
@@ -43,13 +47,14 @@ function bothWays(a: Point, b: Point, read: CellReader): boolean {
 
 function buildField(court: Court, range: number, get: Terrain['get']) {
   const blocks = new Map<string, StoredChunk | undefined>();
-  // Pin the full bounded window (30 chunks), including absent and dirty
-  // diagonals. A later circle probe must never see a new chunk using an
-  // earlier frame's list of rebuilds still pending.
-  for (let cy = Math.floor(top / CHUNK_SIZE); cy * CHUNK_SIZE < top + height; ++cy) {
-    for (let cx = Math.floor(left / CHUNK_SIZE); cx * CHUNK_SIZE < left + width; ++cx) {
-      const key = terrainChunkKey(cx, cy);
-      blocks.set(key, get(key));
+  // Pin both windows once (46 chunks including absent and dirty ones).
+  // Later circle probes and incremental searches must never mix frames.
+  for (const area of [town, south]) {
+    for (let cy = Math.floor(area.top / CHUNK_SIZE); cy * CHUNK_SIZE < area.bottom; ++cy) {
+      for (let cx = Math.floor(area.left / CHUNK_SIZE); cx * CHUNK_SIZE < area.right; ++cx) {
+        const key = terrainChunkKey(cx, cy);
+        if (!blocks.has(key)) blocks.set(key, get(key));
+      }
     }
   }
   const cells: Array<CellView | null | undefined> = new Array(width * height);
@@ -81,15 +86,20 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
       queue.push(i);
     }
   }
-  for (let k = 0; k < queue.length; ++k) {
-    const i = queue[k]!, here = cells[i]!;
-    for (const j of [i - 1, i + 1, i - width, i + width]) {
-      if (next[j] !== -1 || Math.abs(i % width - j % width) > 1) continue;
-      const there = read(left + j % width, top + Math.floor(j / width));
-      if (!dry(there) || !canEnter(here, there, groundZOf(here)) ||
-          !canEnter(there, here, groundZOf(there))) continue;
-      next[j] = i;
-      queue.push(j);
+  // A player near the rim should not pay to explore the whole south road.
+  // Finish each expanded cell so that a later, farther request can resume.
+  let cursor = 0;
+  function reach(start: number) {
+    while (next[start] === -1 && cursor < queue.length) {
+      const i = queue[cursor++]!, here = cells[i]!;
+      for (const j of [i - 1, i + 1, i - width, i + width]) {
+        if (next[j] !== -1 || Math.abs(i % width - j % width) > 1) continue;
+        const there = read(left + j % width, top + Math.floor(j / width));
+        if (!dry(there) || !canEnter(here, there, groundZOf(here)) ||
+            !canEnter(there, here, groundZOf(there))) continue;
+        next[j] = i;
+        queue.push(j);
+      }
     }
   }
   // Sweep the actual candidate chain before issuing any arrow, rather
@@ -98,7 +108,9 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
   const verified = new Uint8Array(next.length);
   const leg = (me: Foot): AltarLeg | null => {
     const x = Math.floor(me.x), y = Math.floor(me.y);
-    const start = index(x, y), first = next[start]!;
+    const start = index(x, y);
+    reach(start);
+    const first = next[start]!;
     if (first < 0 || groundZOf(cells[start]!) !== me.z) return null;
     for (let i = start; next[i] !== i; i = next[i]!) {
       if (verified[i]) continue;
@@ -150,9 +162,12 @@ export function createFirstAltarTrail(court: Court, range: number) {
     };
     // Include absent chunks so their arrival reopens a formerly unknown
     // frontier. A replacement with the same key and version still invalidates.
-    if (!cached || cached.owner !== owner || Array.from(cached.field.blocks).some(([key, block]) => current(key) !== block)) {
-      cached = { owner, field: buildField(court, range, current) };
+    if (cached && cached.owner === owner) {
+      for (const [key, block] of cached.field.blocks) {
+        if (current(key) !== block) { cached = null; break; }
+      }
     }
+    if (!cached || cached.owner !== owner) cached = { owner, field: buildField(court, range, current) };
     return cached.field.leg(me);
   };
 }
