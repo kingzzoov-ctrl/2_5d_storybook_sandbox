@@ -109,7 +109,9 @@ G91 [贴身交谈时看清主角](WS-09-client-render.md#贴身交谈时看清�
 
 G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` 交[重连后的居民表与校时](WS-12-client-net-wiring.md#重连后的居民表与校时)。session_review 静审通过 `9cce42b3`，visit_review 复核至 `724fd3e9`，已合 [#1265](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1265) `7ba10eb2`，未执行测试。基线 `82673ca5`，同步至 `06f57732`，只改 `client/src/net/session.ts`、`tests/WS-12.test.ts` 和对应文档。保留 END-03 的界面和 END-06 的六步体验分工。
 
-[R2-QUE-02](R2-STEPS-STORY.md#r2-que-02) · 12-30 22:56（UTC+8） · Codex 在 `fix/que02-post-return-receipt` 交[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。cold_review、water_review 静审通过 `c385f992`，bench_review 复核判据至 `90e67667`，未执行测试。基线 `7ba10eb2`，只改 `sim/r2_creek_formal_post.ts`、922 判据与文档。保留新 D2 专档、原 U 撤权、房间、驱动、手机与其他组共享文件。
+[R2-QUE-02](R2-STEPS-STORY.md#r2-que-02) · 12-30 22:56（UTC+8） · Codex 在 `fix/que02-post-return-receipt` 交[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。cold_review、water_review 静审通过 `c385f992`，bench_review 复核判据至 `90e67667`，已合 [#1268](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1268) `5a4c7251`，未执行测试。基线 `7ba10eb2`，只改 `sim/r2_creek_formal_post.ts`、922 判据与文档。保留新 D2 专档、原 U 撤权、房间、驱动、手机与其他组共享文件。
+
+G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 认领手机原炉至草甸祭坛的第六步路线。基线 `5a4c7251`，只改 `ui/first_altar_trail.ts`、`ui/original_bobo_prep.ts`、844 判据和相关文档。END-03 已入主线 `739e78af`，不改其操作文件，不接公共入口。
 
 ## 当前六路认领
 
