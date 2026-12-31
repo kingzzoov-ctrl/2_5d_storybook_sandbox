@@ -129,7 +129,9 @@ G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉�
 
 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) · 12-31 10:48（UTC+8） · Codex 在 `fix/que03-original-board-lots` 交[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)。cold_review、water_review 通过 `7dd5ac8a`，同步 `cc0a7e85` 后 bench_review 通过 `b783e740` 和补强回滚判据 `7e719e7b`。仅静审，未运行测试。基线 `e472c080`，限 `db/r2_creek_workshop_supply.ts`、`sim/r2_creek_repair_room.ts`、923 判据和对应文档。保留私滤架、河狸、邮务、场景装配和其他组共享源。
 
-[R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
+[R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，已合 [#1289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1289) `919a2dd7`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
+
+G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回调中的重连](WS-12-client-net-wiring.md#断线回调中的重连)。visit_review 通过 `b32bab3d`，session_review 复审至 `a1080c72`，仅静审，未跑测试。基线 `919a2dd7`，限 `client/src/net/session.ts`、167 判据和对应文档，保留 END-03 等各组认领。
 
 ## 当前六路认领
 
