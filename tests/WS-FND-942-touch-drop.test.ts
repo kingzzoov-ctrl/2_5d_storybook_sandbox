@@ -164,4 +164,16 @@ test('FND942-9 横屏丢下在快捷栏保留列内，避开拆除与合成', ()
   ok(Number(short[3]) >= 44 && top + Number(short[1]) < 270 - Number(short[2]) - Number(short[3]));
 });
 
+test('FND942-10 窄屏长提示不盖住可点击的丢下钮', () => {
+  const html = readFileSync(new URL('../client/index.html', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../client/src/ui/touch_actions.ts', import.meta.url), 'utf8');
+  const reserve = Number(/and \(max-width: 479px\) \{\s*#touch_notice \{\s*max-width: calc\(100vw - (\d+)px/.exec(html)?.[1]);
+  const right = Number(/dropBtn = desktop \? null : mk\(btnCss\((\d+),/.exec(actions)?.[1]);
+  const size = Number(/const btnCss = [\s\S]*?;width:(\d+)px/.exec(actions)?.[1]);
+  for (const width of [320, 390, 479]) {
+    const noticeEnd = 8 + width - reserve;
+    ok(noticeEnd > 8 && noticeEnd + 8 <= width - right - size, String(width));
+  }
+});
+
 report('WS-FND-942-touch-drop');

@@ -94,6 +94,12 @@
       max-height: max(120px, calc(100vh - 452px)) !important;
     }
   }
+  /* 窄屏的提示不能覆盖可点的丢下钮。左边 8px，右边留 140 + 56 + 8px。 */
+  @media (pointer: coarse) and (max-width: 479px) {
+    #touch_notice {
+      max-width: calc(100vw - 212px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+    }
+  }
   /* 丢下单独占快捷栏右侧 48px，避开窄横屏的拆除和矮横屏的炼金。
      常规高度与上方拆除相隔 6px。270px 高时保留两个 44px 触点。 */
   @media (pointer: coarse) and (min-width: 480px) {
