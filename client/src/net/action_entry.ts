@@ -236,9 +236,9 @@ export interface MerchantShelfBuyInput extends MerchantCatalogInput {
   readonly expectedUnitCoins?: unknown;
 }
 
-/** `USE_ALCHEMY_FURNACE` 的入参(站在炼金台上用一份材料)。 */
+/** `USE_ALCHEMY_FURNACE` 的入参(旧成品配方、材料炼制或取回)。 */
 export interface AlchemyFurnaceInput {
-  /** 投进去的材料 id(内容表编号,正整数)。旧形态:只投一件。 */
+  /** 旧形态:目标成品 id(内容表编号,正整数),不是投料 id。 */
   itemId?: unknown;
   /** 新形态:一炉 2~4 件材料的 id 数组,同一材料多件就重复写(与 `itemId` / `collect` 三选一)。 */
   itemIds?: unknown;
@@ -611,9 +611,9 @@ export function merchantShelfBuyRequest(input: MerchantShelfBuyInput = {}): Buil
 }
 
 /**
- * `USE_ALCHEMY_FURNACE` —— 站在炼金台上投一份材料。
+ * `USE_ALCHEMY_FURNACE` —— 旧成品配方、材料炼制或取回。
  *
- * 站位由**服务端**判(它读 `lastRoomEffects[].roomKey` 的 `ALCHEMY_LAB`),
+ * 炼制站位由**服务端**判(它读 `lastRoomEffects[].roomKey` 的 `ALCHEMY_LAB`),
  * 客户端**不报坐标**:报了也没人读,而"报一个没人读的字段"会让后来者以为它是契约。
  */
 export function useAlchemyFurnaceRequest(input: AlchemyFurnaceInput = {}): BuildOutcome {
@@ -645,8 +645,8 @@ export function useAlchemyFurnaceRequest(input: AlchemyFurnaceInput = {}): Build
   if (!isInt(input.itemId) || input.itemId <= 0) {
     return {
       ok: false,
-      reason: 'USE_ALCHEMY_FURNACE 需要 itemId(正整数:投进炼金台的材料 id)'
-        + ' —— 客户端用「最近物品」,还没有就先按 E 拆一块或 F 捡一件',
+      reason: 'USE_ALCHEMY_FURNACE 需要 itemId(正整数:旧快捷键的目标成品编号)'
+        + ' —— 不是投料编号；触屏可在炼金面板选材料。',
     };
   }
   const payload: Record<string, unknown> = { itemId: input.itemId };
