@@ -267,19 +267,21 @@
 
 > **联合候选待复核**　Codex 基于 #268 的 758fd41，分支 `feat/r2-que07-current-route`。请故事和战斗两路对照[当前路线、搬运与查库预算](R2-CREEK-D3-SPILLWAY-WINDOW.md#当前路线与河狸搬运)核即时失效、原批回滚、空闲与活跃语句。未开默认入口，尚无运行及性能证据。
 
-> **热路径复核中：战斗代理（sol_combat）**｜已定位空闲帧仍求活动工单，以及活跃帧重复取样；正核对当场换线、撤权及真实开闸，不用缓存正授权代替重核。
+> **历史交接：战斗代理（sol_combat）**｜当时定位空闲帧仍求活动工单，以及活跃帧重复取样；不以缓存正授权代替当场换线、撤权和开闸重核。
+
+> **01-01 现行源码同步｜基线 `8b415421`（未运行）**：实际 `r2_lowlands_runtime.ts` 的搬运回调已走 `ownsActiveCarry` → `currentRoute`（空闲库相位）／`ecologyTransferStillOwned`（活动事务相位），不调用旧整档 `readOwn`／`replay`。已确认无活动工单且成体在 HOME 时，D3 的移动决策和帧末回调在读库前返回；站外保护 [#900](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/900)、原两站板绳复核 [#1263](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1263) 及普通河狸同一末堆 #151 实扣 [#1285](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1285) 保持。`installedBranchFrame`／`branchBody` 当前只定义、未见生产源码调用，不计正常快帧查询。活跃仍重复原生文件、当前本人／访次、写档者与水务重核；单条有界路线查询不是整个回调的 SQL 预算。[#1316](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1316) `35fb6ce2` 已合 QUE-07 旧可信位的原六触发器装配前验，失证拒绝并回滚；不改实际搬运回调或减少其中查询。源码全静审，未测语句数、扫描行或耗时；原显式低地之外的正式新活路和普通入口未接入运行，不改授权、物料、碰撞或奖励。
 
 **从河狸快帧移除空转数据库访问** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_creek_beaver_shore.ts](../server/src/sim/r2_creek_beaver_shore.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [R2-CREEK-D3-SPILLWAY-WINDOW.md](R2-CREEK-D3-SPILLWAY-WINDOW.md)
 
-**前置与停点**　等 [R2-QUE-07](R2-STEPS-STORY.md#r2-que-07) 提供按本人有界查询与立即失效语义。可先列热路径和状态变更，性能数值留给获准测量，不放宽 [R2-ENV-00](R2-STEPS-STORY.md#r2-env-00)。
+**前置与停点**　[R2-QUE-07](R2-STEPS-STORY.md#r2-que-07) 的原有界路线读口已在原显式低地源码接入；不因此认定正式新活路已接或整卡完成。剩余活动帧真实权限查库预算及即刻失效的完整复核、实际性能留给独立审查和获准测量；不放宽 [R2-ENV-00](R2-STEPS-STORY.md#r2-env-00)。
 
-1. 从低地 step 追 afterMobTick、active、room、branchBody 及 installedBranchFrame，分清无工单、等待搬运、到 TAKE、抵 TURN 和历史展示。列每条路径直接与间接的读写，包含通过 ownsRoute 调 readOwn 的调用。
-2. 装配或恢复时对账活动工单，在提交、释放、完成与失效时同步活动标记。无任务的河狸快帧应在查库前退出。活动只查原批和当前资格，不能用缓存的肯定授权替代提交时重核。
-3. 在实际不同帧到达 TAKE 与 TURN 后核同一成体、原工单板绳和同一水务版本，原批只消耗一次。异常隔离到该工单，待核记录可恢复，不阻塞世界步进与玩家退路。
+1. 已按实际低地 step、慢帧移动决策、`afterMobTick`、`active`、`room`、`branchBody` 及 `installedBranchFrame` 区分无工单、等待搬运、TAKE、TURN 和显式历史展示。旧 `ownsRoute` → `readOwn` 为其他显式章节／水务路径，不是实际搬运回调的路线读口；继续核间接文件与本人查库开销。
+2. 装配恢复对账、原活动标记、确认无单回 HOME 的回调早退已存在；成体未回窝或整房自身校验仍可能读库。任何后续优化只保原批和实时资格，不能用缓存的肯定授权替代提交时重核，也不擅删原生同档／当前席位检查。
+3. 保留实际不同帧 TAKE 与 TURN、同一成体、原工单板绳和同一水务版本的同根复核，原批只消耗一次。异常隔离、冷恢复、待核记录与玩家退路按原规则；实机还未验。
 
-- **正例**　获准后分档案大小记录每帧语句数、扫描行数和耗时。空闲河狸路径零读写，活跃不随全档历史增长，同一搬运只完成一次。
+- **正例**　获准后分档案大小记录每帧语句数、扫描行数和耗时，并分别计量 D3 回调、间接真实身份／水务检查及整房自动保存。确认无单且成体在 HOME 时 D3 回调零 SQL；活跃无整档路线回放，同一搬运只完成一次；总耗时和实际扫描仍待验证。
 - **反例**　改选、撤权、查库异常、旧窗口、同帧跳站均不能开闸。历史已用料不重扣，失败不拖停全房。
 - **交件**　交改前改后调用图、各状态的数据库操作预算和撤权反例。未实测时性能项保持未验。
 
