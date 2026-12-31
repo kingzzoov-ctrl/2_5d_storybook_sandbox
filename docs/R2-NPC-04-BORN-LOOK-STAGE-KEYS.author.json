@@ -1,15 +1,15 @@
 {
   "schema": "r2-npc-04-born-look-stage-keys.author@1",
   "status": "unregistered-author-data-only",
-  "reviewedMain": "7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c",
+  "reviewedMain": "d1bff3db40e1a5199e9d65b57166ea516792410a",
   "source": {
     "ordinaryBirth": {
       "path": "server/src/npc/npc_breed.ts",
-      "blob": "51b1375672480bba54c446c61e4a1d59701b34ed"
+      "blob": "544208ee2f64439c2f9fd056c60c384aace580f9"
     },
     "ordinaryDialogue": {
       "path": "server/src/npc/breed_driver.ts",
-      "blob": "11809726e93b05efdc0b776e19c80561a5e19cd6"
+      "blob": "39da05d1d196f818d6dda22830359ba01e595a0a"
     },
     "birthPlanner": {
       "path": "server/src/npc/r2_birth_appearance.ts",
@@ -17,7 +17,7 @@
     },
     "projection": {
       "path": "server/src/npc/r2_appearance_projection.ts",
-      "blob": "5525aeb0ac48d58686f49c072462d26ed25bbcfe"
+      "blob": "6f32d970f60450c25f064165a2682a966ce1d86e"
     },
     "isolatedExample": {
       "path": "server/src/npc/r2_family_birth_preview.ts",
@@ -46,10 +46,42 @@
     "separateTeenStudy": {
       "path": "art/r2/source/humanoids/teen/face-components/v1/r2-teen-face-v1.json",
       "blob": "267c7c99dce27ad07a9a1adb792ad380b7e247ee"
+    },
+    "ordinaryComponentBasis": {
+      "path": "server/src/npc/ordinary_born_component_candidates.ts",
+      "blob": "ada5dfbb9630618be984da38c2082ac1945d7a23"
+    },
+    "ordinaryNativeView": {
+      "path": "server/src/npc/npc_live.ts",
+      "blob": "c3df582c3bf23948b2f99151893f3acb29a97494"
+    },
+    "ordinaryAgentPin": {
+      "path": "server/src/npc/npc_sim.ts",
+      "blob": "6bf3081688a3dafba3a1b9e10728bc7f23fb82e0"
+    },
+    "neutralBackingChoices": {
+      "path": "art/r2/source/humanoids/composition/v1/neutral-composition-source-v1.json",
+      "blob": "7f278457d2331d173db1a71b3f243fe804d67618"
+    },
+    "neutralBackingFrames": {
+      "path": "art/r2/source/humanoids/composition/v1/neutral-backing-front-v1.json",
+      "blob": "9b86e0d135d04edde56db966b75c655f4c6d817e"
+    },
+    "nativeFaceDecoder": {
+      "path": "client/src/three/r2_face_components_png_runtime_decode.ts",
+      "blob": "c1d29eb40e4700846411cf2096671401ca7b89de"
+    },
+    "separateTeenNeutral": {
+      "path": "art/r2/source/humanoids/teen/v1/r2-teen-neutral-v1.json",
+      "blob": "67af3b542f310498096e29cb9553d651dc599e44"
+    },
+    "separateGearStudy": {
+      "path": "art/r2/source/humanoids/gear/v1/r2-gear-candidate-v1.json",
+      "blob": "d2acc89d563eb2cfa1908a71a5499a26ecfb4c6d"
     }
   },
   "admittedProductionBirthLookRows": [],
-  "scopeNote": "No approved production look reading, renderer hookup, birth, identity migration, role or roster installation is supplied. The isolated R2 family example has a synthetic teaching catalogue and is not production authority. No art has been produced or approved here.",
+  "scopeNote": "No approved R2 production look reading, renderer hookup, birth, identity migration, role or roster installation is supplied. Existing ordinary native file private unbound-component reads remain only their already committed ordinary scope; they do not supply an R2 stable family. The isolated R2 family example has a synthetic teaching catalogue and is not production authority. No art has been produced or approved here.",
   "privateJoin": {
     "onlyAfter": "The future birth writer must already be approved and verify the same native room, save epoch, actual person and original birth. Any later view must separately verify the current authorized viewer and body. A name, bed, adult seat, relative, art asset or client timestamp cannot prove either.",
     "birthKey": [
@@ -122,7 +154,200 @@
       },
       "north": "N is explicitly hidden in this art pack, not permission to hide a missing visible frame. These are directional render frames, not replacements for the manifest's per-slot ordered rig anchors or its stable visual key."
     },
-    "limits": "The existing opted local compositor uses fixed eyes, brows and nose plus a selected mouth for CHILD/ADULT; the Dawn/Creek local visitor selects ADULT. It does not read these saved families. The TEEN art study is a separate rig; no TEEN source is borrowed or inferred."
+    "limits": "The existing opted local compositor uses fixed eyes, brows and nose plus a selected mouth for CHILD/ADULT; the Dawn/Creek local visitor selects ADULT. It does not read these saved families. The TEEN art study is a separate rig; no TEEN source is borrowed or inferred.",
+    "sourceOnlyCoverage": {
+      "status": "existing-candidate-art-membership-only-not-an-approved-rig-or-family-catalogue",
+      "directions": [
+        "S",
+        "E",
+        "N",
+        "W"
+      ],
+      "childAdultDirectionalSource": {
+        "bodyByStage": {
+          "CHILD": "body-child-01",
+          "ADULT": "body-adult-01"
+        },
+        "skinPaletteIds": [
+          "skin-sand-a",
+          "skin-clay-b"
+        ],
+        "headArtRefs": [
+          "head-oval-01",
+          "head-round-01"
+        ],
+        "hairArtRefs": [
+          "hair-pinesweep-01",
+          "hair-sidecap-01"
+        ],
+        "olderCombinedFaceRefs": [
+          "face-calm-01",
+          "face-smile-01"
+        ],
+        "outerArtRefs": [
+          "outer-tide-jacket-01",
+          "outer-gold-apron-01"
+        ],
+        "gearArtRefs": [
+          "gear-field-satchel-01",
+          "gear-workshop-square-01"
+        ],
+        "boundaries": "Both source body versions have four directions. Existing head/hair/outer/field-satchel refs have four directions with ADULT/CHILD compatibility in the offline proof; older combined faces have S/E/W with explicitly hidden N. The square has a South original and explicit handed reuse for E/N/W, only an offline test pose for the raised right-hand measure. These artRef and palette IDs are not saved birth family or worn item IDs."
+      },
+      "childAdultSplitFace": {
+        "sourceKeyPattern": "r2.face.v1.{stage}.{slot}.{family}.{direction}",
+        "stages": [
+          "CHILD",
+          "ADULT"
+        ],
+        "familiesBySlot": {
+          "eyes": [
+            "open-01"
+          ],
+          "brows": [
+            "steady-01"
+          ],
+          "nose": [
+            "soft-01"
+          ],
+          "mouth": [
+            "rest-01",
+            "smile-01"
+          ]
+        },
+        "visibleDirections": [
+          "S",
+          "E",
+          "W"
+        ],
+        "hiddenDirections": [
+          "N"
+        ],
+        "rosterCount": 10,
+        "frameCount": 30,
+        "boundaries": "Only 5 face choices per stage with 3 visible directional frames each; no new family selection or cross-stage aliases. Face absence for N is explicit hidden art, not a missing required variant."
+      },
+      "teenSeparateSource": {
+        "neutralLayers": [
+          "body",
+          "head",
+          "hair",
+          "coat"
+        ],
+        "neutralDirections": [
+          "S",
+          "E",
+          "N",
+          "W"
+        ],
+        "neutralFrameCount": 16,
+        "faceFamilies": [
+          "arched",
+          "round"
+        ],
+        "faceModes": [
+          "eyes",
+          "brows",
+          "nose",
+          "mouth-rest",
+          "mouth-smile"
+        ],
+        "faceDirections": [
+          "S",
+          "E",
+          "W"
+        ],
+        "faceFrameCount": 30,
+        "boundaries": "Separate offline TEEN neutral and face candidate rigs; no approved linkage from CHILD/ADULT stable family or current consumer, no separate skin family, wardrobe item mapping, or compatible TEEN worn gear supplied by these pages. TEEN cannot be inferred from art or ordinary CHILD→ADULT."
+      },
+      "separateGearSource": {
+        "frameCount": 16,
+        "candidates": [
+          {
+            "artRef": "post-roll-01",
+            "stage": [
+              "CHILD",
+              "ADULT"
+            ],
+            "slot": "back",
+            "physicalHand": null,
+            "directions": [
+              "S",
+              "E",
+              "N",
+              "W"
+            ],
+            "frames": 8
+          },
+          {
+            "artRef": "valve-spanner-01",
+            "stage": [
+              "ADULT"
+            ],
+            "slot": "hand",
+            "physicalHand": [
+              "left",
+              "right"
+            ],
+            "directions": [
+              "S",
+              "E",
+              "N",
+              "W"
+            ],
+            "frames": 8
+          }
+        ],
+        "missing": "No TEEN gear frames, no approved item identity, wear authority, wardrobe or renderer binding; hand orientation is original physical side, not screen reflection."
+      },
+      "currentOptedCompositor": {
+        "source": "r2-reviewed-layered-art@1",
+        "fields": [
+          "source",
+          "stage",
+          "direction",
+          "pose",
+          "mouth"
+        ],
+        "pose": "idle",
+        "stages": [
+          "CHILD",
+          "ADULT"
+        ],
+        "backingFrameCount": 16,
+        "faceFrameCount": 30,
+        "fixedBackingByStage": {
+          "CHILD": {
+            "palette": "skin-clay-b",
+            "body": "body-child-01",
+            "head": "head-round-01",
+            "hair": "hair-sidecap-01",
+            "outer": "outer-gold-apron-01"
+          },
+          "ADULT": {
+            "palette": "skin-sand-a",
+            "body": "body-adult-01",
+            "head": "head-oval-01",
+            "hair": "hair-pinesweep-01",
+            "outer": "outer-tide-jacket-01"
+          }
+        },
+        "planes": [
+          "back",
+          "face",
+          "front"
+        ],
+        "choices": "In S/E/W the current pinned compositor always uses open-01 eyes, steady-01 brows, soft-01 nose, and its selected rest-01 or smile-01 mouth; N uses null mouth. Two stages × (3 directions × 2 mouths + 1 hidden rear) = at most 14 cached variants. Current opted Dawn–Creek mounted visitor supplies ADULT and rest-01 (null in N).",
+        "noBinding": "No ordinary eight-index input, committed R2 family keys, person/body/age or wardrobe source, TEEN support, independently chosen body/head/hair/skin/outer/gear or other runtime asset path. Candidate pages are exact pinned offline/source choices, not an approved public renderer."
+      },
+      "missingBeforeProduction": [
+        "Approve a versioned native stable person birth/family descriptor, committed three-stage logical age and exact same owner/root/current reader; neither body ID nor art determines identities, family, age or permissions.",
+        "Approve stable family→exact stage-specific reviewed rig, required part and neutral variant across all eight identity slots plus coverage outfit; do not claim aliases between current child/adult/teen art IDs or convert unbound V1 indices into art keys by modulo.",
+        "Review actual Q-style reusable character art for complete compatible directions, anchor order, per-stage hair/head/body/skin/face variety and clothing. Explicitly distinguish intentionally hidden rear face from absent visible frame and missing required neutral family.",
+        "Separate current authorized wardrobe and physical equipment/attachment/read evidence from inherited identity; approve actual item→art layer mapping and suitable stage/direction/pose/physical hand, no possession/occupation/ancestry transfer.",
+        "Only then select the true authorized same-person renderer/admission/transport and visual revision, with reviewed asset manifest and actual integration acceptance. All are separate future permissions, not implied by these source candidates."
+      ]
+    }
   },
   "stageProjection": {
     "lookupKey": [
@@ -156,7 +381,32 @@
     "whenOptionalChoiceMissing": "Omit that layer. Only a separate already authorized same-person, same-catalogue, same-visual-revision wardrobe can supply outfit/accessory/worn gear; possession, ancestry and occupation are not worn proof.",
     "whenAuthorityUnclear": "Do not publish a personalized layer, guess stage, or carry over a stale personalized view across actor, save, room or individual changes. No new read, renderer state or database write is authorized by this file."
   },
-  "v1Boundary": "Existing normal file saves can carry real skin, hair and outfit colour numbers only. Even a verified integer 0..255 is a palette value, not a head, face, hair shape, actual attire or sprite key. Do not map by modulo, name or guess; there is no approved bridge here. The current wire has no birth look fields.",
+  "ordinaryCandidateBasis": {
+    "status": "existing-ordinary-native-private-unbound-candidate-read-only",
+    "rule": "ordinary-native-born-component-index@1",
+    "assetBinding": "unbound",
+    "key": [
+      "roomId",
+      "birthNpcId",
+      "bornAtMs"
+    ],
+    "slots": [
+      "body",
+      "skin",
+      "head",
+      "hair",
+      "eyes",
+      "brows",
+      "nose",
+      "mouth"
+    ],
+    "encoding": "At the original recognized ordinary birth, source hashes the JSON tuple [rule, roomId, birthNpcId, bornAtMs] by SHA-256 and reads the first sixteen digest bytes as eight UInt16 big-endian indices in listed slot order (0–65535). It is private deterministic original basis, not an asset ID, R2 family or palette choice.",
+    "storageAndContinuity": "Original native recognized birth stores optional componentCandidates in the actual nativeBirthV1 record. Missing remains missing. Existing actual ordinary CHILD/grown ADULT and later confirmed transfer preserve the original birth identity, not the reusable seat name/ID. Current strict private SQL read must agree with actual loaded body/Agent stamp, actual same native idle scope and row source, exact stored transfer parent-seat shape and origin cold archive; rechecks current row, data/schema versions and transfer cold proof. No source values reconstructed from cold identity alone or other current person. The original Agent capture path and XP/role/actual birth/age/write behavior remain unchanged.",
+    "privateFamilyHints": "The existing native family-basis view evaluates each recorded parent side independently. A parent's eight indices may be read only when that parent's original recorded cold birth/transfer reference and repeated actual archive proof agree, and the same recorded born person still truly holds the matching current adult seat with matching original birth/stamp. The other side may be absent or unknown without invalidating this confirmed side. If a side lacks any of its own proof, its component value stays absent; independently confirmed archived identity may remain, never inferred ancestry. No public family, demographic, breed, material, house, consent, role or visual entitlement.",
+    "noR2Bridge": "No mapping from these indices (or original separate skin, hair and outfit color genes) to any R2 stable family, asset key, rig, head/hair/body model, outfit or gear. No R2 production reader or renderer accepts the indices; no new approval, root, replay, stage, asset or additional file read.",
+    "stageLimit": "Ordinary V1 genuine CHILD→ADULT is not actual R2 CHILD→TEEN→ADULT. Existing ordinary basis survives only original committed identity; future R2 exact logical-stage and family evidence remain separately required."
+  },
+  "v1Boundary": "Existing ordinary normal-file records carry real skin/hair/outfit colour genes, and recognized actual ordinary native births may separately store eight stable unbound candidate indices. Current narrow native private body/family reads can confirm those already recorded indices without minting old data. Neither 0–255 color genes nor 0–65535 candidate indices are actual body/head/hair/face, outfit, equipment or sprite IDs; do not map by modulo, name, proximity or guess. The current ordinary wire adds no birth-look fields, and no approved R2 production family or look bridge exists.",
   "reviewScenarios": [
     {
       "case": "same-valid-record-cold-or-hot",
