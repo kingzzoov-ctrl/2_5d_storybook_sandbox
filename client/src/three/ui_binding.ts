@@ -521,14 +521,10 @@ export class UiOverlay {
     ctx.textAlign = 'left';
     ctx.globalAlpha = a;
 
-    /* 格子 */
-    const page = s.view.page;
-    const start = page * INVENTORY_PAGE_SLOTS;
+    /* 格子：view.slots 已按当前页切片，画格只读页内下标。 */
     for (let i = 0; i < L.cols * L.rows; i += 1) {
       const r = slotRect(L, i);
-      const slot = start + i;
-      const filled = owned !== undefined ? s.view.slots[i]?.visible === true :
-        slot < s.view.slots.length && s.view.slots[i] !== undefined && s.view.slots[i]!.visible;
+      const sl = s.view.slots[i];
       ctx.fillStyle = C.cellBg;
       ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
       const isSource = s.dragging && i === s.dragFrom;
@@ -547,8 +543,7 @@ export class UiOverlay {
         ctx.restore();
       }
 
-      if (!filled) continue;
-      const sl = s.view.slots[i]!;
+      if (!sl?.visible) continue;
       this.drawItemIcon(sl.item.id, r);
       if (owned !== undefined && sl.ownedCount !== undefined) {
         ctx.save();
