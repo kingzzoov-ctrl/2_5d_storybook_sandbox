@@ -747,12 +747,16 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         dropBtn.setAttribute('role', 'button');
         dropBtn.setAttribute('aria-label', ACTION_KEYS.g.label);
         let from: { id: number; x: number; y: number; start: DropStart } | null = null;
-        const strayed = (ev: PointerEvent): boolean => from === null || ev.pointerId !== from.id
+        // Touch capture can defer pointerleave until after release. Check
+        // the actual hit target too, including rounded edges and overlays.
+        const inside = (ev: PointerEvent) => ev.isTrusted && ev.isPrimary &&
+          doc.elementFromPoint(ev.clientX, ev.clientY) === dropBtn;
+        const strayed = (ev: PointerEvent): boolean => from === null || ev.pointerId !== from.id || !inside(ev)
           || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > DROP_SLOP_PX;
         dropBtn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          if (from !== null || open || els?.dropBtn !== dropBtn) { from = null; return; }
+          if (from !== null || open || els?.dropBtn !== dropBtn || ev.button !== 0 || !inside(ev)) { from = null; return; }
           from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: readDrop() };
         });
         dropBtn.addEventListener('pointermove', (ev) => { if (from?.id === ev.pointerId && strayed(ev)) from = null; });
@@ -761,7 +765,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         }
         dropBtn.addEventListener('pointerup', (ev) => {
           const press = from;
-          const ok = !strayed(ev);
+          const ok = ev.button === 0 && !strayed(ev);
           from = null;
           if (press !== null && ok && els?.dropBtn === dropBtn && !open) onDrop(press.start);
         });

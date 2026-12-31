@@ -21,15 +21,22 @@ class El {
   addEventListener(t: string, fn: (ev: unknown) => void): void { this.handlers.set(t, [...(this.handlers.get(t) ?? []), fn]); }
   getBoundingClientRect() { return this.rect; }
   remove(): void {}
-  fire(t: string, x = 100, y = 100, pointerId = 1): void {
-    for (const h of this.handlers.get(t) ?? []) h({ clientX: x, clientY: y, pointerId, preventDefault() {}, stopPropagation() {} });
+  fire(t: string, x = 100, y = 100, pointerId = 1, button = 0): void {
+    for (const h of this.handlers.get(t) ?? []) h({ clientX: x, clientY: y, pointerId, button, isTrusted: true, isPrimary: pointerId === 1, preventDefault() {}, stopPropagation() {} });
   }
 }
 const find = (e: El, p: (x: El) => boolean): El | null =>
   p(e) ? e : e.children.reduce<El | null>((hit, c) => hit ?? find(c, p), null);
 
 function rig(withWelcome = true) {
-  const doc = { createElement: (): El => new El(doc) };
+  let hit: El | null = null;
+  const doc = {
+    createElement: (): El => new El(doc),
+    elementFromPoint(x: number, y: number): El | null {
+      const r = hit?.rect;
+      return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom ? hit : null;
+    },
+  };
   const root = new El(doc);
   const s = {
     welcome: {} as object | null,
@@ -43,6 +50,8 @@ function rig(withWelcome = true) {
   if (withWelcome) ui.setTouchCraftWelcomeSource(() => s.welcome);
   ui.mount(root as unknown as HTMLElement);
   const btn = find(root, (e) => e.dataset.touchAction === 'drop')!;
+  btn.rect = { left: 72, top: 72, right: 128, bottom: 128 };
+  hit = btn;
   const tap = () => { btn.fire('pointerdown'); btn.fire('pointerup'); };
   return { s, ui, btn, tap };
 }
@@ -174,6 +183,22 @@ test('FND942-10 窄屏长提示不盖住可点击的丢下钮', () => {
     const noticeEnd = 8 + width - reserve;
     ok(noticeEnd > 8 && noticeEnd + 8 <= width - right - size, String(width));
   }
+});
+
+test('FND942-11 隐式捕获且未收到离开事件，滑出六像素、遮盖、第三指及副键都不能丢', () => {
+  const r = rig();
+  r.btn.fire('pointerdown', 126); r.btn.fire('pointerup', 132);
+  r.btn.fire('pointerdown', 126); r.btn.fire('pointermove', 132); r.btn.fire('pointerup', 126);
+  r.btn.fire('pointerdown', 100, 100, 1, 2); r.btn.fire('pointerup');
+  r.btn.fire('pointerdown');
+  r.btn.fire('pointerdown', 100, 100, 2);
+  r.btn.fire('pointerdown', 100, 100, 3);
+  r.btn.fire('pointerup', 100, 100, 3);
+  r.btn.fire('pointerup');
+  r.btn.fire('pointerdown');
+  r.btn.rect = { left: 0, top: 0, right: 0, bottom: 0 };
+  r.btn.fire('pointerup');
+  eq(r.s.sent, []);
 });
 
 report('WS-FND-942-touch-drop');
