@@ -235,6 +235,25 @@ function main(): void {
   /* ── 联机:只在给了 `?server=` 时才连 ──
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
+  let lastHit = '还没打过';
+  // A real result can repeat verbatim. Local target/attack previews are not receipts.
+  let pendingHit: string | null = null;
+  /* ★ WS-FND-239:最近一次服务端「给玩家读的话」与它的序号(飘字条用序号判定有没有新话)。 */
+  let lastNotice = '';
+  let noticeSeq = 0;
+  /** 飘字来源的上一次取值(哪一条变了就飘哪一条)。 */
+  const toastSeen = { talk: '', action: '', hit: '', notice: 0 };
+  let toastText = '';
+  let toastRevision = 0;
+  let toastPrimed = false;
+  // createSession calls onState synchronously before the first dial returns.
+  const retireFeedback = () => {
+    pendingHit = null;
+    lastHit = '还没打过';
+    toastSeen.hit = lastHit;
+    toastSeen.notice = noticeSeq;
+    toastText = '';
+  };
   let onAlchemyLinkLost: (() => void) | undefined;
   let onAlchemyWelcomed: (() => void) | undefined;
   let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
@@ -750,6 +769,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          retireFeedback();
           // Every actual welcome/link transition retires only this old
           // optional own receipt, even a new welcome on the same socket.
           retireOwnFinaleDiary?.();
@@ -1000,12 +1020,6 @@ function main(): void {
      相机与角色共用一批按键时,跟随会重新退化成**巧合**(输入一变就失效、且不报错)。 */
   /* ── 攻击与 HUD(2026-11-14:让「能玩」在屏幕上可见)── */
   const statusEl = document.getElementById('status');
-  let lastHit = '还没打过';
-  // A real result can repeat verbatim. Local target/attack previews are not receipts.
-  let pendingHit: string | null = null;
-  /* ★ WS-FND-239:最近一次服务端「给玩家读的话」与它的序号(飘字条用序号判定有没有新话)。 */
-  let lastNotice = '';
-  let noticeSeq = 0;
   /* ── ★ WS-FND-167:加载指示 + 面板文本镜像(a11y)──
      修前两件事都不可见:
      ```text
@@ -1619,11 +1633,6 @@ function main(): void {
   window.addEventListener('keydown', (ev) => {
     if (ev.key === '`') setDebugHud(!document.body.classList.contains('debug'));
   });
-  /** 飘字来源的上一次取值(哪一条变了就飘哪一条)。 */
-  const toastSeen = { talk: '', action: '', hit: '', notice: 0 };
-  let toastText = '';
-  let toastRevision = 0;
-  let toastPrimed = false;
   /* 挂到 `#app`(与摇杆同一层):`position:fixed` 的镜像面板不参与画布布局。 */
   a11y.mount(root);
   /** 第一份权威数据(或单机)是不是已经到了 —— 隐藏"加载中"的唯一判据。 */
