@@ -72,11 +72,13 @@
 1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。基线 `a74f5f35`，静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。脚本目录不在该扫描范围。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
 2. 逐项核对下表的运行入口与测试引用。区分生产目录扫描、命令行装配、仅有判据三种情况。保留定义者、真实调用者、需要的权限及未具备的前提。
 
-| 模块 | 当前证据 | 待决定 |
+| 模块 | 现有调用与缺口（基线 `4b96acc9`，仅源码） | 待决定 |
 | --- | --- | --- |
-| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts)和[账号工具](../scripts/play-accounts.ts)直接引用，另见 [920](../tests/WS-FND-920-play-accounts.test.ts) | 区分真实命令入口和测试专用脚本。先明确扫描范围，再决定怎样归类。 |
-| [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts) 验证纯结算决策。生产接入还依赖本人、预约、库存与回执同事务 | 是否保留为候选或另立生产接线任务。不能只接付款。 |
-| [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts) 验证只读展示。还需可信订单和当前查看者 | 明确上线范围，不能直接展示外部原始输出。 |
+| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts#L257-L282)打开账号库并给 WebSocket 验证传入账号服务；[账号工具](../scripts/play-accounts.ts#L24-L60)用于邀请码、封禁与重置口令；[920](../tests/WS-FND-920-play-accounts.test.ts)是另一个测试引用。两个真实命令入口都在现有生产目录扫描之外。 | 建议将真实 CLI 单列为静态消费入口，让直接引用和传递可达性共用同一名单。不把整个 `scripts/` 算成生产，也不将 CLI 加入会实际导入模块的探针。 |
+| [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts)引用纯结算决策；普通炉仍走[既有取回](../server/src/net/actions/use_alchemy_furnace.ts#L998-L1032)，从[内存邮箱](../server/src/alchemy/forge_jobs.ts#L161-L166)取走结果后结算，不是新方案的同档订单及可回读凭据。 | 保留为未接入候选。若另批接线，先绑定同档同世代本人、订单及实包版本，用原生写者一次提交订单、扣发及收据。超时不当作已付或未付，不只接付款。 |
+| [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts)引用只读分类；[现有面板](../client/src/ui/alchemy_panel.ts)读取旧炉回执，未接真实订单与持久状态来证明未付候选、付款、释放预约或退款。 | 保留为未接入候选。若另批展示，先验证当前查看者并读取同一真实订单的已审候选和持久收据。旧模板及已知配方不改，不展示原始供应商输出。 |
+
+上述是静态证据和选项，不是审计通过、炼金接入或运行验证。三项不要合并处理：账号是扫描口径差异，炼金两项是真实的生产接线缺口。
 
 3. 口径确定后才按所选方案调整。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
 
