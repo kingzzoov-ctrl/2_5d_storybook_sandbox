@@ -2,9 +2,9 @@
  * 悬赏板端口(WS-FND-265,方案 T2):`npc/bounty_port.ts` 契约的 `quests/` 一侧实现。
  *
  * ## 为什么要有这一层
- * 内核 `dynamic_quest.ts` 的 `listBoard` 只列 `POSTED`,而且不带「要交付什么」。玩家要用得起一张悬赏板,
- * 还缺三样,全由这里补,其余校验一律委托内核、不复制:
- *  1. 板行带 `objectives`(「要交付什么」);
+ * 内核的 `listBoard` 默认只列 `POSTED` 且不带目标；公开板显式选同一条行的目标投影，
+ * 再补「我的单」和在手名额,其它校验一律委托内核、不复制:
+ *  1. 公开行的目标、发布者与门槛来自同一原记录,不按号另读;
  *  2. 「我已接的单」(`mine`):接取之后任务变成 `ACCEPTED`,从 `POSTED` 的板上消失,不补这条玩家就看不到自己手上有什么;
  *  3. 在手上限 `MAX_ACTIVE_PER_PLAYER`:内核头注释把「同时在手任务数上限」列为「需要主代理 / 用户先定规则」的留白,
  *     规则在端口层定,不往内核里塞。
@@ -93,25 +93,19 @@ export function createBountyBoard(store: LivingWorldStore, roomId: string): Boun
         objectives: structuredClone(q.objectives),
         mine: true,
       }));
-      /* `listBoard` 刚读过这些行,同步执行中间没有写入者,`getQuest` 不会读到 null;
-       * 真读到了(存储被外部改了)宁可丢掉这一行,也不展示一张没有「要交付什么」的单。 */
-      const open: BountyBoardRow[] = listBoard(store, roomId, playerLevel, nowMs).flatMap((e) => {
-        const q = store.getQuest(e.questId);
-        if (q === null) return [];
-        return [{
-          questId: e.questId,
-          issuerNpcId: e.issuerNpcId,
-          category: e.category,
-          minPlayerLevel: e.minPlayerLevel,
-          difficultyTier: e.difficultyTier,
-          rewardPreviewTier: e.rewardPreviewTier,
-          expiresAt: e.expiresAt,
-          locked: e.locked,
-          reason: e.reason satisfies BountyAcceptReason | null,
-          objectives: structuredClone(q.objectives),
-          mine: false,
-        }];
-      });
+      const open: BountyBoardRow[] = listBoard(store, roomId, playerLevel, nowMs, true).map((e) => ({
+        questId: e.questId,
+        issuerNpcId: e.issuerNpcId,
+        category: e.category,
+        minPlayerLevel: e.minPlayerLevel,
+        difficultyTier: e.difficultyTier,
+        rewardPreviewTier: e.rewardPreviewTier,
+        expiresAt: e.expiresAt,
+        locked: e.locked,
+        reason: e.reason satisfies BountyAcceptReason | null,
+        objectives: e.objectives,
+        mine: false,
+      }));
       return [...mine, ...open];
     },
 

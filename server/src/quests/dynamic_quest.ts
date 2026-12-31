@@ -343,15 +343,25 @@ export function acceptQuest(
   });
 }
 
-/** 公告板:本房间所有 POSTED 的动态悬赏(按 id 升序),高阶的照常返回、标 `locked`。 */
-export function listBoard(store: LivingWorldStore, roomId: string, playerLevel: number, nowMs: number): BoardEntry[] {
+type BoardEntryWithObjectives = BoardEntry & { objectives: readonly QuestObjective[] };
+
+/** 公告板:本房间所有 POSTED 的动态悬赏(按 id 升序),高阶的照常返回、标 `locked`。
+ *  显式要目标时，目标也取自这次同一条行；板面结果不替接取核验。
+ */
+export function listBoard(
+  store: LivingWorldStore, roomId: string, playerLevel: number, nowMs: number, withObjectives: true,
+): BoardEntryWithObjectives[];
+export function listBoard(store: LivingWorldStore, roomId: string, playerLevel: number, nowMs: number): BoardEntry[];
+export function listBoard(
+  store: LivingWorldStore, roomId: string, playerLevel: number, nowMs: number, withObjectives = false,
+): BoardEntry[] {
   assertNow(nowMs);
   const entries: BoardEntry[] = [];
   for (const row of store.listQuests(roomId, 'POSTED')) {
     const q = asDynamic(row);
-    if (q === null) continue;
+    if (q === null || q.roomId !== roomId || q.status !== 'POSTED') continue;
     const reason = openRejection(q, playerLevel, nowMs);
-    entries.push({
+    const entry: BoardEntry = {
       questId: q.questId,
       issuerNpcId: q.issuerNpcId,
       category: q.category,
@@ -362,7 +372,13 @@ export function listBoard(store: LivingWorldStore, roomId: string, playerLevel: 
       expiresAt: q.expiresAt,
       locked: reason !== null,
       reason,
-    });
+    };
+    if (withObjectives === true) {
+      const withGoals: BoardEntryWithObjectives = { ...entry, objectives: structuredClone(q.objectives) };
+      entries.push(withGoals);
+    } else {
+      entries.push(entry);
+    }
   }
   return entries;
 }

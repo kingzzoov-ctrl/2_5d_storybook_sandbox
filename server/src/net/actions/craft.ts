@@ -318,12 +318,15 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
-  /* 回执:`consumed` 是**真的被扣掉的那几件**(含留白槽选中的那件),不是配方需求表。
-     ★ 第五轮 P1:它是嵌套对象,而 `EffectRecord` 现在**自己就允许嵌套**
-     ⇒ 不需要 `as unknown as`(修前那一句就是「契约说标量、实现塞对象」的绕过)。 */
+  /* 原回执只投影实际成功的扣料操作(含留白槽所选件)。
+     #523 配方中的 #163×0 是登记占位，既没有扣减，也不应出现在消耗明细里。 */
+  const consumed: Record<number, number> = {};
+  for (const { itemId: materialId, delta } of spendOps) {
+    if (delta < 0) consumed[materialId] = -delta;
+  }
   const bakedAtOriginalOven = oven?.kind==='ready' && batchSource!==undefined && oven.current();
   const effect: EffectRecord = {
-    itemId, produced: made, consumed: match.consumed,
+    itemId, produced: made, consumed,
     ...(bakedAtOriginalOven && oven?.kind==='ready'
       ? {worksite:{kind:'original-v1-dessert-oven',id:508,x:oven.x,y:oven.y}}
       : {}),
