@@ -39,6 +39,7 @@ import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, RADIUS_PLAYER, secondsTo
 /* ★ WS-FND-185:每格群系。**只读设计意图**(12 个区 → `REGION_BIOME` → 8 个群系键),
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
+import { overworld, overworldCell, REGION_SEA, REGION_DEFS, SPAWN_POINT, WORLD_CENTER } from '../../../shared/world/overworld.ts';
 import { ITEM_BY_ID as CONTENT_ITEM_BY_ID, ITEM_LIST as CONTENT_ITEM_LIST } from '../../../shared/constants/items.ts';
 import { ItemCategory as ContentCategory, MobBehavior } from '../../../shared/types/entities.ts';
 import {
@@ -103,8 +104,8 @@ import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
 import { AoiManager, AOI_WAKE_DISTANCE, type AoiPlayer } from '../mobs/aoi.ts';
-import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, bindOriginalCenteredSpawnLightRead, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
-import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, type CampSeat, type MobCamp } from '../mobs/camps.ts';
+import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, bindOriginalCenteredSpawnLightRead, bindOriginalOwn711TownSafePort, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
+import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, planCamps, type CampSeat, type MobCamp } from '../mobs/camps.ts';
 import { rollMobDrops, type MobDropResult } from '../mobs/drops.ts';
 import type { WildlifeState } from '../../../shared/types/wire.ts';
 /* ★ WS-FND-123:`TelegraphShape` 是**线上几何词表**(0=无 1=圆 2=扇 3=矩 4=环)。
@@ -518,8 +519,20 @@ import {
   type RoomSystemsSnapshot,
   type PlayerSnapshotRow,
   type DbLike,
+  checksumOf, readSchemaSql, readRoomSystemsSql, readWorldPersistenceSql, readRoomRuntimeSql,
+  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, ROOM_SYSTEMS_MIGRATION_VERSION, ROOM_SYSTEMS_MIGRATION_NAME,
+  WORLD_PERSISTENCE_MIGRATION_VERSION, WORLD_PERSISTENCE_MIGRATION_NAME, ROOM_RUNTIME_MIGRATION_VERSION, ROOM_RUNTIME_MIGRATION_NAME,
+  ROOM_RUNTIME_SECTIONS,
 } from '../db/repo.ts';
 import type { SwordCheckpoint } from '../db/v1_sword_issues.ts';
+import { isOriginalOwn711WorldSelected, readOriginalOwn711WorldSlot, readOriginalOwn711CanonicalBag, readOriginalOwn711GrantState } from '../net/original_ordinary_wooden_sword_slot.ts';
+import { isActualOriginalOwn711AssetCheckpoint, beginOriginalOwn711AssetWork, type Own711AssetCheckpoint } from '../net/original_ordinary_wooden_sword_inventory.ts';
+import type { OriginalOwn711AcquireAct } from '../../../shared/types/v1_original_own_711_acquisition.ts';
+import { isActualOriginalOwn711MountedRoomPrototype, originalOrdinaryPlayWriterWorld } from '../net/original_ordinary_play_writer_mount.ts';
+import { isOriginalOwn711InstallingRaw, isOriginalOwn711SelectedRaw, ownsOriginalOwn711FileRoot,
+  ownsOriginalOwn711FileWorldSection, readOriginalNodeSqliteNativeTransactionActive, readOriginalOwn711NativeAssetMode,
+  SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { createHash } from 'node:crypto';
 /*
  * ── 炼金炉(WS-06)—— 2026-11-12 接线 ──
  *
@@ -943,6 +956,8 @@ export function bindOrdinaryV1TouchReviveContinuity(host: WorldSim): void {
 
 const ordinaryV1BasicWhiffGuardWorlds = new WeakSet<WorldSim>();
 const ordinaryV1BasicWhiffGuard = Symbol('ordinary-v1-basic-whiff-guard');
+// The real selected owner basic call is the only path into the new mainhand formula.
+const originalOwn711BasicSlot = Symbol('original-own-711-basic-slot');
 const ordinaryV1TimedSkillLife = Symbol('ordinary-v1-timed-skill-life');
 const ordinaryV1TimedSkillLifeWorlds = new WeakSet<WorldSim>();
 
@@ -1440,6 +1455,115 @@ type RegrowEntry = { x: number; y: number; obj: number; due: number };
  * 两个顺序不同是刻意的 —— 物理要先动,电路后判,这样「玩家踩到压力板」
  * 与「该板通电」落在同一帧里,不会被推迟一帧(那是 50ms 的可感知延迟)。
  */
+type OriginalOwn711WorldNativeCut = Readonly<{
+  frame:number; seed:number; biome:string; savedAt:number; dayIndex:number;
+  digest:string; fluid:Uint8Array; pages:readonly Readonly<{cx:number;cy:number;tiles:Uint8Array;roofs:Uint8Array}>[];
+  systems:RoomSystemsSnapshot; runtime:RoomRuntimeSnapshot;
+}>;
+type OriginalOwn711WorldSection = Readonly<{
+  edition:'original-own-711-world@1'; frame:number; seed:number; biome:string; savedAt:number;
+  dayIndex:number; dayFraction:number; hour:number; weather:Weather; nativeDigest:string; physicalDigest:string;
+}>;
+const originalOwn711CapturedWorldCuts = new WeakMap<WorldSim, Readonly<{raw:SqlConnection;token:object;section:string;grid:WorldGrid;field:FluidField;physics:PhysicsWorld}>>();
+const originalOwn711RestoredWorldCuts = new WeakMap<WorldSim, Readonly<{raw:SqlConnection;section:string;grid:WorldGrid;field:FluidField;physics:PhysicsWorld}>>();
+const originalOwn711SpawnPorts=new WeakMap<SpawnWorld,WorldSim>();
+const originalOwn711AssetTxnRoots = new WeakMap<WorldSaveTxn, Readonly<{world:WorldSim;db:DbLike;roomId:string;checkpoint:Own711AssetCheckpoint;token:object|null}>>();
+const originalOwn711ColdReadRoots = new WeakMap<WorldSim, Readonly<{db:DbLike;raw:SqlConnection;roomId:string;token:object;section:string}>>();
+const originalOwn711ColdAttemptedWorlds = new WeakSet<WorldSim>();
+const originalOwn711TerminalAttemptedWorlds = new WeakSet<WorldSim>();
+const originalOwn711FreshObserved=new WeakMap<WorldSim,Readonly<{raw:SqlConnection;owner:string;grid:WorldGrid;field:FluidField}>>();
+const own711Integer=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n);
+const own711Nonnegative=(n:unknown):n is number=>own711Integer(n)&&n>=0;
+const own711Hash=(s:string):string=>createHash('sha256').update(s,'utf8').digest('hex');
+const own711Digest=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+const own711RuntimeEnvelope=(data:unknown)=>data===undefined?'':JSON.stringify({$v:1,data});
+/* Selected original acquisition successor. These handles are read-only
+ * process-local identities; neither their displayed values nor a copied
+ * object can enter a real native material/root transaction. */
+type Own711Mode='mainhand-core'|'original-acquisition-v1';
+type Own711Phase='idle'|'active';
+type Own711WorkStage='before'|'applied'|'stored';
+type Own711Mount=NonNullable<ReturnType<typeof originalOrdinaryPlayWriterWorld>>;
+type Own711Op=OriginalOwn711AcquireAct['op'];
+type Own711OwnDrop=Readonly<{edition:'original-own-711-ground@1';owner:string;epoch:string;ref:string;x:number;y:number;count:1}>;
+type Own711DropRow=Readonly<{itemId:number;count:number;x:number;y:number}>;
+type Own711DropsImage=Readonly<{items:readonly Own711DropRow[];own711:Own711OwnDrop|null}>;
+type Own711HeldGround=Readonly<{raw:SqlConnection;mark:Own711OwnDrop;stack:GroundItem}>;
+export type OriginalOwn711WorldOffer=Readonly<{op:Own711Op;at?:Readonly<{x:number;y:number}>;groundRef?:string}>;
+declare const own711ActionPlanBrand:unique symbol;
+export type OriginalOwn711WorldActionPlan=Readonly<{[own711ActionPlanBrand]:true}>;
+type Own711OfferSource=Readonly<{
+  world:WorldSim;root:Own711Mount;actor:string;body:DynamicBody;key:string;op:Own711Op;
+  fixture:Readonly<{x:number;y:number;obj:101|502;chunk:Chunk;at:number;word:number;watch:()=>boolean}>|null;
+  ground:Own711HeldGround|null;
+}>;
+type Own711ActionEntry=Readonly<{
+  world:WorldSim;actor:string;permit:object;request:OriginalOwn711AcquireAct;target:OriginalOwn711WorldOffer;
+  matches(phase:Own711Phase,stage:Own711WorkStage):boolean;
+  apply(nowMs:number):boolean;markStored():boolean;rollback():boolean;
+}>;
+const own711Offers=new WeakMap<OriginalOwn711WorldOffer,Own711OfferSource>();
+const own711Plans=new WeakMap<OriginalOwn711WorldActionPlan,Own711ActionEntry>();
+const own711GroundDebit=Symbol('original own 711 exact one native pickup');
+const own711PineBreak=Symbol('original own 711 actual selected native pine break');
+const own711Ref=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
+const own711Plain=(o:unknown):o is Record<string,unknown>=>o!==null&&typeof o==='object'&&Object.getPrototypeOf(o)===Object.prototype;
+const own711Finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&!Object.is(v,-0);
+const own711Point=(v:unknown):v is number=>own711Finite(v)&&v>=0&&v<512;
+const own711WordsSame=(a: ArrayLike<number>,b:ArrayLike<number>)=>a.length===b.length&&
+  Array.prototype.every.call(a,(v:number,i:number)=>v===b[i]);
+/** Reader accepts only exact canonical native ground rows. Ordinary v6 has
+ * {items}; the new opted acquisition mode records the one same-owner mark
+ * in that SAME v6 section, never a separate shared/drop-history table. */
+function own711DropData(data:unknown,mode:Own711Mode,actor:string):Own711DropsImage|null{
+  if(!own711Plain(data)||!Array.isArray(data.items)||
+     Object.keys(data).length!==(mode==='mainhand-core'?1:2)||
+     !Object.hasOwn(data,'items')||(mode==='original-acquisition-v1'&&!Object.hasOwn(data,'own711')))return null;
+  const items:Own711DropRow[]=[];
+  for(const row of data.items){
+    if(!own711Plain(row)||Object.keys(row).length!==4||!own711Nonnegative(row.itemId)||row.itemId<=0||
+       !own711Nonnegative(row.count)||row.count<=0||!own711Finite(row.x)||!own711Finite(row.y))return null;
+    items.push({itemId:row.itemId,count:row.count,x:row.x,y:row.y});
+  }
+  const swords=items.filter(g=>g.itemId===711),mark=data.own711;
+  if(mode==='mainhand-core')return swords.length===0?{items,own711:null}:null;
+  if(mark===null)return swords.length===0?{items,own711:null}:null;
+  if(!own711Plain(mark)||Object.keys(mark).length!==7||mark.edition!=='original-own-711-ground@1'||
+     mark.owner!==actor||!own711Ref(mark.epoch)||!own711Ref(mark.ref)||mark.count!==1||
+     !own711Point(mark.x)||!own711Point(mark.y)||swords.length!==1||swords[0]!.count!==1||
+     swords[0]!.x!==mark.x||swords[0]!.y!==mark.y)return null;
+  const exact:Own711OwnDrop=Object.freeze({edition:'original-own-711-ground@1',owner:actor,
+    epoch:mark.epoch,ref:mark.ref,x:mark.x,y:mark.y,count:1});
+  return JSON.stringify(mark)===JSON.stringify(exact)?{items,own711:exact}:null;
+}
+function own711RawWorldMode(raw:SqlConnection,actor:string,inside:boolean):Own711Mode|null{
+  if(readOriginalNodeSqliteNativeTransactionActive(raw)!==inside||raw.isTransactionActive?.()!==inside)return null;
+  const modes=(['installing','live','terminal'] as const).map(p=>readOriginalOwn711NativeAssetMode(raw,actor,p,inside))
+    .filter((m):m is Own711Mode=>m==='mainhand-core'||m==='original-acquisition-v1');
+  return modes.length===1&&readOriginalNodeSqliteNativeTransactionActive(raw)===inside?modes[0]!:null;
+}
+/* Original authored eight town pines and original woodwork. The actual
+ * frozen native and hot cell must BOTH still attest the item; this list
+ * never becomes a tree, a station, or a replacement movement path. */
+const own711Pines:readonly (readonly [number,number])[]=Object.freeze([
+  [244,232],[266,234],[280,260],[226,256],[284,234],[228,286],[282,284],[260,286]] as const);
+const own711Station=Object.freeze({x:242,y:251});
+
+ 
+/** Driver reads these actual World observations only after module evaluation. */
+export function isActualOriginalOwn711FreshWorld(world:WorldSim,raw:SqlConnection,inside:boolean):boolean{
+  return WorldSim.isActualOriginalOwn711FreshWorld(world,raw,inside);
+}
+export function isActualOriginalOwn711ColdWorldReady(world:WorldSim,raw:SqlConnection,section:string,inside:boolean):boolean{
+  return WorldSim.isActualOriginalOwn711ColdWorldReady(world,raw,section,inside);
+}
+export function isActualOriginalOwn711CapturedWorldSection(world:WorldSim,raw:SqlConnection,token:object,section:string):boolean{
+  return WorldSim.isActualOriginalOwn711CapturedWorldSection(world,raw,token,section);
+}
+export function isActualOriginalOwn711TerminalWorldCurrent(world:WorldSim,raw:SqlConnection,section:string):boolean{
+  return WorldSim.isActualOriginalOwn711TerminalWorldCurrent(world,raw,section);
+}
+
 export class WorldSim {
   /*
    * ⚠️ **这一组的 `readonly` 在 ★ D-06 被拿掉了**(`grid` / `physics` / `fluid` /
@@ -1800,6 +1924,10 @@ export class WorldSim {
   private mobPlayers: WorldPlayer[] = [];
   /** 供生物 AI 读写的地面掉落物(`MobWorld.groundItems()`)。 */
   private mobGround: GroundItem[] = [];
+  // Only the genuine selected acquisition mode may attach this exact
+  // native stack. Old maps and the no-grant core always retain null.
+  private originalOwn711Ground:Own711HeldGround|null=null;
+  private readonly originalOwn711Offers=new Map<string,OriginalOwn711WorldOffer>();
   /**
    * 真正的玩家 ID 集合。
    *
@@ -2515,7 +2643,12 @@ export class WorldSim {
         this.dropItem(x, y, itemId, count);
       },
       frame: () => this.frameCount,
-      inSafeZone: (x, y) => inSafeZone(zoneWorld, x, y),
+      inSafeZone: (x, y) => {
+        // This port was born before the native selected mount. Rebind only
+        // its actual original protective radius when the true file is selected.
+        if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(zoneWorld,this))return true;
+        return inSafeZone(zoneWorld,x,y);
+      },
     };
   }
 
@@ -2651,12 +2784,21 @@ export class WorldSim {
     y: number,
     actorId?: string,
     mainlineTiming?: 'after-inventory',
+    selectedOwn711Break?:symbol,
   ): ReturnType<MaterialApi['breakBlock']> {
     if (!this.inWorld(x, y)) return { ok: false, reason: `坐标 ${x},${y} 在世界外` };
     const gx = Math.floor(x);
     const gy = Math.floor(y);
     const obj = this.grid.objIdAt(gx, gy);
     if (obj === 0) return { ok: false, reason: '这一格没有物件' };
+    // Generic owner material paths do not inherit the new selected
+    // exact pine operation; the only symbol is spent in its native root.
+    if(obj===101&&actorId!==undefined&&isOriginalOwn711WorldSelected(this)){
+      const root=originalOrdinaryPlayWriterWorld(this);
+      if(selectedOwn711Break!==own711PineBreak||!root||root.writer.ownerId!==actorId||
+         mainlineTiming!=='after-inventory'||this.originalOwn711MountedMode(root,'active')!=='original-acquisition-v1')
+        return {ok:false,reason:'原本人木剑私档没有这条普通采集写权'};
+    }
     /* 世界自带的建筑、家具与地标拆不掉(镇子、营地、祭坛);自然资源照常可采,玩家自己放的照常可拆。 */
     if (this.nativeObjAt !== null && this.nativeObjAt(gx, gy) === obj
       && CONTENT_ITEM_BY_ID.get(obj)?.category !== ContentCategory.NATURAL) {
@@ -2720,6 +2862,7 @@ export class WorldSim {
    * ⚠️ 调用方**必须**据此决定要不要加背包:不能"先加背包、再假设拿到了"。
    */
   takeGroundItemNear(x: number, y: number, itemId: number, radius: number): boolean {
+    if(itemId===711&&isOriginalOwn711WorldSelected(this))return false;
     if (!this.groundItemsNear(x, y, radius).some((g) => g.itemId === itemId)) return false;
     return this.consumeGroundItem(itemId, 1, x, y, radius) === 1;
   }
@@ -2733,6 +2876,7 @@ export class WorldSim {
    * 那是本文件已记过的一个真实缺陷 ⇒ 这里作为**唯一写入点**,一次写全。
    */
   dropItem(x: number, y: number, itemId: number, count: number): void {
+    if(itemId===711&&isOriginalOwn711WorldSelected(this))throw Error('Original selected #711 has no ground-drop authority');
     if (!Number.isInteger(itemId) || itemId <= 0 || count <= 0) return;
     this.mobGround.push({ id: itemId, itemId, x, y, count } as GroundItem);
   }
@@ -3563,6 +3707,7 @@ export class WorldSim {
    *   (生物 AI 的既有语义)。两者共用同一段遍历 —— 语义差异只在过滤器。
    */
   consumeGroundItem(itemId: number, count: number, nearX?: number, nearY?: number, radius?: number): number {
+    if(itemId===711&&isOriginalOwn711WorldSelected(this))return 0;
     let left = Math.max(0, Math.trunc(count));
     const want = left;
     for (let i = this.mobGround.length - 1; i >= 0 && left > 0; i -= 1) {
@@ -3794,8 +3939,10 @@ export class WorldSim {
     return this.debitGroundStackAt(i, 1);
   }
 
-  private debitGroundStackAt(i: number, count: number): number {
+  private debitGroundStackAt(i: number, count: number, selectedOwnDebit?:symbol): number {
     const g = this.mobGround[i]!;
+    if(this.originalOwn711PrivateGroundStack(g)&&(selectedOwnDebit!==own711GroundDebit||
+       this.originalOwn711Ground?.stack!==g||count!==1||g.count!==1))return 0;
     const take = Math.min(count, g.count);
     g.count -= take;
     if (g.count <= 0) this.mobGround.splice(i, 1);
@@ -4130,6 +4277,13 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'TRAPPED' };
     }
 
+    // This selected edition reads its own confirmed native slot, never the old
+    // reconnect weapon field. A new skill is outside its basic-only authority.
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    if (own711Slot !== 'unselected' && opts.useSkill === true) {
+      return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'NO_SKILL' };
+    }
+
     /* ★ 闸 0e(WS-FND-122):**[Q] 意图的前置** —— 按下 Q 但没有任何技能可放时
        **显式拒绝,零副作用**(修前:一路落到 `attackMob`,`skillOf` 回 null ⇒ 静默
        退化成普攻,客户端以为自己放了技能)。
@@ -4156,6 +4310,13 @@ export class WorldSim {
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null || this.privateSaltT4ScorpionBuried(rt) || this.ordinaryNativeOasisScorpionBuried(rt))
       return { outcome: 'OK', hit: null, rejected: null };
+    if (own711Slot !== 'unselected' && (own711Slot === null || this.roomId !== 'play' || this.sizeCells !== 512 ||
+        !this.collisionOn || this.nativeObjAt === null || !this.nativeBasicWildlifeStockRandom ||
+        this.attackMobAuthorized !== WorldSim.prototype.attackMobAuthorized ||
+        this.attackMob !== WorldSim.prototype.attackMob || this.damageMob !== WorldSim.prototype.damageMob ||
+        mobDefOf(mobId) !== rt.def || !this.originalOwn711BasicInvocationCurrent(playerId,mobId))) {
+      return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
+    }
 
     /* 闸 1:AOI —— 判据是「**这个**玩家到它的距离 ≤ AOI 唤醒半径」。
      *
@@ -4210,7 +4371,8 @@ export class WorldSim {
       ordinaryV1TimedSkillLifeWorlds.has(this)&&this.attackMob===WorldSim.prototype.attackMob;
     const hit = this.attackMob(playerId, mobId, {
       level: this.levelOf(playerId),
-      wearing: this.wearingOf(playerId),
+      wearing: own711Slot === 'unselected' ? this.wearingOf(playerId) : own711Slot === 711 ? [711] : [],
+      ...(own711Slot === 0 || own711Slot === 711 ? { [originalOwn711BasicSlot]: own711Slot } : {}),
       comboMul: combo.mul,
       ...(opts.fromDeg !== undefined ? { fromDeg: opts.fromDeg } : {}),
       ...(opts.useSkill !== true && capture !== undefined && capture.life === rt ? { [nativeBasicWildlifeCapture]: capture } : {}),
@@ -4221,7 +4383,8 @@ export class WorldSim {
         ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
     // 未完成任何一次即时受击时，不能向房间报告成功或提交连击。合法格挡仍然算结算。
-    if (hit?.impactFailed) return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
+    if (hit?.impactFailed || (own711Slot !== 'unselected' && hit === null))
+      return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
     if (hit !== null && !hit.result.outOfReach && !hit.result.dodged && hit.segments > 0) {
       this.combos.set(playerId, combo.state);
     }
@@ -4271,6 +4434,9 @@ export class WorldSim {
     bossId: string,
     opts: { useSkill?: boolean },
   ): ReturnType<WorldSim['attackMobAuthorized']> {
+    // The selected #711 basic edition is not a Boss attack edition.
+    if (readOriginalOwn711WorldSlot(this, playerId) !== 'unselected')
+      return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'INTERNAL' };
     const st = this.bossRaid.stateOf(bossId);
     if (st === undefined) return { outcome: 'OK', hit: null, rejected: null };
     if (opts.useSkill === true) return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'BOSS_NO_SKILL' };
@@ -4375,6 +4541,10 @@ export class WorldSim {
   } {
     if (!this.playerIds.has(attackerId) || !this.playerIds.has(targetId)) {
       return { rejected: 'NOT_A_PLAYER', applied: 0, result: null };
+    }
+    if (readOriginalOwn711WorldSlot(this, attackerId) !== 'unselected' ||
+        readOriginalOwn711WorldSlot(this, targetId) !== 'unselected') {
+      return { rejected: 'PVP_OFF', applied: 0, result: null };
     }
     /* ★ 第六轮实测 P1(幽灵期规则两套):不再手判 downed,改走 canActAsPlayer
        (规则来自 revive.ts#ghostControl)。与 attackMobAuthorized 同一条判据。 */
@@ -4547,6 +4717,7 @@ export class WorldSim {
       weaponId?: number;
       [ordinaryV1BasicWhiffGuard]?: true;
       [ordinaryV1TimedSkillLife]?: true;
+      [originalOwn711BasicSlot]?: 0 | 711;
       /**
        * 显式技能(测试夹具)。生产形态见下面的 `useSkill` —— 别再让客户端自报
        * 一整份 `SkillDef`(CR-14 U1 同族:自带合法数值就能凭空放技能)。
@@ -4600,8 +4771,14 @@ export class WorldSim {
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null) return null;
 
+    // Re-read the very same native selected owner in the actual formula call.
+    // Generic/test fixture opts cannot equip or use skills on this selected World.
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    if (own711Slot !== 'unselected' && (own711Slot === null || opts[originalOwn711BasicSlot] !== own711Slot ||
+        opts.useSkill === true || opts.skill !== undefined || opts.weaponId !== undefined || opts.kind !== undefined ||
+        !this.originalOwn711BasicInvocationCurrent(playerId,mobId))) return null;
     /* 1 组装攻击方面板 —— 装备/等级 → CombatantStats(武器/护甲词条在此聚合)。 */
-    const wearing = opts.wearing ?? this.wearingOf(playerId);
+    const wearing = own711Slot === 'unselected' ? opts.wearing ?? this.wearingOf(playerId) : own711Slot === 711 ? [711] : [];
     /* ⚠ `Math.trunc(NaN)` 仍是 `NaN`,`Math.max(1, NaN)` 也是 `NaN`
      * (`Math.max` 遇 `NaN` 返回 `NaN`)⇒ 非数字等级会一路穿到 `levelMul`,
      * 使 `finalDamage = NaN`,再经 `Math.max(MIN_DAMAGE, NaN)` 写进生物 HP ——
@@ -5126,12 +5303,19 @@ export class WorldSim {
     return WORLD_DEBTS;
   }
 
+  private originalOwn711ProjectedWearing(playerId: string, legacy: readonly number[]): readonly number[] {
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    // Legacy wearing values have no selected ownership authority. Unknown is
+    // not an empty-slot receipt; the projection carries no verified item.
+    return own711Slot === 'unselected' ? legacy : own711Slot === 711 ? [711] : [];
+  }
+
   private wearingOf(playerId: string): readonly number[] {
     /* `?? []` 不是洁癖:档案里 `wearing` 可能是 `undefined`(外部构造),
        直接返回会让调用方在 `[...wearing]` 处抛 `TypeError: wearing is not iterable`。
        本仓的取舍是「生产路径上不 throw」——漏传装备应当退化成**按裸装结算**
        (玩家看得见伤害数字变小),而不是让整次攻击崩掉。 */
-    return this.profiles.get(playerId)?.wearing ?? [];
+    return this.originalOwn711ProjectedWearing(playerId, this.profiles.get(playerId)?.wearing ?? []);
   }
 
   /** 取玩家朝向(度)。原生刚体只存位置，沿用 0。若扩展刚体提供朝向，只接收有限数。 */
@@ -6188,7 +6372,7 @@ export class WorldSim {
       facingDeg: this.facingOf(b),
       afk: this.afkPlayers.has(id),
       heldItem: prof.heldItem,
-      wearing: prof.wearing,
+      wearing: this.originalOwn711ProjectedWearing(id, prof.wearing),
       playingInstrument: false,
     };
   }
@@ -7473,6 +7657,8 @@ export class WorldSim {
    *          (不写 0:`0` 是「空手」这个**真实状态**,与「采不到权威」两件事)
    */
   weaponOf(playerId: string): number | undefined {
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    if (own711Slot !== 'unselected') return own711Slot === null ? undefined : own711Slot;
     const wearing = this.profiles.get(playerId)?.wearing;
     if (wearing === undefined || wearing.length === 0) return undefined;
     for (const id of wearing) {
@@ -8538,7 +8724,9 @@ export class WorldSim {
    */
   restoreFromProfile(playerId: string, profile: {
     level: number; hp: number; x: number; y: number; z: number; weaponId?: number;
-  }): number {
+  }, own711Token?:object): number {
+    const selected=isOriginalOwn711WorldSelected(this);
+    if(selected&&(Object.hasOwn(profile,'weaponId')||!this.originalOwn711PlayerRestoreCurrent(playerId,own711Token,'profile',profile)))return 0;
     /* 1 登记:未登记时 applyPlayerMove/importVitals 都会静默 no-op。 */
     if (!this.playerIds.has(playerId)) this.addPlayer(playerId, profile.x, profile.y);
 
@@ -8574,9 +8762,12 @@ export class WorldSim {
        装备字段(`PlayerState` 没有整份 `wearing`)。
        ⇒ 故打包成只含武器的 `wearing`。护甲不在本任务范围(存档里本来就没有它);
          若将来 blob 扩出 `wearing`,这里应改;记在契约 §10 未决。 */
-    if (profile.weaponId !== undefined && Number.isFinite(profile.weaponId)) {
+    if (readOriginalOwn711WorldSlot(this, playerId) === 'unselected' &&
+        profile.weaponId !== undefined && Number.isFinite(profile.weaponId)) {
       this.setProfile(playerId, { wearing: [profile.weaponId] });
     }
+    if(selected&&!this.originalOwn711PlayerRestoreCurrent(playerId,own711Token,'profile',profile))
+      throw Error('Original selected #711 sealed player profile lost its actual root');
     return applied;
   }
 
@@ -8620,6 +8811,7 @@ export class WorldSim {
      */
     playerLedgers?: ReadonlyMap<string, PlayerLedgerSnapshot>,
     sword?: SwordCheckpoint,
+    own711?: Own711AssetCheckpoint,
   ): {
     hpSaved: number;
     hpSkipped: number;
@@ -8673,6 +8865,10 @@ export class WorldSim {
     runtimeBytes: number;
   } {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'idle');
+    if(own711!==undefined&&(own711.kind==='starter'||own711.kind==='change'||
+       !this.originalOwn711AssetInputCurrent(db,roomId,{playerLedgers},'idle')||!this.originalOwn711CheckpointGround(db)))
+      throw Error('Original selected #711 long save needs its actual native owner ledger source');
     if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId!==this.roomId || !sword.assertCustodyRoot)) {
       throw Error('V1 sword custody must use its original native ordinary long checkpoint');
     }
@@ -8682,7 +8878,8 @@ export class WorldSim {
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
     const { led, sys, runtime, ck, includedPlayerSnapshots } = nativeRoot
-      ? (sword===undefined ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
+      ? (own711 !== undefined ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true, undefined, own711)
+        : sword===undefined ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
         : this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true, sword))
       : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
     const report = {
@@ -8721,6 +8918,7 @@ export class WorldSim {
     db: DbLike,
     roomId: string,
   ): { hpApplied: number; memApplied: number; memSkipped: number } {
+    if(!this.originalOwn711ColdReadCurrent(db,roomId))throw Error('Original selected #711 has no generic vitals or mob-memory restore');
     const hpApplied = this.importVitals(loadVitalsFromUsers(db, this.vitals.ids()));
     const mem = this.importMobMem(loadRoomMobMem(db, roomId));
     return { hpApplied, memApplied: mem.applied, memSkipped: mem.skipped };
@@ -8770,6 +8968,7 @@ export class WorldSim {
       snapshotRows: readonly PlayerSnapshotRow[];
     },
     sword?: SwordCheckpoint,
+    own711?: Own711AssetCheckpoint,
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
     if (nativeRoot) {
@@ -8780,7 +8979,9 @@ export class WorldSim {
         throw new Error('原生资产短保存必须使用本宿主的房间号');
       }
     }
-    const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot, sword);
+    const { led, snap, sys, runtime, ck } = own711 === undefined
+      ? this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot, sword)
+      : this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot, sword, own711);
     return {
       ledgerSaved: led.saved,
       ledgerSkipped: led.skipped,
@@ -8934,7 +9135,11 @@ export class WorldSim {
     input: AssetCheckpointInput,
     inTxn?: WorldSaveTxn,
     observeLedger?: SwordCheckpoint['observeSavedLedger'],
+    forceTerrain = false,
   ) {
+    if(!this.originalOwn711AssetTxnCurrent(db,roomId,inTxn)||
+       this.originalOwn711SelectedAssetTarget(db)&&!this.originalOwn711CheckpointGround(db))
+      throw Error('Original selected #711 asset segments require their actual native owner root');
     const preMigrated = inTxn !== undefined;
     const short = 'snapshotRows' in input ? input : null;
     const ledgers=short?.playerLedgers??input.playerLedgers;
@@ -8945,14 +9150,936 @@ export class WorldSim {
       : savePlayerSnapshots(db, short.snapshotRows, nowMs, preMigrated);
     const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, preMigrated);
     const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, preMigrated);
-    const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, inTxn);
+    const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, forceTerrain, inTxn);
     return { led, snap, sys, runtime, ck, includedPlayerSnapshots: short !== null };
+  }
+
+  /** A selected World never falls back to old sword history or an unobserved
+   * asset save. This only accepts an actual native ECO checkpoint participant. */
+  private assertOriginalOwn711AssetCheckpoint(db: DbLike, roomId: string, nativeRoot: boolean,
+    sword: SwordCheckpoint | undefined, own711: Own711AssetCheckpoint | undefined, phase: 'idle' | 'active', terminal = false): void {
+    const selected = this.originalOwn711SelectedAssetTarget(db);
+    if (!selected && own711 === undefined) return;
+    const root=originalOrdinaryPlayWriterWorld(this),mode=root&&this.originalOwn711MountedMode(root,phase);
+    const appropriate=own711!==undefined&&mode!==null&&(terminal?own711.kind==='terminal':
+      mode==='mainhand-core'?own711.kind==='initial'||own711.kind==='steady':
+      own711.kind==='starter'||own711.kind==='change'||own711.kind==='steady');
+    if (!selected || !isOriginalOwn711WorldSelected(this) || !nativeRoot || sword !== undefined || this.smallWorldWaterRoot || this.roomId !== 'play' ||
+        roomId !== this.roomId || own711 === undefined || !appropriate ||
+        !isActualOriginalOwn711AssetCheckpoint(own711, this, db, roomId, phase)) {
+      throw Error('Original selected #711 asset checkpoint is not current');
+    }
+  }
+
+  /** Read the actual mounted Room's private accepted carrier. No runtime
+   * Actor/Room import here: those modules also load the old action table. */
+  private originalOwn711BasicInvocationCurrent(actor:string,mobId:string):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this);
+    if(!root||root.world!==this||root.room.worldSaveHost!==this||root.writer.ownerId!==actor||
+       !isOriginalOwn711SelectedRaw(root.raw)||!isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw))return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711WorldBasicInvocation;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711WorldBasicInvocation===fn&&
+      fn.call(root.room,this,actor,mobId)===true&&originalOrdinaryPlayWriterWorld(this)===root&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)&&root.room.isActualOriginalOwn711WorldBasicInvocation===fn;
+  }
+  private originalOwn711AssetInputCurrent(db:DbLike,roomId:string,input:AssetCheckpointInput,
+    phase:'idle'|'active',token?:object):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this),ledgers=input.playerLedgers;
+    if(!root||root.world!==this||root.db!==db||roomId!=='play'||!ledgers||ledgers.size!==1||
+       !ledgers.has(root.writer.ownerId)||(!('snapshotRows' in input)&&token!==undefined)||
+       ('snapshotRows' in input&&!this.matchesOriginalOwn711SnapshotRows(input.snapshotRows))||
+       !isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw))return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711RoomAssetInput;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711RoomAssetInput===fn&&
+      fn.call(root.room,this,root.raw,input,phase,token)===true&&originalOrdinaryPlayWriterWorld(this)===root&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)&&root.room.isActualOriginalOwn711RoomAssetInput===fn;
+  }
+  private originalOwn711TerminalPlayerSnapshotCurrent(token:object,row:PlayerSnapshotRow):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this);
+    if(!root||!isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw))return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711TerminalPlayerSnapshot;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711TerminalPlayerSnapshot===fn&&
+      fn.call(root.room,token,root.raw,row)===true&&originalOrdinaryPlayWriterWorld(this)===root&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)&&root.room.isActualOriginalOwn711TerminalPlayerSnapshot===fn;
+  }
+  private originalOwn711PlayerRestoreCurrent(actor:string,token:object|undefined,kind:'profile'|'progression',
+    profile?:object,db?:DbLike):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this),body=this.physics.bodies.get(actor),vitals=this.vitals.get(actor);
+    if(!root||root.writer.ownerId!==actor||root.world!==this||!token||!body||body.id!==actor||!vitals||vitals.id!==actor||
+       !this.playerIds.has(actor)||this.playerCount!==1||(db!==undefined&&db!==root.db)||
+       !ownsOriginalOwn711FileRoot(token,root.raw,'resume')||!isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw))return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711PlayerRestore;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711PlayerRestore===fn&&
+      fn.call(root.room,this,root.raw,token,actor,kind,profile)===true&&originalOrdinaryPlayWriterWorld(this)===root&&
+      this.physics.bodies.get(actor)===body&&this.vitals.get(actor)===vitals&&ownsOriginalOwn711FileRoot(token,root.raw,'resume')&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)&&root.room.isActualOriginalOwn711PlayerRestore===fn;
+  }
+
+  /** A selected raw file must not be a legacy target even for a different
+   * unmounted World. This negative route is not a writer or read grant. */
+  private originalOwn711SelectedAssetTarget(db:DbLike|null):boolean{
+    if(isOriginalOwn711WorldSelected(this))return true;
+    try{return db instanceof SqliteDb&&isOriginalOwn711SelectedRaw(SqliteDb.prototype.connection.call(db));}
+    catch{return false;}
+  }
+
+  /** An old public inTxn object is only a transport shape. In the selected
+   * edition the actual lexical native root is minted in the two genuine
+   * checkpoint calls, never by the caller of this old save method. */
+  private originalOwn711AssetTxnCurrent(db:DbLike,roomId:string,txn:WorldSaveTxn|undefined):boolean{
+    if(!this.originalOwn711SelectedAssetTarget(db))return true;
+    const proof=txn&&originalOwn711AssetTxnRoots.get(txn),root=originalOrdinaryPlayWriterWorld(this);
+    return !!proof&&!!root&&root.world===this&&root.db===db&&proof.world===this&&proof.db===db&&
+      proof.roomId===roomId&&roomId==='play'&&this.ordinaryAssetTransactionActive?.(db)===true&&
+      isActualOriginalOwn711AssetCheckpoint(proof.checkpoint,this,db,roomId,'active')&&
+      (proof.token===null?(proof.checkpoint.kind==='initial'||proof.checkpoint.kind==='steady'||
+         ((proof.checkpoint.kind==='starter'||proof.checkpoint.kind==='change')&&
+           this.originalOwn711MountedMode(root,'active')==='original-acquisition-v1')):
+         proof.checkpoint.kind==='terminal'&&ownsOriginalOwn711FileRoot(proof.token,root.raw,'capture'));
+  }
+  /** Only the true selected File-bound cold loader owns this short lease.
+   * Ordinary selected legacy reads cannot replace a live World. */
+  private originalOwn711ColdReadCurrent(db:DbLike|null,roomId:string):boolean{
+    if(!this.originalOwn711SelectedAssetTarget(db))return true;
+    const proof=originalOwn711ColdReadRoots.get(this),root=originalOrdinaryPlayWriterWorld(this);
+    return !!proof&&!!root&&root.world===this&&root.raw===proof.raw&&root.db===db&&proof.db===db&&
+      proof.roomId===roomId&&roomId==='play'&&db!==null&&this.ordinaryAssetTransactionActive?.(db)===true&&
+      ownsOriginalOwn711FileRoot(proof.token,proof.raw,'resume')&&
+      ownsOriginalOwn711FileWorldSection(proof.token,proof.raw,this,proof.section);
+  }
+
+private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode|null {
+    try {
+      if(root.world!==this||root.room.worldSaveHost!==this||root.db!==root.room.db||root.room.id!=='play'||
+         this.roomId!=='play'||this.sizeCells!==512||this.worldSeed!==0x5eed||this.biomeName!=='MEADOW'||
+         Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(root.db)!==SqliteDb.prototype||
+         root.db.connection!==SqliteDb.prototype.connection||SqliteDb.prototype.connection.call(root.db)!==root.raw||
+         !isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)||
+         !isOriginalOwn711SelectedRaw(root.raw)||this.ordinaryAssetTransactionActive?.(root.db)!==(phase==='active'))return null;
+      const mode=own711RawWorldMode(root.raw,root.writer.ownerId,phase==='active');
+      return originalOrdinaryPlayWriterWorld(this)===root&&this.ordinaryAssetTransactionActive?.(root.db)===(phase==='active')?mode:null;
+    }catch{return null;}
+  }
+  /** Genuine hot ground, not a guess based on a missing v6 row. This read
+   * can also serve the actual offline terminal cut and unpublished cold
+   * World after its authenticated native stack was restored. */
+  private originalOwn711GroundImage(root:Own711Mount,mode:Own711Mode):Own711DropsImage|null{
+    const actual=this.mobGround,held=this.originalOwn711Ground;
+    const possible=actual.filter(g=>groundItemId(g)===711||g.id===711);
+    if(held===null&&possible.length!==0||mode==='mainhand-core'&&held!==null)return null;
+    if(held&&(held.raw!==root.raw||held.mark.owner!==root.writer.ownerId||possible.length!==1||
+       possible[0]!==held.stack||actual.filter(g=>g===held.stack).length!==1||
+       Object.getPrototypeOf(held.stack)!==Object.prototype||Object.keys(held.stack).length!==5||
+       held.stack.id!==711||groundItemId(held.stack)!==711||
+       (held.stack as GroundItem&{itemId?:number}).itemId!==711||
+       held.stack.count!==1||held.stack.x!==held.mark.x||held.stack.y!==held.mark.y))return null;
+    const items=actual.map(g=>({itemId:groundItemId(g),count:g.count,x:g.x,y:g.y}));
+    return own711DropData(mode==='mainhand-core'?{items}:{items,own711:held?.mark??null},mode,root.writer.ownerId);
+  }
+
+  private originalOwn711ReadNativeDrops(root:Own711Mount):
+      Readonly<{kind:'absent'}>|Readonly<{kind:'row';data:Own711DropsImage;word:string;savedAt:number}>|null{
+    const rows=root.raw.all('SELECT room_id,drops_json,saved_at FROM main.room_runtime_state LIMIT 2',[]),row=rows[0];
+    if(rows.length===0)return {kind:'absent'};
+    if(rows.length!==1||!row||row.room_id!=='play'||typeof row.drops_json!=='string'||
+       !own711Nonnegative(row.saved_at))return null;
+    const word=row.drops_json;
+    try{
+      const env=JSON.parse(word);
+      if(!own711Plain(env)||env.$v!==1||Object.keys(env).length!==2||!Object.hasOwn(env,'data')||
+         own711RuntimeEnvelope(env.data)!==word)return null;
+      const data=own711DropData(env.data,'original-acquisition-v1',root.writer.ownerId);
+      return data?{kind:'row',data,word,savedAt:row.saved_at}:null;
+    }catch{return null;}
+  }
+  private originalOwn711FreshGroundAbsent(root:Own711Mount,phase:Own711Phase):boolean{
+    const known=originalOwn711FreshObserved.get(this);
+    return !!known&&known.raw===root.raw&&known.owner===root.writer.ownerId&&known.grid===this.grid&&known.field===this.fluid&&
+      this.originalOwn711Ground===null&&this.mobGround.length===0&&this.frameCount===0&&root.state.meta.tick===0&&
+      this.playerCount===1&&this.playerIds.has(known.owner)&&this.physics.bodies.get(known.owner)?.id===known.owner&&
+      root.room.members.size===1&&root.state.players.length===1&&readOriginalOwn711GrantState(root.raw,known.owner)?.kind==='empty-v3'&&
+      readOriginalOwn711NativeAssetMode(root.raw,known.owner,'live',phase==='active')==='original-acquisition-v1'&&
+      root.raw.all('SELECT room_id FROM main.room_world_state LIMIT 1',[]).length===0&&
+      root.raw.all('SELECT room_id FROM main.room_runtime_state LIMIT 1',[]).length===0;
+  }
+  isActualOriginalOwn711WorldGround(raw:SqlConnection,actor:string,phase:Own711Phase,expected:'absent'|'dropped'):boolean{
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this);
+      if(!root||root.raw!==raw||root.writer.ownerId!==actor||this.ordinaryAssetCommitUnknown||
+         this.originalOwn711MountedMode(root,phase)!=='original-acquisition-v1')return false;
+      const image=this.originalOwn711GroundImage(root,'original-acquisition-v1'),
+        native=this.originalOwn711ReadNativeDrops(root);
+      if(!image||!native||
+         (expected==='absent'?image.own711!==null:expected!=='dropped'||image.own711===null))return false;
+      // Unrelated ordinary wild loot may have advanced since the previous
+      // asset save. The sole own marker + count/coordinates must agree,
+      // but only a complete actual write/capture proves the entire v6.
+      if(native.kind==='row'?
+         JSON.stringify(native.data.own711)!==JSON.stringify(image.own711):
+         expected!=='absent'||!this.originalOwn711FreshGroundAbsent(root,phase))return false;
+      return this.originalOwn711MountedMode(root,phase)==='original-acquisition-v1'&&originalOrdinaryPlayWriterWorld(this)===root;
+    }catch{return false;}
+  }
+  private originalOwn711CheckpointGround(db:DbLike):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this);
+    if(!root||root.db!==db)return false;
+    const active=this.ordinaryAssetTransactionActive?.(db);
+    if(typeof active!=='boolean')return false;
+    const mode=this.originalOwn711MountedMode(root,active?'active':'idle');
+    return mode==='mainhand-core'?this.originalOwn711Ground===null&&
+      !this.mobGround.some(g=>groundItemId(g)===711||g.id===711):
+      mode==='original-acquisition-v1'&&this.originalOwn711GroundImage(root,mode)!==null;
+  }
+  private originalOwn711PrivateGroundStack(g:GroundItem):boolean{
+    return isOriginalOwn711WorldSelected(this)&&(groundItemId(g)===711||g.id===711);
+  }
+  private originalOwn711WorldOfferReader(root:Own711Mount,actor:string,permit:object):boolean{
+    if(root.writer.ownerId!==actor||this.ordinaryAssetCommitUnknown||
+       this.originalOwn711MountedMode(root,'idle')!=='original-acquisition-v1')return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711WorldAcquisitionReader;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711WorldAcquisitionReader===fn&&
+      fn.call(root.room,this,root.raw,actor,permit)===true&&
+      root.room.isActualOriginalOwn711WorldAcquisitionReader===fn&&
+      this.originalOwn711MountedMode(root,'idle')==='original-acquisition-v1';
+  }
+  private originalOwn711WorldActPermit(root:Own711Mount,actor:string,permit:object,request:OriginalOwn711AcquireAct,
+      phase:Own711Phase,target:OriginalOwn711WorldOffer):boolean{
+    if(root.writer.ownerId!==actor||this.ordinaryAssetCommitUnknown||
+       this.originalOwn711MountedMode(root,phase)!=='original-acquisition-v1')return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,fn=proto.isActualOriginalOwn711WorldAcquisitionPermit;
+    return typeof fn==='function'&&root.room.isActualOriginalOwn711WorldAcquisitionPermit===fn&&
+      fn.call(root.room,this,root.raw,actor,permit,request,phase,target)===true&&
+      root.room.isActualOriginalOwn711WorldAcquisitionPermit===fn&&
+      this.originalOwn711MountedMode(root,phase)==='original-acquisition-v1';
+  }
+  private originalOwn711WorkBody(actor:string):DynamicBody|null{
+    const body=this.physics.bodies.get(actor),v=this.vitals.get(actor);
+    return this.playerCount===1&&this.playerIds.has(actor)&&body?.id===actor&&v?.id===actor&&
+      [body.x,body.y,body.z,body.vz,body.radius,v.hp].every(Number.isFinite)?body:null;
+  }
+  private originalOwn711WorkFoot(actor:string,body:DynamicBody):boolean {
+    const v=this.vitals.get(actor),x=Math.floor(body.x),y=Math.floor(body.y),feet=this.cellView(x,y);
+    return this.originalOwn711WorkBody(actor)===body&&!!v&&!v.downed&&v.hp>0&&body.state===BodyState.NORMAL&&
+      body.carriedBy===null&&body.carrying===null&&body.vz===0&&body.radius===RADIUS_PLAYER&&
+      !!feet&&this.fluid.inBounds(x,y)&&!isFluidBase(feet.base)&&!isSolidObj(feet.obj)&&
+      this.fluid.amountAt(x,y)===0&&groundZOf(feet)>=0&&body.z===groundZOf(feet)&&
+      this.physics.groundZAt(body.x,body.y)===body.z&&
+      !blockedAt(body.x,body.y,body.radius,body.z,null,(cx,cy)=>this.cellView(cx,cy));
+  }
+  private originalOwn711WorkCell(x:number,y:number,obj:101|502){
+    const current=this.grid.getChunk(x>>4,y>>4),at=(y&15)*16+(x&15),cell=this.cellView(x,y),
+      author=overworldCell(overworld('v1'),x,y);
+    if(!current||Object.getPrototypeOf(current)!==Chunk.prototype||current.cx!==(x>>4)||current.cy!==(y>>4)||
+       current.watchObject!==Chunk.prototype.watchObject||this.grid.objIdAt(x,y)!==obj||
+       !cell||cell.obj!==obj||!author||author.obj!==obj||this.nativeObjAt?.(x,y)!==obj||
+       this.nativeAt!==WorldSim.prototype.nativeAt||!this.nativeAt(x,y)||!this.fluid.inBounds(x,y)||
+       this.fluid.amountAt(x,y)!==0||isFluidBase(cell.base))return null;
+    const word=current.cells[at];
+    if(!own711Nonnegative(word)||this.grid.cellAt(x,y)!==word||((word&OBJ_MASK)>>>OBJ_SHIFT)!==obj||
+       current.roofs[at]!==0)return null;
+    return {x,y,obj,chunk:current,at,word};
+  }
+
+  private originalOwn711ReadNativeWorkPage(root:Own711Mount,fixture:NonNullable<Own711OfferSource['fixture']>){
+    const {cx,cy}=fixture.chunk;
+    const rows=root.raw.all('SELECT room_id,chunk_x,chunk_y,version,tiles_blob,updated_at FROM main.room_chunks WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',['play',cx,cy]);
+    const roofs=root.raw.all('SELECT room_id,chunk_x,chunk_y,roofs_blob,updated_at FROM main.room_chunk_roofs WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',['play',cx,cy]);
+    const c=rows[0],r=roofs[0];
+    if(rows.length!==1||roofs.length!==1||!c||!r||c.room_id!=='play'||r.room_id!=='play'||
+       c.chunk_x!==cx||r.chunk_x!==cx||c.chunk_y!==cy||r.chunk_y!==cy||!own711Nonnegative(c.version)||c.version<1||
+       !own711Nonnegative(c.updated_at)||r.updated_at!==c.updated_at||
+       !(c.tiles_blob instanceof Uint8Array)||c.tiles_blob.byteLength!==1024||
+       !(r.roofs_blob instanceof Uint8Array)||r.roofs_blob.byteLength>4096)return null;
+    const decoded=new Uint16Array(256);decodeRoofRle(r.roofs_blob,decoded);
+    if(Buffer.compare(encodeRoofRle(decoded),r.roofs_blob)!==0)return null;
+    return {version:c.version,savedAt:c.updated_at,tiles:Uint8Array.from(c.tiles_blob),roofs:Uint8Array.from(r.roofs_blob),
+      word:new DataView(c.tiles_blob.buffer,c.tiles_blob.byteOffset,c.tiles_blob.byteLength).getUint32(fixture.at*4,true)};
+  }
+  private originalOwn711ReadNativeWorkWorld(root:Own711Mount){
+    const rows=root.raw.all('SELECT room_id,seed,size_cells,biome,frame,fluid_blob,updated_at FROM main.room_world_state LIMIT 2',[]);
+    const r=rows[0];
+    if(rows.length!==1||r?.room_id!=='play'||r.seed!==this.worldSeed||r.size_cells!==512||r.biome!==this.biomeName||
+       !own711Nonnegative(r.frame)||!own711Nonnegative(r.updated_at)||!(r.fluid_blob instanceof Uint8Array)||
+       readWorldFluid512(r.fluid_blob,CAP)===null)return null;
+    return {frame:r.frame,savedAt:r.updated_at,fluid:Uint8Array.from(r.fluid_blob)};
+  }
+  private originalOwn711WorkReach(body:DynamicBody,op:Own711Op,x:number,y:number):boolean {
+    if(op==='gather-pine')return Math.hypot(x+.5-body.x,y+.5-body.y)<=3;
+    if(op!=='craft-rope'&&op!=='craft-sword')return false;
+    // The selected actual authored #502 site is the narrowly approved
+    // work location. Generic old CRAFT was NOT a universal site gate.
+    const at=this.cellView(x,y);
+    return Math.abs(Math.floor(body.x)-x)+Math.abs(Math.floor(body.y)-y)===1&&!!at&&
+      groundZOf(at)===body.z&&!losBlocked(body.x,body.y,x+.5,y+.5,(cx,cy)=>{
+        if(cx===x&&cy===y)return false;
+        const c=this.cellView(cx,cy);return c===null||isSolidObj(c.obj);
+      });
+  }
+  private originalOwn711OfferLive(src:Own711OfferSource,body:DynamicBody,phase:Own711Phase):boolean{
+    if(src.world!==this||src.body!==body||!this.originalOwn711WorkFoot(src.actor,body)||
+       this.originalOwn711MountedMode(src.root,phase)!=='original-acquisition-v1')return false;
+    const ground=this.originalOwn711GroundImage(src.root,'original-acquisition-v1');
+    if(!ground)return false;
+    if(src.op==='pickup-sword'){
+      const held=this.originalOwn711Ground;
+      return src.fixture===null&&src.ground!==null&&held===src.ground&&ground.own711!==null&&
+        Math.hypot(held.mark.x-body.x,held.mark.y-body.y)<=2;
+    }
+    if(src.ground!==null||ground.own711!==null)return false;
+    if(src.op==='drop-sword')return src.fixture===null;
+    const f=src.fixture,now=f&&this.originalOwn711WorkCell(f.x,f.y,f.obj);
+    if(!f||!now||now.chunk!==f.chunk||now.at!==f.at||now.word!==f.word||!f.watch()||
+       !this.originalOwn711WorkReach(body,src.op,f.x,f.y))return false;
+    if(src.op==='gather-pine'){
+      const bag=readOriginalOwn711CanonicalBag(src.root.room,src.actor,phase);
+      const prior=this.originalOwn711ReadNativeWorkPage(src.root,f);
+      return f.obj===101&&bag?.counts.get(201)===1&&this.gatherMulOfPlayer===WorldSim.prototype.gatherMulOfPlayer&&
+        this.gatherMulOfPlayer(src.actor)===1&&prior!==null&&prior.word===f.word;
+    }
+    const prior=this.originalOwn711ReadNativeWorkPage(src.root,f);
+    return (src.op==='craft-rope'||src.op==='craft-sword')&&f.obj===502&&prior!==null&&prior.word===f.word;
+  }
+  /** Offers remain stable process-local object identities across actual
+   * frames so long as the same body and watched original native target
+   * remain eligible. No frame replay or user coordinates are a grant. */
+  readOriginalOwn711AcquisitionOffers(actor:string,readPermit:object):readonly OriginalOwn711WorldOffer[]|null {
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this);
+      if(!root||!this.originalOwn711WorldOfferReader(root,actor,readPermit))return null;
+      const body=this.originalOwn711WorkBody(actor);
+      if(!body)return null;
+      const ownImage=this.originalOwn711GroundImage(root,'original-acquisition-v1'),native=this.originalOwn711ReadNativeDrops(root);
+      if(!ownImage||native?.kind!=='row'||JSON.stringify(native.data.own711)!==JSON.stringify(ownImage.own711))return null;
+      const previous=this.originalOwn711Offers,next=new Map<string,OriginalOwn711WorldOffer>();
+      const offer=(op:Own711Op,fixture:ReturnType<WorldSim['originalOwn711WorkCell']>,ground:Own711HeldGround|null)=>{
+        const key=fixture?op+':'+fixture.x+','+fixture.y:op,old=previous.get(key),source=old&&own711Offers.get(old);
+        if(old&&source&&source.root===root&&source.actor===actor&&source.ground===ground&&
+           this.originalOwn711OfferLive(source,body,'idle')){next.set(key,old);return;}
+        const f=fixture?Object.freeze({...fixture,watch:fixture.chunk.watchObject(fixture.x&15,fixture.y&15,fixture.obj)}):null;
+        const src:Own711OfferSource=Object.freeze({world:this,root,actor,body,key,op,fixture:f,ground});
+        if(!this.originalOwn711OfferLive(src,body,'idle'))return;
+        const display:OriginalOwn711WorldOffer=Object.freeze({op,...(f?{at:Object.freeze({x:f.x,y:f.y})}:{}),
+          ...(ground?{groundRef:ground.mark.ref}:{})});
+        own711Offers.set(display,src);next.set(key,display);
+      };
+      if(this.originalOwn711WorkFoot(actor,body)){
+        const held=this.originalOwn711Ground;
+        if(held!==null){
+          if(Math.hypot(held.mark.x-body.x,held.mark.y-body.y)<=2)offer('pickup-sword',null,held);
+        }else{
+          const bench=this.originalOwn711WorkCell(own711Station.x,own711Station.y,502);
+          if(bench&&this.originalOwn711WorkReach(body,'craft-rope',bench.x,bench.y)){
+            offer('craft-rope',bench,null);offer('craft-sword',bench,null);
+          }
+          const bag=readOriginalOwn711CanonicalBag(root.room,actor,'idle');
+          if(!bag)return null;
+          if(bag.counts.get(201)===1&&this.gatherMulOfPlayer(actor)===1){
+            for(const [x,y] of own711Pines){
+              if(!this.originalOwn711WorkReach(body,'gather-pine',x,y))continue;
+              const cell=this.originalOwn711WorkCell(x,y,101);
+              if(cell)offer('gather-pine',cell,null);
+            }
+          }
+          offer('drop-sword',null,null);
+        }
+      }
+      if(!this.originalOwn711WorldOfferReader(root,actor,readPermit)||this.originalOwn711WorkBody(actor)!==body)return null;
+      previous.clear();
+      for(const [key,value] of next)previous.set(key,value);
+      return Object.freeze([...previous.values()]);
+    }catch{return null;}
+  }
+
+/** Seal one actual accepted native offer before any AC or material
+   * mutation. The resulting plan is the private World identity in ECO's
+   * actual same-root work checkpoint, never an alternate action handler. */
+  prepareOriginalOwn711WorldAction(actor:string,permit:object,request:OriginalOwn711AcquireAct,
+      target:OriginalOwn711WorldOffer):OriginalOwn711WorldActionPlan|null{
+    try{
+      const src=own711Offers.get(target),root=originalOrdinaryPlayWriterWorld(this),body=this.originalOwn711WorkBody(actor);
+      if(!root||!src||!body||src.root!==root||src.actor!==actor||src.op!==request.op||
+         this.originalOwn711Offers.get(src.key)!==target||!Object.isFrozen(request)||
+         !own711Ref(request.epoch)||!own711Ref(request.ref)||!own711Ref(request.offer)||
+         !this.originalOwn711WorldActPermit(root,actor,permit,request,'idle',target)||
+         !this.originalOwn711OfferLive(src,body,'idle'))return null;
+      const {grid,fluid,physics,frameCount:frame}=this,raw=root.raw,db=root.db,tick=root.state.meta.tick;
+      const vitals=this.vitals.get(actor),pose=Object.freeze({x:body.x,y:body.y,z:body.z}),oldRoomsDirty=this.roomsDirty,
+        ground=this.mobGround,oldMarker=this.originalOwn711Ground;
+      if(!vitals||!own711Nonnegative(frame)||!own711Nonnegative(tick)||this.wiringOn||
+         Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+         grid.cellAt!==WorldGrid.prototype.cellAt||grid.isSolidAt!==WorldGrid.prototype.isSolidAt||
+         Object.getPrototypeOf(fluid)!==FluidField.prototype||fluid.setCell!==FluidField.prototype.setCell||
+         Object.getPrototypeOf(physics)!==PhysicsWorld.prototype||this.setCell!==WorldSim.prototype.setCell)return null;
+      const hp=vitals.hp;
+      type GroundHold=Readonly<{stack:GroundItem;id:number;itemId:number|undefined;x:number;y:number;count:number}>;
+      const pinGround=(g:GroundItem):GroundHold=>Object.freeze({stack:g,id:g.id,itemId:(g as GroundItem&{itemId?:number}).itemId,
+        x:g.x,y:g.y,count:g.count});
+      const oldGround=Object.freeze(ground.map(pinGround));
+      const groundEntry=(p:GroundHold)=>p.stack.id===p.id&&(p.stack as GroundItem&{itemId?:number}).itemId===p.itemId&&
+        p.stack.x===p.x&&p.stack.y===p.y&&p.stack.count===p.count;
+      const groundMatches=(list:readonly GroundHold[],marker:Own711HeldGround|null)=>this.mobGround===ground&&
+        this.originalOwn711Ground===marker&&ground.length===list.length&&
+        list.every((p,i)=>ground[i]===p.stack&&groundEntry(p));
+      const nativeDrops=this.originalOwn711ReadNativeDrops(root);
+      if(nativeDrops?.kind!=='row'||JSON.stringify(nativeDrops.data.own711)!==JSON.stringify(oldMarker?.mark??null))return null;
+      const fixed=src.fixture,priorPage=fixed&&this.originalOwn711ReadNativeWorkPage(root,fixed);
+      if(fixed&&(!priorPage||priorPage.word!==fixed.word))return null;
+      const samePage=()=>!fixed||!!priorPage&&(()=>{
+        const n=this.originalOwn711ReadNativeWorkPage(root,fixed);
+        return !!n&&n.version===priorPage.version&&n.savedAt===priorPage.savedAt&&
+          Buffer.compare(n.tiles,priorPage.tiles)===0&&Buffer.compare(n.roofs,priorPage.roofs)===0;
+      })();
+      const priorWorld=request.op==='gather-pine'?this.originalOwn711ReadNativeWorkWorld(root):null;
+      if(request.op==='gather-pine'&&(!fixed||fixed.obj!==101||!priorPage||!priorWorld||
+         !own711Nonnegative(this.regrowFrames)||this.regrowFrames===0||!own711Nonnegative(frame+this.regrowFrames)))return null;
+      const sameNativeBefore=()=>{
+        const n=this.originalOwn711ReadNativeDrops(root);
+        if(n?.kind!=='row'||n.word!==nativeDrops.word||n.savedAt!==nativeDrops.savedAt||!samePage())return false;
+        if(!priorWorld)return true;
+        const w=this.originalOwn711ReadNativeWorkWorld(root);
+        return !!w&&w.frame===priorWorld.frame&&w.savedAt===priorWorld.savedAt&&Buffer.compare(w.fluid,priorWorld.fluid)===0;
+      };
+      /* A real pine break's old single cell write marks exactly this
+       * original chunk twice, removes only its old OBJ watch, projects
+       * fluid.solid and enqueues its existing regeneration rule. Preserve
+       * all in-place old identities and bitmaps for an exact known rollback. */
+      const tree=request.op==='gather-pine'&&fixed?fixed:null,chunk=tree?.chunk;
+      if(chunk&&(Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.clone!==Chunk.prototype.clone||
+         chunk.set!==Chunk.prototype.set||chunk['markDirtyIndex']!==Chunk.prototype['markDirtyIndex']))return null;
+      const oldChunk=chunk?Chunk.prototype.clone.call(chunk):undefined,
+        oldCells=chunk?.cells,oldRoofs=chunk?.roofs,oldDirty=chunk?.dirty,oldWet=chunk?.wet,oldLava=chunk?.lava,
+        sameArrays=()=>!chunk||chunk.cells===oldCells&&chunk.roofs===oldRoofs&&chunk.dirty===oldDirty&&
+          chunk.wet===oldWet&&chunk.lava===oldLava,
+        watchMap=chunk?.['objectWatches'],watchEntries=watchMap?[...watchMap]:null,
+        oldWatch=tree&&watchMap?.get(tree.at),queue=this.regrowQueue,oldQueue=[...queue],
+        oldQueueWords=oldQueue.map(e=>[e.x,e.y,e.obj,e.due] as const),
+        fi=tree?tree.y*512+tree.x:-1,base=fluid.base,elev=fluid.elev,solid=fluid.solid,amount=fluid.amount,
+        oldField=tree?Object.freeze([base[fi]!,elev[fi]!,solid[fi]!,amount[fi]!] as const):null;
+      if(tree&&(!chunk||!oldChunk||chunk.clone!==Chunk.prototype.clone||!watchMap||!watchEntries||!oldWatch||
+         !tree.watch()||!oldField||oldField[3]!==0||oldField[1]!==unpackTile(tree.word).elev||
+         oldField[2]!==Number(grid.isSolidAt(tree.x,tree.y))||chunk.version>0xfffffffd||
+         !isRoomNeutralObj(101)||!isRoomNeutralObj(0)))return null;
+      const sameQueueWord=(e:RegrowEntry,word:readonly number[])=>e.x===word[0]&&e.y===word[1]&&e.obj===word[2]&&e.due===word[3];
+      const sameWatchEntries=(entries:readonly (readonly [number,object])[])=>!!watchMap&&
+        chunk?.['objectWatches']===watchMap&&watchMap.size===entries.length&&
+        [...watchMap].every(([k,v],i)=>entries[i]?.[0]===k&&entries[i]?.[1]===v);
+      const sameField=(expectedSolid:number)=>!!oldField&&fluid.base===base&&fluid.elev===elev&&fluid.solid===solid&&fluid.amount===amount&&
+        base[fi]===oldField[0]&&elev[fi]===oldField[1]&&solid[fi]===expectedSolid&&amount[fi]===oldField[3];
+      const beforeTree=()=>!tree||!!chunk&&!!oldChunk&&!!oldField&&!!watchEntries&&
+        grid.getChunk(chunk.cx,chunk.cy)===chunk&&sameArrays()&&chunk.version===oldChunk.version&&chunk.savedVersion===oldChunk.savedVersion&&
+        chunk.dirtyCount===oldChunk.dirtyCount&&own711WordsSame(chunk.cells,oldChunk.cells)&&own711WordsSame(chunk.roofs,oldChunk.roofs)&&
+        own711WordsSame(chunk.dirty,oldChunk.dirty)&&own711WordsSame(chunk.wet,oldChunk.wet)&&own711WordsSame(chunk.lava,oldChunk.lava)&&
+        sameWatchEntries(watchEntries)&&tree.watch()&&sameField(oldField[2])&&this.regrowQueue===queue&&queue.length===oldQueue.length&&
+        oldQueue.every((e,i)=>queue[i]===e&&sameQueueWord(e,oldQueueWords[i]!))&&this.roomsDirty===oldRoomsDirty;
+      const physicalCurrent=()=>originalOrdinaryPlayWriterWorld(this)===root&&this.grid===grid&&this.fluid===fluid&&this.physics===physics&&
+        this.frameCount===frame&&root.state.meta.tick===tick&&this.originalOwn711WorkBody(actor)===body&&
+        this.vitals.get(actor)===vitals&&vitals.hp===hp&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&this.mobGround===ground;
+      const permitCurrent=(phase:Own711Phase)=>physicalCurrent()&&this.originalOwn711WorkFoot(actor,body)&&
+        this.originalOwn711WorldActPermit(root,actor,permit,request,phase,target);
+      let state:'before'|'staging'|'applied'|'stored'|'rolled-back'='before',nowMs=-1;
+      let afterGround:readonly GroundHold[]=oldGround,afterMarker=oldMarker,removed:GroundItem|null=null;
+      // Actual old physical after pin, not guessed from an op name.
+      let postTree:ReturnType<Chunk['clone']>|null=null,postQueue:readonly RegrowEntry[]|null=null,
+        postQueueWords:readonly (readonly number[])[]|null=null,postSolid:number|null=null;
+      const expectedTreeAfter=()=>{
+        if(!tree||!chunk||!oldChunk||!oldField||!watchEntries)return false;
+        const at=tree.at,word=((tree.word&~OBJ_MASK)>>>0),cells=oldChunk.cells.slice(),dirty=oldChunk.dirty.slice();
+        cells[at]=word;const wi=at>>>5,bit=(1<<(at&31))>>>0,wasDirty=(dirty[wi]!&bit)!==0;
+        dirty[wi]=(dirty[wi]!|bit)>>>0;
+        const waiting=oldQueue.filter(e=>e.x!==tree.x||e.y!==tree.y),due=frame+this.regrowFrames;
+        let i=waiting.length;while(i>0&&waiting[i-1]!.due>due)i--;
+        const inserted=queue[i];
+        if(!inserted||oldQueue.includes(inserted)||inserted.x!==tree.x||inserted.y!==tree.y||
+           inserted.obj!==101||inserted.due!==due)return false;
+        const expected=[...waiting.slice(0,i),inserted,...waiting.slice(i)];
+        const solidNow=Number(grid.isSolidAt(tree.x,tree.y));
+        if(grid.getChunk(chunk.cx,chunk.cy)!==chunk||!sameArrays()||chunk.version!==((oldChunk.version+2)>>>0)||
+           chunk.savedVersion!==oldChunk.savedVersion||chunk.dirtyCount!==oldChunk.dirtyCount+(wasDirty?0:1)||
+           !own711WordsSame(chunk.cells,cells)||!own711WordsSame(chunk.dirty,dirty)||
+           !own711WordsSame(chunk.roofs,oldChunk.roofs)||!own711WordsSame(chunk.wet,oldChunk.wet)||!own711WordsSame(chunk.lava,oldChunk.lava)||
+           !sameWatchEntries(watchEntries.filter(p=>p[0]!==at))||tree.watch()||!sameField(solidNow)||
+           this.regrowQueue!==queue||queue.length!==expected.length||!expected.every((e,j)=>queue[j]===e)||
+           !oldQueue.every((e,j)=>sameQueueWord(e,oldQueueWords[j]!))||this.roomsDirty!==oldRoomsDirty)return false;
+        postTree=Chunk.prototype.clone.call(chunk);postQueue=Object.freeze([...queue]);postQueueWords=Object.freeze(queue.map(e=>Object.freeze([e.x,e.y,e.obj,e.due])));
+        postSolid=solidNow;return true;
+      };
+      const treeAfter=(storedWatermark:boolean)=>!tree||!!chunk&&!!postTree&&!!postQueue&&!!postQueueWords&&postSolid!==null&&
+        !!watchEntries&&grid.getChunk(chunk.cx,chunk.cy)===chunk&&sameArrays()&&chunk.version===postTree.version&&
+        (chunk.savedVersion===postTree.savedVersion||storedWatermark&&chunk.savedVersion===postTree.version)&&
+        chunk.dirtyCount===postTree.dirtyCount&&own711WordsSame(chunk.cells,postTree.cells)&&own711WordsSame(chunk.dirty,postTree.dirty)&&
+        own711WordsSame(chunk.roofs,postTree.roofs)&&own711WordsSame(chunk.wet,postTree.wet)&&own711WordsSame(chunk.lava,postTree.lava)&&
+        sameWatchEntries(watchEntries.filter(p=>p[0]!==tree.at))&&!tree.watch()&&sameField(postSolid)&&
+        this.regrowQueue===queue&&queue.length===postQueue.length&&
+        postQueue.every((e,i)=>queue[i]===e&&sameQueueWord(e,postQueueWords![i]!))&&this.roomsDirty===oldRoomsDirty;
+      const fixedStill=()=>!fixed||!!tree||(()=>{
+        const f=this.originalOwn711WorkCell(fixed.x,fixed.y,fixed.obj);
+        return !!f&&f.chunk===fixed.chunk&&f.word===fixed.word&&fixed.watch()&&
+          this.originalOwn711WorkReach(body,request.op,fixed.x,fixed.y);
+      })();
+      const afterPhysical=(storedWatermark:boolean)=>physicalCurrent()&&groundMatches(afterGround,afterMarker)&&
+        (removed===null||removed.count===0&&!ground.includes(removed))&&treeAfter(storedWatermark)&&fixedStill()&&
+        this.originalOwn711GroundImage(root,'original-acquisition-v1')!==null;
+      const rawStored=()=>{
+        const n=this.originalOwn711ReadNativeDrops(root),image=this.originalOwn711GroundImage(root,'original-acquisition-v1');
+        if(n?.kind!=='row'||!image||n.savedAt!==nowMs||
+           n.word!==own711RuntimeEnvelope({items:image.items,own711:image.own711}))return false;
+        if(!fixed)return true;
+        const page=this.originalOwn711ReadNativeWorkPage(root,fixed);
+        if(!page)return false;
+        if(!tree)return page.word===fixed.word;
+        const w=this.originalOwn711ReadNativeWorkWorld(root);
+        return !!w&&w.frame===frame&&w.savedAt===nowMs&&page.savedAt===nowMs&&page.version===chunk!.version&&
+          Buffer.compare(page.tiles,chunk!.serialize())===0&&Buffer.compare(page.roofs,encodeRoofRle(chunk!.roofs))===0&&
+          Buffer.compare(w.fluid,packWorldFluid512(fluid,CAP))===0;
+      };
+      const matches=(phase:Own711Phase,stage:Own711WorkStage):boolean=>{
+        try{
+          if(!permitCurrent(phase))return false;
+          if(stage==='before')return state==='before'&&groundMatches(oldGround,oldMarker)&&beforeTree()&&
+            this.originalOwn711Offers.get(src.key)===target&&this.originalOwn711OfferLive(src,body,phase)&&sameNativeBefore()&&
+            permitCurrent(phase);
+          if(stage==='applied')return phase==='active'&&(state==='applied'||state==='stored')&&afterPhysical(false)&&permitCurrent(phase);
+          return stage==='stored'&&state==='stored'&&afterPhysical(phase==='idle')&&rawStored()&&permitCurrent(phase);
+        }catch{return false;}
+      };
+      const apply=(at:number):boolean=>{
+        if(!own711Nonnegative(at)||!matches('active','before'))return false;
+        state='staging';nowMs=at;
+        if(request.op==='gather-pine'){
+          if(!tree||this.breakBlock!==WorldSim.prototype.breakBlock)return false;
+          // One actual old native material removal. No generic GATHER
+          // wrapper's fallback drop or optional mainline callback.
+          const result=WorldSim.prototype.breakBlock.call(this,tree.x,tree.y,actor,'after-inventory',own711PineBreak);
+          if(!result.ok||result.objId!==101||result.gatherMul!==1||!expectedTreeAfter())return false;
+        }else if(request.op==='drop-sword'){
+          if(oldMarker!==null||!own711Point(pose.x)||!own711Point(pose.y))return false;
+          const mark:Own711OwnDrop=Object.freeze({edition:'original-own-711-ground@1',owner:actor,
+            epoch:request.epoch,ref:request.ref,x:pose.x,y:pose.y,count:1});
+          const stack:GroundItem&{itemId:number}={id:711,itemId:711,x:mark.x,y:mark.y,count:1};
+          ground.push(stack);
+          afterMarker=Object.freeze({raw,mark,stack});this.originalOwn711Ground=afterMarker;
+          afterGround=Object.freeze([...oldGround,pinGround(stack)]);
+        }else if(request.op==='pickup-sword'){
+          if(!oldMarker||src.ground!==oldMarker||this.debitGroundStackAt!==WorldSim.prototype.debitGroundStackAt)return false;
+          const i=ground.indexOf(oldMarker.stack);
+          if(i<0||this.debitGroundStackAt(i,1,own711GroundDebit)!==1)return false;
+          removed=oldMarker.stack;afterMarker=null;this.originalOwn711Ground=null;
+          afterGround=Object.freeze(oldGround.filter(p=>p.stack!==removed));
+        }else if(request.op!=='craft-rope'&&request.op!=='craft-sword')return false;
+        if(!afterPhysical(false)||!permitCurrent('active'))return false;
+        state='applied';return true;
+      };
+      const markStored=()=>{
+        if(!matches('active','applied')||!rawStored())return false;
+        state='stored';return matches('active','stored');
+      };
+      const rollback=():boolean=>{
+        // Private synchronous undo ONLY if the original native callback
+        // did not reach COMMIT (the enclosing root decides that), the same
+        // adapter has positively rolled back its exact before rows, and
+        // the already-applied physical image still exactly matches.
+        try{
+          const idle=()=>readOriginalNodeSqliteNativeTransactionActive(raw)===false&&raw.isTransactionActive?.()===false&&
+            SqliteDb.prototype.connection.call(db)===raw&&this.ordinaryAssetTransactionActive?.(db)===false;
+          if(!idle()||!physicalCurrent()||!sameNativeBefore()||fluid.setCell!==FluidField.prototype.setCell)return false;
+          if(state==='before')return groundMatches(oldGround,oldMarker)&&beforeTree();
+          if((state!=='applied'&&state!=='stored')||!afterPhysical(false))return false;
+          if(tree&&chunk&&oldChunk&&oldField&&watchMap&&watchEntries){
+            // The old setter would create a second replacement/version;
+            // restore just these actual old in-place bytes and watch tokens.
+            chunk.cells.set(oldChunk.cells);chunk.roofs.set(oldChunk.roofs);chunk.dirty.set(oldChunk.dirty);
+            chunk.wet.set(oldChunk.wet);chunk.lava.set(oldChunk.lava);chunk.dirtyCount=oldChunk.dirtyCount;
+            chunk.version=oldChunk.version;chunk.savedVersion=oldChunk.savedVersion;
+            watchMap.clear();for(const [index,watch] of watchEntries)watchMap.set(index,watch);
+            fluid.setCell(tree.x,tree.y,{solid:oldField[2]===1});
+            queue.length=0;for(const e of oldQueue)queue.push(e);
+          }
+          if(request.op==='drop-sword'||request.op==='pickup-sword'){
+            if(removed!==null)removed.count=1;
+            ground.length=0;for(const p of oldGround)ground.push(p.stack);
+            this.originalOwn711Ground=oldMarker;
+          }
+          state='rolled-back';
+          return idle()&&physicalCurrent()&&sameNativeBefore()&&beforeTree()&&groundMatches(oldGround,oldMarker);
+        }catch{return false;}
+      };
+      const plan=Object.freeze({}) as OriginalOwn711WorldActionPlan;
+      const entry:Own711ActionEntry=Object.freeze({world:this,actor,permit,request,target,matches,apply,markStored,rollback});
+      if(!matches('idle','before'))return null;
+      own711Plans.set(plan,entry);
+      return plan;
+    }catch{return null;}
+  }
+  isActualOriginalOwn711WorldAction(plan:OriginalOwn711WorldActionPlan,actor:string,permit:object,request:OriginalOwn711AcquireAct,
+      phase:Own711Phase,stage:Own711WorkStage):boolean {
+    const actual=own711Plans.get(plan);
+    return !!actual&&actual.world===this&&actual.actor===actor&&actual.permit===permit&&actual.request===request&&
+      actual.matches(phase,stage);
+  }
+
+  /** The selected asset cut accepts the same original body snapshot, not a
+   * caller's positional/HP/equipment row paired with a genuine bag. */
+  private matchesOriginalOwn711SnapshotRows(rows:readonly PlayerSnapshotRow[]):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this),actor=root?.writer.ownerId;
+    if(!root||root.world!==this||!actor||rows.length!==1||!this.playerIds.has(actor)||
+       this.exportPlayerSnapshots!==WorldSim.prototype.exportPlayerSnapshots||
+       !isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw))return false;
+    const proto=Object.getPrototypeOf(root.room) as typeof root.room,body=this.physics.bodies.get(actor),vitals=this.vitals.get(actor);
+    if(!body||body.id!==actor||!vitals||vitals.id!==actor||![body.x,body.y,body.z,vitals.hp].every(Number.isFinite)||
+       root.room.playerState!==proto.playerState)return false;
+    const actualRows=WorldSim.prototype.exportPlayerSnapshots.call(this),actual=actualRows[0],given=rows[0],seat=proto.playerState.call(root.room,actor);
+    return actualRows.length===1&&!!actual&&!!given&&!!seat&&seat.id===actor&&actual.userId===actor&&given.userId===actor&&
+       given.level===actual.level&&given.exp===actual.exp&&given.hp===actual.hp&&given.hp===vitals.hp&&
+       given.x===actual.x&&given.y===actual.y&&given.z===actual.z&&given.x===body.x&&given.y===body.y&&given.z===body.z&&
+       JSON.stringify(given.talent??[])===JSON.stringify(actual.talent??[])&&JSON.stringify(given.equipment??[])===JSON.stringify(actual.equipment??[])&&
+       given.dir===seat.dir&&given.heldItemId===seat.heldItemId&&originalOrdinaryPlayWriterWorld(this)===root&&
+       this.physics.bodies.get(actor)===body&&this.vitals.get(actor)===vitals&&root.room.playerState===proto.playerState&&
+       isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw);
+  }
+
+  /** The one genuine selected native World and the original authored setup.
+   * No caller-provided map, field bytes, clock or root predicate is accepted. */
+  static isActualOriginalOwn711FreshWorld(world:WorldSim,raw:SqlConnection,inside:boolean):boolean{
+    try {
+      const root=originalOrdinaryPlayWriterWorld(world),owner=root?.writer.ownerId;
+      if(!root||!owner||root.raw!==raw||root.world!==world||root.room.worldSaveHost!==world||
+         !isOriginalOwn711InstallingRaw(raw,owner,inside)||world.ordinaryAssetTransactionActive?.(root.db)!==inside||
+         Object.getPrototypeOf(world)!==WorldSim.prototype||world.roomId!=='play'||world.sizeCells!==512||
+         world.worldSeed!==0x5eed||world.biomeName!=='MEADOW'||
+         !isActualOriginalOwn711MountedRoomPrototype(root.room,world,raw)||!world.collisionOn||!world.mobsOn||!world.nativeBasicWildlifeStockRandom||world.nativeObjAt===null||
+         world.frameCount!==0||world.roomDayIndex!==0||world.dayFraction!==0||world.weatherNow!=='CLEAR'||
+         world.mobGround.length!==0||world.mobHost.runtimes().length!==0||world.grid.chunks.size!==1024||
+         world.physics.bodies.size!==world.playerCount||world.playerCount>1||
+         (world.playerCount===1&&(!world.playerIds.has(owner)||world.physics.bodies.get(owner)?.id!==owner))||
+         world.townCenterPos?.x!==WORLD_CENTER||world.townCenterPos?.y!==WORLD_CENTER||
+         world.soloRespawnSec!==5||world.respawnPoint?.x!==SPAWN_POINT.x+0.5||world.respawnPoint?.y!==SPAWN_POINT.y+0.5||
+         world.smallWorldWaterRoot!==null||world.ordinaryAssetCommitUnknown)return false;
+      const map=overworld('v1'),field=world.fluid;
+      if(map.size!==512||field.width!==512||field.height!==512||
+         JSON.stringify(world.campList)!==JSON.stringify(planCamps(map))||
+         JSON.stringify(world.altarList)!==JSON.stringify(map.sites.filter(s=>s.kind==='altar')
+           .map(s=>({id:s.id,x:s.x,y:s.y,biome:REGION_DEFS.find(r=>r.id===s.region)!.biome}))))return false;
+      for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+        const want=overworldCell(map,x,y),chunk=world.grid.getChunk(x>>4,y>>4),i=(y&15)*16+(x&15),k=y*512+x;
+        if(!want||!chunk||chunk.roofs[i]!==0)return false;
+        const tile=unpackTile(chunk.cells[i]!),region=map.region[k]!,def=REGION_DEFS[region];
+        if(tile.elev!==want.elev||tile.base!==want.base||tile.floor!==want.floor||tile.obj!==want.obj||
+           tile.wire!==0||tile.meta!==0||world.nativeObjAt(x,y)!==want.obj||
+           world.regionLookup(x,y)!==(region===REGION_SEA?null:def?.id??null)||
+           world.biomeLookup(x,y)!==(region===REGION_SEA?null:def?.biome??null)||
+           field.amount[k]!==0||field.base[k]!==0||field.elev[k]!==tile.elev||
+           field.solid[k]!==Number(world.grid.isSolidAt(x,y)))return false;
+      }
+      const exact=originalOrdinaryPlayWriterWorld(world)===root&&
+        isOriginalOwn711InstallingRaw(raw,owner,inside)&&world.ordinaryAssetTransactionActive?.(root.db)===inside;
+      if(exact)originalOwn711FreshObserved.set(world,Object.freeze({raw,owner,grid:world.grid,field:world.fluid}));
+      return exact;
+    }catch{return false;}
+  }
+
+  /** Check the actual original table/schema and all native pages. These are
+   * read-only physical source bytes, not a second world save format. */
+  private static originalOwn711NativeWorldCut(raw:SqlConnection,db:DbLike,actor:string):OriginalOwn711WorldNativeCut|null{
+    try {
+      const exactDb=()=>db instanceof SqliteDb&&Object.getPrototypeOf(db)===SqliteDb.prototype&&
+        db.get===SqliteDb.prototype.get&&db.select===SqliteDb.prototype.select&&db.connection===SqliteDb.prototype.connection&&
+        SqliteDb.prototype.connection.call(db)===raw;
+      if(!exactDb())return null;
+      const phase=readOriginalNodeSqliteNativeTransactionActive(raw);
+      if(typeof phase!=='boolean')return null;
+      const mode=own711RawWorldMode(raw,actor,phase);
+      if(mode===null)return null;
+      const stamp=()=>[raw.get('PRAGMA main.schema_version',[])?.schema_version,
+        raw.get('PRAGMA main.data_version',[])?.data_version,raw.get('SELECT total_changes() AS n',[])?.n];
+      const before=stamp();
+      if(typeof phase!=='boolean'||raw.isTransactionActive?.()!==phase||!before.every(own711Nonnegative)||
+         raw.get('PRAGMA writable_schema',[])?.writable_schema!==0||
+         raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints!==0)return null;
+      const d1=readSchemaSql(),d4=readRoomSystemsSql(),d5=readWorldPersistenceSql(),d6=readRoomRuntimeSql();
+      const migrations=[
+        [MIGRATION_BASELINE_VERSION,MIGRATION_BASELINE_NAME,d1],
+        [ROOM_SYSTEMS_MIGRATION_VERSION,ROOM_SYSTEMS_MIGRATION_NAME,d4],
+        [WORLD_PERSISTENCE_MIGRATION_VERSION,WORLD_PERSISTENCE_MIGRATION_NAME,d5],
+        [ROOM_RUNTIME_MIGRATION_VERSION,ROOM_RUNTIME_MIGRATION_NAME,d6],
+      ] as const;
+      for(const [version,name,ddl] of migrations){
+        const rows=raw.all('SELECT version,name,checksum FROM main.schema_migrations WHERE version=? LIMIT 2',[version]);
+        if(rows.length!==1||rows[0]?.version!==version||rows[0].name!==name||rows[0].checksum!==checksumOf(ddl))return null;
+      }
+      const defs=[
+        ['room_chunks',d1],['room_chunk_roofs',d5],['room_world_state',d5],
+        ['room_systems_state',d4],['room_runtime_state',d6],
+      ] as const;
+      const names=defs.map(([name])=>name);
+      const objects=raw.all(
+        'SELECT name,type,tbl_name,sql,rootpage FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?,?)',
+        [...names,...names]);
+      if(objects.length!==9||!objects.every(o=>own711Nonnegative(o.rootpage)&&o.rootpage>0)||
+         new Set(objects.map(o=>o.rootpage)).size!==9||
+         raw.get('SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?,?) LIMIT 1',
+           [...names,...names])!==undefined)return null;
+      for(const [name,ddl] of defs){
+        const match=ddl.match(new RegExp('CREATE TABLE IF NOT EXISTS '+name+'\\s*\\([\\s\\S]*?\\)\\s*(?:WITHOUT ROWID)?;'));
+        const expected=match?.[0].slice(0,-1).replace('CREATE TABLE IF NOT EXISTS','CREATE TABLE');
+        if(!expected||objects.filter(o=>o.name===name&&o.tbl_name===name&&o.type==='table'&&o.sql===expected).length!==1)return null;
+      }
+      const idx=d1.match(/CREATE INDEX IF NOT EXISTS idx_room_chunks_updated[\s\S]*?;/)?.[0].slice(0,-1)
+        .replace('CREATE INDEX IF NOT EXISTS','CREATE INDEX');
+      if(!idx||objects.filter(o=>o.name==='idx_room_chunks_updated'&&o.type==='index'&&o.tbl_name==='room_chunks'&&o.sql===idx).length!==1)return null;
+      for(const name of ['room_world_state','room_systems_state','room_runtime_state']){
+        if(objects.filter(o=>o.name==='sqlite_autoindex_'+name+'_1'&&o.type==='index'&&o.tbl_name===name&&o.sql===null).length!==1)return null;
+      }
+      const cellRows=raw.all('SELECT room_id,chunk_x,chunk_y,version,tiles_blob,updated_at FROM main.room_chunks ORDER BY chunk_y,chunk_x',[]);
+      const roofRows=raw.all('SELECT room_id,chunk_x,chunk_y,roofs_blob,updated_at FROM main.room_chunk_roofs ORDER BY chunk_y,chunk_x',[]);
+      const states=raw.all('SELECT room_id,seed,size_cells,biome,frame,fluid_blob,updated_at FROM main.room_world_state LIMIT 2',[]);
+      const systemsRows=raw.all('SELECT room_id,day_index,settled_json,key_count,saved_at FROM main.room_systems_state LIMIT 2',[]);
+      const runtimeRows=raw.all('SELECT room_id,systems_json,depot_json,drops_json,wiring_json,mobs_json,saved_at FROM main.room_runtime_state LIMIT 2',[]);
+      const st=states[0],sr=systemsRows[0],rr=runtimeRows[0];
+      if(cellRows.length!==1024||roofRows.length!==1024||states.length!==1||systemsRows.length!==1||runtimeRows.length!==1||
+         !st||!sr||!rr||st.room_id!=='play'||sr.room_id!=='play'||rr.room_id!=='play'||st.size_cells!==512||
+         !own711Integer(st.seed)||typeof st.biome!=='string'||st.biome===''||!own711Nonnegative(st.frame)||
+         !own711Nonnegative(st.updated_at)||sr.saved_at!==st.updated_at||rr.saved_at!==st.updated_at||
+         !own711Nonnegative(sr.day_index)||typeof sr.settled_json!=='string'||!own711Nonnegative(sr.key_count)||
+         !(st.fluid_blob instanceof Uint8Array)||readWorldFluid512(st.fluid_blob,CAP)===null)return null;
+      // Reuse the original FLV2 v9 marker validation even on later pure
+      // capture/cold observer reads; no invented migration or marker repair.
+      const nativeState=loadWorldState(db,'play');
+      if(!nativeState?.fluid_blob||nativeState.room_id!==st.room_id||nativeState.seed!==st.seed||
+         nativeState.size_cells!==st.size_cells||nativeState.biome!==st.biome||nativeState.frame!==st.frame||
+         nativeState.updated_at!==st.updated_at||Buffer.compare(nativeState.fluid_blob,st.fluid_blob)!==0)return null;
+      const pages:{cx:number;cy:number;tiles:Uint8Array;roofs:Uint8Array}[]=[];
+      const pageWords:unknown[]=[];
+      for(let index=0;index<1024;index++){
+        const cx=index%32,cy=Math.floor(index/32),c=cellRows[index],r=roofRows[index];
+        if(!c||!r||c.room_id!=='play'||r.room_id!=='play'||c.chunk_x!==cx||r.chunk_x!==cx||
+           c.chunk_y!==cy||r.chunk_y!==cy||!own711Nonnegative(c.version)||c.version<1||
+           c.updated_at!==st.updated_at||r.updated_at!==st.updated_at||
+           !(c.tiles_blob instanceof Uint8Array)||c.tiles_blob.byteLength!==1024||
+           !(r.roofs_blob instanceof Uint8Array)||r.roofs_blob.byteLength>4096)return null;
+        const decoded=new Uint16Array(256);
+        decodeRoofRle(r.roofs_blob,decoded);
+        if(Buffer.compare(encodeRoofRle(decoded),r.roofs_blob)!==0)return null;
+        pages.push({cx,cy,tiles:c.tiles_blob,roofs:r.roofs_blob});
+        pageWords.push([cx,cy,c.version,c.updated_at,Buffer.from(c.tiles_blob).toString('hex'),Buffer.from(r.roofs_blob).toString('hex')]);
+      }
+      const systems=loadRoomSystemsState(db,'play'),runtime=loadRoomRuntimeState(db,'play');
+      if(!systems.ok||systems.dropped!==0||systems.state.dayIndex!==sr.day_index||
+         systems.state.keys.length!==sr.key_count||JSON.stringify({$v:1,keys:systems.state.keys})!==sr.settled_json||
+         !runtime.ok||runtime.corrupt.length!==0||runtime.dropped!==0||runtime.state.drops===undefined)return null;
+      const runtimeWords:unknown[]=[];
+      for(const name of ROOM_RUNTIME_SECTIONS){
+        const source=rr[name+'_json'];
+        if(typeof source!=='string'||source!==own711RuntimeEnvelope(runtime.state[name]))return null;
+        runtimeWords.push(source);
+      }
+      if(!own711DropData(runtime.state.drops,mode,actor))return null;
+      const digest=own711Hash(JSON.stringify([st.seed,st.biome,st.frame,st.updated_at,Buffer.from(st.fluid_blob).toString('hex'),
+        pageWords,sr.day_index,sr.key_count,sr.settled_json,runtimeWords]));
+      if(!exactDb()||readOriginalNodeSqliteNativeTransactionActive(raw)!==phase||raw.isTransactionActive?.()!==phase||
+         own711RawWorldMode(raw,actor,phase)!==mode||!stamp().every((v,i)=>v===before[i]))return null;
+      return {frame:st.frame,seed:st.seed,biome:st.biome,savedAt:st.updated_at,dayIndex:sr.day_index,
+        digest,fluid:st.fluid_blob,pages,systems:systems.state,runtime:runtime.state};
+    }catch{return null;}
+  }
+
+  private originalOwn711PhysicalDigest():string{
+    return own711Hash(JSON.stringify([Buffer.from(this.fluid.base).toString('hex'),Buffer.from(this.fluid.elev).toString('hex'),
+      Buffer.from(this.fluid.solid).toString('hex')]));
+  }
+  private originalOwn711MatchesNativeTerrain(cut:OriginalOwn711WorldNativeCut):boolean{
+    if(this.grid.chunks.size!==1024||this.frameCount!==cut.frame||this.worldSeed!==cut.seed||this.biomeName!==cut.biome||
+       Buffer.compare(packWorldFluid512(this.fluid,CAP),cut.fluid)!==0)return false;
+    return cut.pages.every(p=>{
+      const c=this.grid.getChunk(p.cx,p.cy);
+      return !!c&&Buffer.compare(c.serialize(),p.tiles)===0&&Buffer.compare(encodeRoofRle(c.roofs),p.roofs)===0;
+    });
+  }
+
+  /** Rebind only the sole validated actual original restored native object
+   * while the real unpublished File resume cut is still active. The old
+   * tolerant v6 decoder by itself never confers an owner ground identity. */
+  private bindOriginalOwn711RestoredGround(token:object,section:string,root:Own711Mount,cut:OriginalOwn711WorldNativeCut):boolean{
+    if(this.originalOwn711Ground!==null||!this.originalOwn711ColdReadCurrent(root.db,'play')||
+       !ownsOriginalOwn711FileWorldSection(token,root.raw,this,section))return false;
+    const mode=this.originalOwn711MountedMode(root,'active');
+    if(mode===null)return false;
+    const image=own711DropData(cut.runtime.drops,mode,root.writer.ownerId),rows=this.mobGround;
+    if(!image||image.items.length!==rows.length||
+       !image.items.every((p,i)=>{const g=rows[i];return !!g&&g.id===p.itemId&&
+         (g as GroundItem&{itemId?:number}).itemId===p.itemId&&groundItemId(g)===p.itemId&&
+         g.count===p.count&&g.x===p.x&&g.y===p.y;}))return false;
+    if(image.own711!==null){
+      const candidates=rows.filter(g=>g.id===711||groundItemId(g)===711);
+      if(candidates.length!==1||mode!=='original-acquisition-v1')return false;
+      this.originalOwn711Ground=Object.freeze({raw:root.raw,mark:image.own711,stack:candidates[0]!});
+    }
+    return this.originalOwn711GroundImage(root,mode)!==null&&
+      ownsOriginalOwn711FileWorldSection(token,root.raw,this,section)&&this.originalOwn711MountedMode(root,'active')===mode;
+  }
+  private originalOwn711MatchesNativeRuntime(cut:OriginalOwn711WorldNativeCut,includeMobs:boolean):boolean{
+    const hot=this.exportRoomRuntimeSnapshot();
+    // Native V1 cold keeps its existing absent-camp-life/respawn rule. It
+    // does not recreate a monster or claim its unsaved attack history.
+    return JSON.stringify(this.exportRoomSystemsSnapshot())===JSON.stringify(cut.systems)&&
+      ROOM_RUNTIME_SECTIONS.every(name=>(!includeMobs&&name==='mobs')||
+        own711RuntimeEnvelope(hot[name])===own711RuntimeEnvelope(cut.runtime[name]));
+  }
+  private originalOwn711WorldSection(cut:OriginalOwn711WorldNativeCut):string|null{
+    const hour=this.hourOfDay(),dayFraction=this.dayFraction,weather=this.weatherNow;
+    if(!own711Nonnegative(this.frameCount)||!own711Nonnegative(this.roomDayIndex)||this.roomDayIndex!==cut.dayIndex||
+       !Number.isFinite(dayFraction)||dayFraction<0||dayFraction>=1||Object.is(dayFraction,-0)||
+       !Number.isFinite(hour)||hour<0||hour>=24||
+       (weather!=='CLEAR'&&weather!=='RAIN'&&weather!=='STORM'))return null;
+    const section:OriginalOwn711WorldSection={edition:'original-own-711-world@1',frame:cut.frame,seed:cut.seed,biome:cut.biome,
+      savedAt:cut.savedAt,dayIndex:cut.dayIndex,dayFraction,hour,weather,nativeDigest:cut.digest,
+      physicalDigest:this.originalOwn711PhysicalDigest()};
+    return JSON.stringify(section);
+  }
+  private static originalOwn711ParseWorldSection(section:string):OriginalOwn711WorldSection|null{
+    try{
+      const s=JSON.parse(section) as OriginalOwn711WorldSection;
+      if(!s||s.edition!=='original-own-711-world@1'||!own711Nonnegative(s.frame)||s.seed!==0x5eed||s.biome!=='MEADOW'||!own711Nonnegative(s.savedAt)||!own711Nonnegative(s.dayIndex)||
+        !Number.isFinite(s.dayFraction)||s.dayFraction<0||s.dayFraction>=1||Object.is(s.dayFraction,-0)||
+        !Number.isFinite(s.hour)||s.hour<0||s.hour>=24||
+        (s.weather!=='CLEAR'&&s.weather!=='RAIN'&&s.weather!=='STORM')||
+        !own711Digest(s.nativeDigest)||!own711Digest(s.physicalDigest))return null;
+      const canonical:OriginalOwn711WorldSection={edition:s.edition,frame:s.frame,seed:s.seed,biome:s.biome,savedAt:s.savedAt,
+        dayIndex:s.dayIndex,dayFraction:s.dayFraction,hour:s.hour,weather:s.weather,nativeDigest:s.nativeDigest,
+        physicalDigest:s.physicalDigest};
+      return JSON.stringify(canonical)===section?canonical:null;
+    }catch{return null;}
+  }
+
+  /** Stage the actual one native terminal asset cut. The selecting File
+   * holds and commits the outer transaction; this is not a standalone save. */
+  stageOriginalOwn711TerminalAssetsInOwnerRoot(token:object,db:DbLike,roomId:string,nowMs:number,
+    input:{playerLedgers:ReadonlyMap<string,PlayerLedgerSnapshot>;snapshotRows:readonly PlayerSnapshotRow[]},
+    own711:Own711AssetCheckpoint):string|null{
+    const root=originalOrdinaryPlayWriterWorld(this);
+    if(!root||root.world!==this||root.db!==db||root.raw.isTransactionActive?.()!==true||
+       !ownsOriginalOwn711FileRoot(token,root.raw,'capture')||!isOriginalOwn711WorldSelected(this)||
+       roomId!=='play'||this.roomId!==roomId||this.sizeCells!==512||this.worldSeed!==0x5eed||this.biomeName!=='MEADOW'||
+       this.ordinaryAssetCommitUnknown||!this.originalOwn711CheckpointGround(db)||
+       this.ordinaryAssetTransactionActive?.(db)!==true||
+       input.playerLedgers.size!==1||!input.playerLedgers.has(root.writer.ownerId)||
+       input.snapshotRows.length!==1||input.snapshotRows[0]?.userId!==root.writer.ownerId||
+       !own711Nonnegative(nowMs)||originalOwn711TerminalAttemptedWorlds.has(this))return null;
+    if(!this.originalOwn711AssetInputCurrent(db,roomId,input,'active',token)||
+       !this.originalOwn711TerminalPlayerSnapshotCurrent(token,input.snapshotRows[0]!))return null;
+    this.assertOriginalOwn711AssetCheckpoint(db,roomId,true,undefined,own711,'active',true);
+    originalOwn711TerminalAttemptedWorlds.add(this);
+    const grid=this.grid,field=this.fluid,physics=this.physics,frame=this.frameCount;
+    const current=()=>originalOrdinaryPlayWriterWorld(this)===root&&this.grid===grid&&this.fluid===field&&
+      this.physics===physics&&this.frameCount===frame&&ownsOriginalOwn711FileRoot(token,root.raw,'capture')&&
+      this.ordinaryAssetTransactionActive?.(db)===true;
+    // Force actual full original pages, even if the old terrain tick is
+    // clean. Deferred dirty/version markers must not advance before File COMMIT.
+    const txn:WorldSaveTxn={deferred:[]};
+    originalOwn711AssetTxnRoots.set(txn,Object.freeze({world:this,db,roomId,checkpoint:own711,token}));
+    let out:ReturnType<WorldSim['writeAssetSegments']>;
+    try{out=this.writeAssetSegments(db,roomId,nowMs,input,txn,own711.observeSavedLedger,true);}
+    finally{originalOwn711AssetTxnRoots.delete(txn);}
+    this.assertOriginalOwn711AssetCheckpoint(db,roomId,true,undefined,own711,'active',true);
+    if(!current()||!this.originalOwn711AssetInputCurrent(db,roomId,input,'active',token)||
+       !this.originalOwn711TerminalPlayerSnapshotCurrent(token,input.snapshotRows[0]!)||out.led.saved!==1||out.led.rows!==1||out.led.skipped!==0||out.led.dropped!==0||
+       out.snap.saved!==1||out.snap.skipped!==0||out.snap.dropped!==0||out.sys.row!==1||out.sys.dropped!==0||
+       out.runtime.row!==1||out.ck.chunksSaved!==1024||out.ck.worldStateRow!==1||
+       out.ck.generationWiped!==0||out.ck.fluidSkipped!==0)throw Error('Original selected #711 terminal native asset write is unconfirmed');
+    own711.append();
+    this.assertOriginalOwn711AssetCheckpoint(db,roomId,true,undefined,own711,'active',true);
+    const cut=WorldSim.originalOwn711NativeWorldCut(root.raw,db,root.writer.ownerId);
+    if(!cut||cut.savedAt!==nowMs||!current()||!this.originalOwn711AssetInputCurrent(db,roomId,input,'active',token)||
+       !this.originalOwn711TerminalPlayerSnapshotCurrent(token,input.snapshotRows[0]!)||!this.originalOwn711MatchesNativeTerrain(cut)||
+       !this.originalOwn711MatchesNativeRuntime(cut,true))throw Error('Original selected #711 terminal World source did not read back');
+    const section=this.originalOwn711WorldSection(cut);
+    if(!section||!current())throw Error('Original selected #711 terminal World clock is unconfirmed');
+    originalOwn711CapturedWorldCuts.set(this,Object.freeze({raw:root.raw,token,section,grid,field,physics}));
+    return section;
+  }
+
+  /** Read only the exact sealed native owner section into this unpublished
+   * selected World. No old profile, new action, tick or other file is restored. */
+  restoreOriginalOwn711TerminalAssetsInOwnerRoot(token:object,db:DbLike,roomId:string,section:string):boolean{
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this),saved=WorldSim.originalOwn711ParseWorldSection(section);
+      if(!root||root.world!==this||root.db!==db||!saved||roomId!=='play'||this.roomId!==roomId||this.sizeCells!==512||
+         !isOriginalOwn711WorldSelected(this)||!ownsOriginalOwn711FileRoot(token,root.raw,'resume')||
+         !ownsOriginalOwn711FileWorldSection(token,root.raw,this,section)||this.ordinaryAssetTransactionActive?.(db)!==true||
+         this.ordinaryAssetCommitUnknown||this.playerCount!==0||this.physics.bodies.size!==0||this.mobHost.runtimes().length!==0||
+         this.mobGround.length!==0||this.originalOwn711Ground!==null||this.frameCount!==0||
+         originalOwn711ColdAttemptedWorlds.has(this))return false;
+      const cut=WorldSim.originalOwn711NativeWorldCut(root.raw,db,root.writer.ownerId);
+      if(!cut||cut.frame!==saved.frame||cut.seed!==saved.seed||cut.biome!==saved.biome||cut.savedAt!==saved.savedAt||
+         cut.dayIndex!==saved.dayIndex||cut.digest!==saved.nativeDigest)return false;
+      originalOwn711ColdAttemptedWorlds.add(this);
+      const coldRoot=Object.freeze({db,raw:root.raw,roomId,token,section});
+      originalOwn711ColdReadRoots.set(this,coldRoot);
+      try {
+      const restored=this.restoreWorldFromDb(db,roomId);
+      if(!restored.applied||restored.reason!=='ok'||restored.chunksLoaded!==1024||restored.roofsLoaded!==1024||
+         restored.chunksMissing!==0||restored.roofsMissing!==0||restored.fluidSkippedSolid!==0||restored.fluidUnreadable!==0||
+         restored.frame!==saved.frame||!this.originalOwn711MatchesNativeTerrain(cut)||
+         this.originalOwn711PhysicalDigest()!==saved.physicalDigest)return false;
+      const sys=this.restoreRoomSystemsFromDb(db,roomId),runtime=this.restoreRoomRuntimeFromDb(db,roomId);
+      if(!this.bindOriginalOwn711RestoredGround(token,section,root,cut))return false;
+      if(!sys.applied||sys.reason!=='ok'||sys.dropped!==0||sys.added!==sys.keys||sys.dayIndex!==saved.dayIndex||
+         !runtime.applied||runtime.reason!=='ok'||runtime.corrupt.length!==0||runtime.mobs!==0||this.mobHost.runtimes().length!==0||
+         !this.originalOwn711MatchesNativeRuntime(cut,false)||this.dayFraction!==0||this.hourOfDay()!==saved.hour||
+         this.playerCount!==0||this.physics.bodies.size!==0||
+         !ownsOriginalOwn711FileWorldSection(token,root.raw,this,section))return false;
+      // Native v5 and v4 already restored the original frame and day.
+      // Only the saved remainder and weather are republished, without a tick.
+      this.dayFraction=saved.dayFraction;
+      this.weatherNow=saved.weather;
+      if(this.originalOwn711WorldSection(cut)!==section||!ownsOriginalOwn711FileRoot(token,root.raw,'resume'))return false;
+      this.fluidCheckpoint={db,roomId,field:this.fluid,seed:this.worldSeed,biome:this.biomeName,source:'restore'};
+      originalOwn711RestoredWorldCuts.set(this,Object.freeze({raw:root.raw,section,grid:this.grid,field:this.fluid,physics:this.physics}));
+      return WorldSim.isActualOriginalOwn711ColdWorldReady(this,root.raw,section,true);
+      } finally {if(originalOwn711ColdReadRoots.get(this)===coldRoot)originalOwn711ColdReadRoots.delete(this);}
+    }catch{return false;}
+  }
+
+  private static originalOwn711WorldRecordCurrent(world:WorldSim,raw:SqlConnection,section:string,
+    record:Readonly<{raw:SqlConnection;section:string;grid:WorldGrid;field:FluidField;physics:PhysicsWorld}>|undefined,
+    inside:boolean,includeMobs:boolean):boolean{
+    try{
+      const root=originalOrdinaryPlayWriterWorld(world);
+      if(!root||root.world!==world||root.raw!==raw||!isOriginalOwn711SelectedRaw(raw)||!record||record.raw!==raw||
+         record.section!==section||world.grid!==record.grid||world.fluid!==record.field||world.physics!==record.physics||
+         !isActualOriginalOwn711MountedRoomPrototype(root.room,world,raw)||(!includeMobs&&(world.mobHost.runtimes().length!==0||world.physics.bodies.size!==world.playerCount||world.playerCount>1))||
+         world.ordinaryAssetCommitUnknown||readOriginalNodeSqliteNativeTransactionActive(raw)!==inside||
+         world.ordinaryAssetTransactionActive?.(root.db)!==inside)return false;
+      const cut=WorldSim.originalOwn711NativeWorldCut(raw,root.db,root.writer.ownerId);
+      return !!cut&&world.originalOwn711MatchesNativeTerrain(cut)&&world.originalOwn711MatchesNativeRuntime(cut,includeMobs)&&
+        world.originalOwn711WorldSection(cut)===section&&originalOrdinaryPlayWriterWorld(world)===root&&
+        world.grid===record.grid&&world.fluid===record.field&&world.physics===record.physics&&
+        readOriginalNodeSqliteNativeTransactionActive(raw)===inside&&world.ordinaryAssetTransactionActive?.(root.db)===inside;
+    }catch{return false;}
+  }
+  static isActualOriginalOwn711ColdWorldReady(world:WorldSim,raw:SqlConnection,section:string,inside:boolean):boolean{
+    return WorldSim.originalOwn711WorldRecordCurrent(world,raw,section,originalOwn711RestoredWorldCuts.get(world),inside,false);
+  }
+  static isActualOriginalOwn711CapturedWorldSection(world:WorldSim,raw:SqlConnection,token:object,section:string):boolean{
+    const record=originalOwn711CapturedWorldCuts.get(world);
+    return record?.token===token&&ownsOriginalOwn711FileRoot(token,raw,'capture')&&
+      WorldSim.originalOwn711WorldRecordCurrent(world,raw,section,record,true,true)&&
+      ownsOriginalOwn711FileRoot(token,raw,'capture');
+  }
+  static isActualOriginalOwn711TerminalWorldCurrent(world:WorldSim,raw:SqlConnection,section:string):boolean{
+    return WorldSim.originalOwn711WorldRecordCurrent(world,raw,section,originalOwn711CapturedWorldCuts.get(world),false,true);
   }
 
   private saveAssetCheckpoint(
     db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean, sword?: SwordCheckpoint,
+    own711?: Own711AssetCheckpoint,
   ) {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+    this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'idle');
+    if (own711 !== undefined && (!this.originalOwn711CheckpointGround(db) || input.playerLedgers?.size !== 1 ||
+        ((own711.kind==='starter'||own711.kind==='change')&&!('snapshotRows' in input))||
+        !this.originalOwn711AssetInputCurrent(db,roomId,input,'idle')))
+      throw Error('Original selected #711 checkpoint needs its one actual original player image');
     if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId!==this.roomId ||
         (!('snapshotRows' in input) && !sword.assertCustodyRoot))) {
       throw Error('V1 sword source must use its native ordinary checkpoint');
@@ -8978,21 +10105,66 @@ export class WorldSim {
     const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
-    let appendedSword = false;
+    let appendedSword = false, appendedOwn711 = false;
+    let originalWork:Own711ActionEntry|null=null,workRefused=false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
       out = this.runWorldSaveRoot(db, roomId, (smallWater) => {
         sword?.assertCustodyRoot?.(true); // Before writing any bag or sibling asset in this root.
-        const receipt=sword?.observeSavedLedger;
-        const written=receipt===undefined
-          ? this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater })
-          : this.writeAssetSegments(db,roomId,nowMs,input,{deferred,smallWater},receipt);
+        this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'active');
+        if (own711 !== undefined && !this.originalOwn711AssetInputCurrent(db,roomId,input,'active'))
+          throw Error('Original selected #711 actual player snapshot changed before native save');
+        if(own711?.kind==='change'){
+          const started=beginOriginalOwn711AssetWork(own711,this,db,roomId);
+          if(started?.kind==='refused'){
+            workRefused=true;throw Error('Original #711 real AC refused before any material write');
+          }
+          if(started?.kind!=='ready')throw Error('Original #711 actual native work admission unknown');
+          const exact=own711Plans.get(started.plan);
+          if(!exact||exact.world!==this||exact.actor!==started.actor||exact.permit!==started.permit||
+             exact.request!==started.request||!exact.matches('active','before'))
+            throw Error('Original #711 actual material plan unavailable');
+          originalWork=exact;
+          if(!exact.apply(nowMs)||!exact.matches('active','applied'))
+            throw Error('Original #711 actual physical work was not confirmed');
+        }
+        const receipt=own711?.observeSavedLedger ?? sword?.observeSavedLedger;
+        const txn:WorldSaveTxn={deferred,smallWater};
+        if(own711!==undefined)originalOwn711AssetTxnRoots.set(txn,Object.freeze({world:this,db,roomId,checkpoint:own711,token:null}));
+        let written:ReturnType<WorldSim['writeAssetSegments']>;
+        try{
+          written=receipt===undefined
+            ? this.writeAssetSegments(db, roomId, nowMs, input, txn)
+            : this.writeAssetSegments(db,roomId,nowMs,input,txn,receipt);
+        }finally{if(own711!==undefined)originalOwn711AssetTxnRoots.delete(txn);}
         if (sword && (sword.assertCustodyRoot || ('snapshotRows' in input &&
             written.led.saved===input.playerLedgers.size && written.led.skipped===0 && written.led.dropped===0))) {
           if (this.ordinaryAssetTransactionActive?.(db) !== true || this.grid !== grid || this.fluid !== field ||
               this.worldSeed !== seed || this.biomeName !== biome) throw Error('V1 sword source asset root changed');
           sword.append();
           appendedSword = true;
+        }
+        if (own711 !== undefined) {
+          this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'active');
+          if (!this.originalOwn711AssetInputCurrent(db,roomId,input,'active') ||
+              this.ordinaryAssetTransactionActive?.(db) !== true || this.grid !== grid || this.fluid !== field ||
+              this.worldSeed !== seed || this.biomeName !== biome || input.playerLedgers === undefined ||
+              input.playerLedgers.size !== 1 || written.led.saved !== 1 || written.led.rows !== 1 ||
+              written.led.skipped !== 0 || written.led.dropped !== 0 ||
+              written.runtime.row !== 1 || written.sys.row !== 1 ||
+              ('snapshotRows' in input && (written.snap.saved !== input.snapshotRows.length ||
+                written.snap.skipped !== 0 || written.snap.dropped !== 0))) {
+            throw Error('Original selected #711 native asset image did not write exactly');
+          }
+          if(originalWork!==null){
+            if(written.ck.generationWiped!==0||written.ck.fluidSkipped!==0||
+               (originalWork.request.op==='gather-pine'&&(written.ck.chunksSaved<1||written.ck.worldStateRow!==1))||
+               !originalWork.markStored())
+              throw Error('Original #711 native physical asset readback unavailable');
+          }else if(own711.kind==='change')throw Error('Original selected native work omitted its actual World plan');
+          own711.append();
+          this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'active');
+          appendedOwn711 = true;
         }
         readyToCommit = true;
         return written;
@@ -9001,6 +10173,10 @@ export class WorldSim {
         throw new Error('普通资产提交后未能确认 SQLite 已退出事务');
       }
       if (appendedSword) sword!.confirm();
+      if (appendedOwn711) {
+        this.assertOriginalOwn711AssetCheckpoint(db, roomId, nativeRoot, sword, own711, 'idle');
+        own711!.confirm();
+      }
     } catch (error) {
       if (nativeRoot) {
         let knownUncommitted = false;
@@ -9008,6 +10184,17 @@ export class WorldSim {
         if (!readyToCommit) {
           try { knownUncommitted = this.ordinaryAssetTransactionActive?.(db) === false; }
           catch { /* 保留原异常；无法确认时不重试。 */ }
+        }
+        if(own711?.kind==='change'&&!workRefused){
+          // No replay or speculative compensation. Only a known callback
+          // rollback plus the exact native/hot before evidence can undo.
+          // Even if undo is positive, the actual compound Work result is
+          // not a plain AC refusal; keep both physical and writer held.
+          const failedWork=originalWork as Own711ActionEntry|null;
+          const undone=knownUncommitted&&failedWork!==null&&failedWork.rollback();
+          this.ordinaryAssetCommitUnknown=true;this.ordinaryAssetUnknownAt={db,roomId,grid};
+          originalOrdinaryPlayWriterWorld(this)?.writer.holdUnknown();
+          throw new Error('Original #711 native work held; '+(undone?'exact physical rollback observed':'physical outcome not fully confirmed'),{cause:error});
         }
         if (!knownUncommitted) {
           this.ordinaryAssetCommitUnknown = true;
@@ -9155,6 +10342,7 @@ export class WorldSim {
 
   /** Archive replacements and non-periodic native terrain saves share one transaction for tiles and water. */
   private saveStandaloneWorld(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
+    if(this.originalOwn711SelectedAssetTarget(db))throw Error('Original selected #711 forbids standalone terrain saves');
     let native = false;
     const deferred: Array<() => void> = [];
     let readyToCommit = false;
@@ -9231,6 +10419,8 @@ export class WorldSim {
     fluidSkipped: number;
     generationWiped: number;
   } {
+    if(!this.originalOwn711AssetTxnCurrent(db,roomId,inTxn))
+      throw Error('Original selected #711 terrain save has no actual native asset root');
     const totalChunks = this.grid.chunks.size;
     const empty = {
       chunksSaved: 0, chunkBytes: 0, roofsBytes: 0, dirtyChunks: 0, totalChunks,
@@ -9473,6 +10663,7 @@ export class WorldSim {
       seedAdopted: false, frame: this.frameCount, chunksLoaded: 0, chunksMissing: 0,
       roofsLoaded: 0, roofsMissing: 0, fluidCells: 0, fluidSkippedSolid: 0, fluidUnreadable: 0,
     };
+    if(!this.originalOwn711ColdReadCurrent(db,roomId))return {...base,reason:'selected-original-own-711-sealed-root-required'};
     if (db === null) return { ...base, reason: 'no-db' };
     if (typeof roomId !== 'string' || roomId.length === 0) return { ...base, reason: 'no-room' };
     /* ★ 「装过世界存档迁移吗」必须先判,再碰那两张表。
@@ -9658,6 +10849,8 @@ export class WorldSim {
     /** 回滚后是否把存档按新世界重写了一遍(`false` = 回滚没成 / 没有房间号)。 */
     resaved: boolean;
   } {
+    if(this.originalOwn711SelectedAssetTarget(db))return {ok:false,code:RESTORE_FAIL.INTERNAL,
+      reason:'Original selected #711 has no archive rollback authority',resaved:false};
     const rec = loadWorldArchive(db, archiveId);
     if (rec === undefined) {
       return {
@@ -9804,6 +10997,8 @@ export class WorldSim {
   ): {
     applied: boolean; added: number; keys: number; dayIndex: number; dropped: number; reason: string;
   } {
+    if(!this.originalOwn711ColdReadCurrent(db,roomId))return {applied:false,added:0,
+      keys:this.roomSystemsState.settled.claims.size,dayIndex:this.roomDayIndex,dropped:0,reason:'selected-original-own-711-sealed-root-required'};
     const read: RoomSystemsRead = loadRoomSystemsState(db, roomId);
     if (!read.ok) {
       /* ★ WS-FND-168:`corrupt` 不再只是「上报」——它把本房间的重复结算**收紧成拒绝**
@@ -9869,6 +11064,19 @@ export class WorldSim {
 
   /** 导出本房间的运行时状态(五段;落库形状 = repo §20 的 `RoomRuntimeSnapshot`)。 */
   exportRoomRuntimeSnapshot(): RoomRuntimeSnapshot {
+    // The old v6 shape remains byte-identical in every unselected world
+    // and in the separate no-grant mainhand core.
+    let selectedOwnGround:Readonly<{own711?:Own711OwnDrop|null}>={};
+    if(isOriginalOwn711WorldSelected(this)){
+      const root=originalOrdinaryPlayWriterWorld(this),active=root&&this.ordinaryAssetTransactionActive?.(root.db);
+      const mode=root&&typeof active==='boolean'?this.originalOwn711MountedMode(root,active?'active':'idle'):null;
+      if(!root||mode===null)throw Error('Unknown original #711 selected native ground mode');
+      if(mode==='original-acquisition-v1'){
+        const image=this.originalOwn711GroundImage(root,mode);
+        if(!image)throw Error('Unknown original #711 native owned ground');
+        selectedOwnGround={own711:image.own711};
+      }
+    }
     return {
       systems: {
         crops: [...this.roomSystemsState.crops.entries()]
@@ -9885,6 +11093,7 @@ export class WorldSim {
       ...(this.originalNativeDepotAbsent?{}:{depot: { stock: { ...this.depotStock } }}),
       drops: {
         items: this.mobGround.map((g) => ({ itemId: groundItemId(g), count: g.count, x: g.x, y: g.y })),
+        ...selectedOwnGround,
       },
       wiring: {
         components: [...this.wiring.components.values()]
@@ -9919,6 +11128,8 @@ export class WorldSim {
     depot: number; drops: number; wiring: number; mobs: number;
     corrupt: readonly RoomRuntimeSection[];
   } {
+    if(!this.originalOwn711ColdReadCurrent(db,roomId))return {applied:false,reason:'selected-original-own-711-sealed-root-required',
+      crops:0,gallery:0,ranchPets:0,harvest:0,depot:0,drops:0,wiring:0,mobs:0,corrupt:[]};
     const read: RoomRuntimeRead = loadRoomRuntimeState(db, roomId);
     if (!read.ok) {
       return {
@@ -10150,7 +11361,11 @@ export class WorldSim {
   restoreProgressionFromDb(
     db: DbLike,
     playerId: string,
+    own711Token?:object,
   ): { applied: boolean; level: number; exp: number; talent: number; reason: string } {
+    const selected=this.originalOwn711SelectedAssetTarget(db);
+    if(selected&&!this.originalOwn711PlayerRestoreCurrent(playerId,own711Token,'progression',undefined,db))
+      return {applied:false,level:this.levelOf(playerId),exp:this.progresses.get(playerId)?.exp??0,talent:0,reason:'selected-original-own-711-sealed-player-required'};
     const row = loadPlayerSnapshots(db, [playerId])[0];
     const cur = this.progresses.get(playerId);
     if (row === undefined) {
@@ -10174,6 +11389,8 @@ export class WorldSim {
     this.progresses.set(playerId, p);
     const derived = this.maxHpForLevel(playerId, p.level);
     if (derived !== null) this.syncMaxHp(playerId, derived);
+    if(selected&&!this.originalOwn711PlayerRestoreCurrent(playerId,own711Token,'progression',undefined,db))
+      throw Error('Original selected #711 sealed player progress lost its actual root');
     return {
       applied: true,
       level: p.level,
@@ -10202,6 +11419,7 @@ export class WorldSim {
     db: DbLike,
     playerId: string,
   ): { applied: boolean; dir: number; heldItemId: number | null; equipment: number; reason: string } {
+    if(this.originalOwn711SelectedAssetTarget(db))return {applied:false,dir:0,heldItemId:null,equipment:0,reason:'selected-original-own-711-no-legacy-player-runtime'};
     const row = loadPlayerSnapshots(db, [playerId])[0];
     if (row === undefined) {
       return { applied: false, dir: 0, heldItemId: null, equipment: 0, reason: 'no-row' };
@@ -10279,6 +11497,7 @@ export class WorldSim {
    *          `applied:false` 时**一字未改**,`reason` 说清为什么)。
    */
   resetWorld(opts: { seed: number; nowMs?: number }): WorldResetResult {
+    if(isOriginalOwn711WorldSelected(this))return {applied:false,seed:this.worldSeed,reason:'Original selected #711 has no reset authority',archive:null};
     const raw = opts === null || opts === undefined ? undefined : opts.seed;
     if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
       return {
@@ -10855,6 +12074,7 @@ export class WorldSim {
     for (const p of list) {
       if (!this.playerIds.has(p.id)) continue;
       const prof = this.profiles.get(p.id) ?? EMPTY_PROFILE;
+      const wearing = this.originalOwn711ProjectedWearing(p.id, prof.wearing);
       let m = pool.get(p.id);
       if (m === undefined) {
         m = {
@@ -10865,7 +12085,7 @@ export class WorldSim {
           facingDeg: 0,
           afk: p.afk,
           heldItem: prof.heldItem,
-          wearing: prof.wearing,
+          wearing,
           playingInstrument: false,
         };
         pool.set(p.id, m);
@@ -10875,7 +12095,7 @@ export class WorldSim {
         m.y = p.y;
         m.afk = p.afk;
         m.heldItem = prof.heldItem;
-        m.wearing = prof.wearing;
+        m.wearing = wearing;
       }
       mobs.push(m);
     }
@@ -11134,13 +12354,20 @@ export class WorldSim {
    */
   setMobPlayers(players: WorldPlayer[]): void {
     this.mobPlayers = players;
+    let projected: WorldPlayer[] | undefined;
     /* 把装备类字段收进权威档案。位置不在这里收 —— 它归 `physics.bodies`。 */
-    for (const p of players) {
+    for (const [index, p] of players.entries()) {
+      const own711Slot = readOriginalOwn711WorldSlot(this, p.id);
       this.profiles.set(p.id, {
-        wearing: Array.isArray(p.wearing) ? [...p.wearing] : [],
+        wearing: own711Slot === 'unselected' && Array.isArray(p.wearing) ? [...p.wearing] : [],
         heldItem: typeof p.heldItem === 'number' ? p.heldItem : 0,
       });
+      if (own711Slot !== 'unselected') {
+        projected ??= [...players];
+        projected[index] = { ...p, wearing: own711Slot === 711 ? [711] : [] };
+      }
     }
+    if (projected !== undefined) this.mobPlayers = projected;
   }
 
   /**
@@ -11152,22 +12379,25 @@ export class WorldSim {
    */
   setProfile(playerId: string, patch: Partial<PlayerProfile>): void {
     const cur = this.profiles.get(playerId) ?? EMPTY_PROFILE;
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
     this.profiles.set(playerId, {
-      wearing: patch.wearing !== undefined ? [...patch.wearing] : cur.wearing,
+      wearing: own711Slot === 'unselected' ? (patch.wearing !== undefined ? [...patch.wearing] : cur.wearing) : [],
       heldItem: patch.heldItem !== undefined ? patch.heldItem : cur.heldItem,
     });
     /* 同步到 AI 视图,免得生物看见的装备比战斗用的晚一帧。 */
     const inView = this.mobPlayers.find((p) => p.id === playerId);
     if (inView !== undefined) {
       const next = this.profiles.get(playerId)!;
-      inView.wearing = next.wearing;
+      inView.wearing = this.originalOwn711ProjectedWearing(playerId, next.wearing);
       inView.heldItem = next.heldItem;
     }
   }
 
   /** 某玩家的装备档案(只读;无记录返回空档案 —— 不返回 undefined,少一层可选链)。 */
   profileOf(playerId: string): PlayerProfile {
-    return this.profiles.get(playerId) ?? EMPTY_PROFILE;
+    const profile = this.profiles.get(playerId) ?? EMPTY_PROFILE;
+    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    return own711Slot === 'unselected' ? profile : { ...profile, wearing: own711Slot === 711 ? [711] : [] };
   }
 
   /**
@@ -11232,6 +12462,9 @@ export class WorldSim {
 
   /** 给生物 AI 的地面掉落物(供 `MobWorld.groundItems()` / `spawnItem`)。 */
   setGroundItems(items: GroundItem[]): void {
+    if(isOriginalOwn711WorldSelected(this)&&(this.originalOwn711Ground!==null||
+       this.mobGround.some(g=>groundItemId(g)===711||g.id===711)||items.some(g=>groundItemId(g)===711||g.id===711)))
+      throw Error('Original selected #711 has no ground-item fixture authority');
     this.mobGround = items;
   }
 
@@ -12222,7 +13455,7 @@ export class WorldSim {
       take: (x: number, y: number): Stack | null => {
         for (let i = this.mobGround.length - 1; i >= 0; i -= 1) {
           const g = this.mobGround[i]!;
-          if (g.x !== x || g.y !== y || g.count <= 0) continue;
+          if (g.x !== x || g.y !== y || g.count <= 0||this.originalOwn711PrivateGroundStack(g)) continue;
           /*
            * 不搬**成品料理** —— 只搬原料。
            *
@@ -12300,7 +13533,8 @@ export class WorldSim {
        * 越界返回 false:让出口处掉头/停住,而不是把货挤出世界。
        */
       drop: (x: number, y: number, item: Stack): boolean => {
-        if (x < 0 || y < 0 || x >= this.sizeCells || y >= this.sizeCells) return false;
+        if (x < 0 || y < 0 || x >= this.sizeCells || y >= this.sizeCells||
+            item.id===711&&isOriginalOwn711WorldSelected(this)) return false;
         this.mobGround.push({
           id: item.id, itemId: item.id, x, y, count: item.count,
         } as GroundItem);
@@ -13446,7 +14680,7 @@ export class WorldSim {
     const want = Math.max(0, Math.trunc(maxCount));
     for (let i = this.mobGround.length - 1; i >= 0 && moved < want; i -= 1) {
       const g = this.mobGround[i]!;
-      if (g.x !== x || g.y !== y || g.count <= 0) continue;
+      if (g.x !== x || g.y !== y || g.count <= 0||this.originalOwn711PrivateGroundStack(g)) continue;
       const take = Math.min(g.count, want - moved);
       const accepted = feedStation(k, groundItemId(g), take);
       if (accepted === 0) break;
@@ -13684,7 +14918,7 @@ export class WorldSim {
 
     for (let i = this.mobGround.length - 1; i >= 0; i -= 1) {
       const g = this.mobGround[i]!;
-      if (g.x !== x || g.y !== y || g.count <= 0) continue;
+      if (g.x !== x || g.y !== y || g.count <= 0||this.originalOwn711PrivateGroundStack(g)) continue;
       const okLoad = loadConveyor(st, { id: groundItemId(g), count: g.count });
       if (okLoad) {
         this.mobGround.splice(i, 1);
@@ -13695,6 +14929,13 @@ export class WorldSim {
     return false;
   }
 
+  /** Read-only provenance for a genuine SpawnWorld port born in this selected World. */
+  isActualOriginalOwn711SpawnWorldPort(port:SpawnWorld):boolean{
+    const root=originalOrdinaryPlayWriterWorld(this);
+    return originalOwn711SpawnPorts.get(port)===this&&!!root&&root.world===this&&isOriginalOwn711SelectedRaw(root.raw)&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)&&this.roomId==='play'&&this.sizeCells===512&&
+      this.collisionOn&&this.nativeObjAt!==null&&this.townCenterPos?.x===WORLD_CENTER&&this.townCenterPos?.y===WORLD_CENTER;
+  }
   /** 给 `SpawnWorld` 用的适配器,把 WorldGrid 的格查询转成刷怪层要的语义。 */
   private spawnWorld(originalCampGridCenter=false): SpawnWorld {
     const port:SpawnWorld = {
@@ -13737,6 +14978,9 @@ export class WorldSim {
           this.grid===grid&&grid.getChunk(cx,cy)===chunk&&chunk.cells[at]===packed;
       });
     }
+    originalOwn711SpawnPorts.set(port,this);
+    if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(port,this))
+      throw Error('Original selected #711 town protection source is unavailable');
     return port;
   }
 
@@ -15262,6 +16506,8 @@ export class WorldSim {
     reason?: string;
     applied?: { chunks: number; players: number; mobs: number; ground: number; fluid: number; seed: number; frame: number };
   } {
+    if(isOriginalOwn711WorldSelected(this))return {ok:false,code:RESTORE_FAIL.INTERNAL,
+      reason:'Original selected #711 has no generic restore authority'};
     /* 0 闸:纯读。意外抛错也归 `internal`,且此时**还没写过任何东西**。 */
     let gate: RestoreGate;
     try {

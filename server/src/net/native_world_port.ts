@@ -4,10 +4,12 @@
  */
 import type { WorldSaveHost } from './room.ts';
 import type { DbLike, PlayerSnapshotRow } from '../db/repo.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { WorldGrid } from '../world/grid.ts';
 import type { FluidField } from '../world/fluid.ts';
 import type { MobHost } from '../mobs/host.ts';
 import type { NativeMeadowWildlifeStamp } from '../sim/world_sim.ts';
+export type { OriginalOwn711WorldOffer } from '../sim/world_sim.ts';
 import type { DynamicBody } from '../../../shared/types/physics.ts';
 import type { TileFields } from '../../../shared/types/tile.ts';
 import type { OriginalValleyCrabRing } from '../../../shared/content/ordinary_valley_crab_pinch.ts';
@@ -48,6 +50,8 @@ export type NativeWorld = WorldSaveHost & NativeMaterial & RequiredNativeHost & 
   setCell(x: number, y: number, fields: Partial<TileFields>): void;
   itemUseKind(itemId: number): 'FEATHER' | 'BUBBLE' | 'DEVICE' | 'FOOD' | 'OFFERING' | null;
   ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean;
+  isActualOriginalOwn711WorldGround(raw: SqlConnection, actor: string, phase: 'idle' | 'active',
+    expected: 'absent' | 'dropped'): boolean;
   roomSystemsReplayBlocked(): {blocked: boolean; reason: string};
   captureOriginalNearNpcPlayerPlacement(actorId: string, x: number, y: number, itemId: number): (() => void) | undefined;
   captureNativeBasicWildlifeHit(actorId: string, mobId: string): Readonly<{
@@ -73,7 +77,8 @@ export type NativeWorldMethodKey =
   'advanceOriginalValleyCrabFrame' | 'alchemyForgePort' | 'applyPlayerMove' |
   'brewAtFurnace' | 'captureNativeBasicWildlifeHit' | 'captureOriginalNearNpcPlayerPlacement' |
   'carrySlotsOf' | 'exportPlayerSnapshots' | 'groundItemsNear' |
-  'hasOnlyOriginalV1ToastOven' | 'inventoryDetailOf' | 'itemUseKind' | 'materials' |
+  'hasOnlyOriginalV1ToastOven' | 'inventoryDetailOf' | 'isActualOriginalOwn711WorldGround' |
+  'itemUseKind' | 'materials' |
   'ordinaryAssetCommitUnknownFor' | 'placeBlock' | 'playerPosition' |
   'readOriginalNativeBoboAltarRangeRefusal' | 'readOriginalNativeBoboDuplicateOfferingRefusal' |
   'readOriginalNativeFeatherRangeRefusal' | 'readOriginalV1ToastOven' |
