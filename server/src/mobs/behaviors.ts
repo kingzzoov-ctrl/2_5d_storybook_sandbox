@@ -923,12 +923,22 @@ export class ScorpionAi extends BaseMobAi {
 
 export const GINGER_ESCAPE_SEC = 10.0;
 export const GINGER_CANDY = 128;
+const GINGER_ESCAPE_SPEED_MUL = 1.35;
 
 export class GingerImpAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
-    if (rt.mem.escaped) return [];
+    const fsm = rt.fsm;
+    const stockLiveGinger = this.constructor === GingerImpAi && this.tick === GingerImpAi.prototype.tick &&
+      rt.def === this.def && rt.def.id === 'mob_ginger_imp' && rt.alive &&
+      Number.isFinite(rt.hp) && rt.hp > 0 && fsm instanceof MobFsm && fsm.id === rt.id &&
+      fsm.tick === MobFsm.prototype.tick && fsm.noteOriginalGingerEscapeSpeed === MobFsm.prototype.noteOriginalGingerEscapeSpeed;
+    if (rt.mem.escaped) {
+      if (stockLiveGinger) fsm.noteOriginalGingerEscapeSpeed();
+      return [];
+    }
+    const escapeBefore = rt.mem.escapeTimer ?? GINGER_ESCAPE_SEC;
     rt.mem.escapeTimer = (rt.mem.escapeTimer ?? GINGER_ESCAPE_SEC) - dt;
-    rt.mem.speedMul = 1.35;
+    rt.mem.speedMul = GINGER_ESCAPE_SPEED_MUL;
     /* 边跑边掉满地糖果。 */
     rt.mem.candyT = (rt.mem.candyT ?? 0) + dt;
     if (rt.mem.candyT >= 1.0) {
@@ -945,6 +955,19 @@ export class GingerImpAi extends BaseMobAi {
     const p = this.nearest(rt, world);
     rt.mem.taunt = '你抓不到我';
     if (p) rt.fsm.flee = true;
+    if (stockLiveGinger && rt.fsm === fsm && rt.def === this.def) {
+      // 只认这次真计时推进的仍在逃逸活体。下拍须核同一活体的原剩余时间与真选中玩家。
+      if (rt.alive && Number.isFinite(rt.hp) && rt.hp > 0 && p && p.afk === false &&
+          Number.isFinite(p.x) && Number.isFinite(p.y) && typeof p.id === 'string' && p.id !== '' &&
+          (rt.mem.escaped === undefined || rt.mem.escaped === 0) && Number.isFinite(dt) && dt > 0 &&
+          Number.isFinite(escapeBefore) && escapeBefore > 0 && escapeBefore <= GINGER_ESCAPE_SEC &&
+          rt.mem.escapeTimer === escapeBefore - dt && rt.mem.escapeTimer > 0 && rt.mem.escapeTimer < escapeBefore &&
+          rt.mem.speedMul === GINGER_ESCAPE_SPEED_MUL) {
+        fsm.noteOriginalGingerEscapeSpeed(rt.mem.speedMul, rt.mem.escapeTimer, p.id);
+      } else {
+        fsm.noteOriginalGingerEscapeSpeed();
+      }
+    }
     return [];
   }
 
@@ -955,6 +978,11 @@ export class GingerImpAi extends BaseMobAi {
     rt.mem.escapeTimer = Math.min(GINGER_ESCAPE_SEC, (rt.mem.escapeTimer ?? 0) + 3.0);
     rt.mem.escaped = 0;
     rt.alive = true;
+    // 钩回改了原逃逸时钟，旧一拍移动证不跟新计时走。
+    if (rt.def === this.def && rt.def.id === 'mob_ginger_imp' && rt.fsm instanceof MobFsm &&
+        rt.fsm.noteOriginalGingerEscapeSpeed === MobFsm.prototype.noteOriginalGingerEscapeSpeed) {
+      rt.fsm.noteOriginalGingerEscapeSpeed();
+    }
     world.emit('ginger_hooked');
     return true;
   }
