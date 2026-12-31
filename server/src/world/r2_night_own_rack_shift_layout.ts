@@ -3,7 +3,7 @@
 import { BaseFluid, CHUNK_SIZE, Elevation, packTile, unpackTile, withField } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
-import type { R2NightOldAction } from '../quests/r2_original_night_rack_shift_story.ts';
+import type { NightOwnOperation as R2NightOldAction } from '../../../shared/types/r2_original_night_rack_shift_private_play.ts';
 import {
   KILN_EMPTY_SOCKET, KILN_NODES, KILN_PROBE_MARKS, KILN_SITES, NIGHT_KILN_CHAPTER, NIGHT_KILN_CONTENT, type KilnCell,
 } from './chapters/night_kiln_scene.ts';

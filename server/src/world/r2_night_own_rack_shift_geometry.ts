@@ -2,7 +2,7 @@
  * OBJ transitions only, never a chest or player-inventory operation. */
 import { BaseFluid, unpackTile } from '../../../shared/types/tile.ts';
 import { BodyState, RADIUS_PLAYER } from '../../../shared/types/physics.ts';
-import type { R2NightOldAction } from '../quests/r2_original_night_rack_shift_story.ts';
+import type { NightOwnOperation as R2NightOldAction } from '../../../shared/types/r2_original_night_rack_shift_private_play.ts';
 import {
   readOriginalNightOwnRackShiftFile, readOriginalNightOwnRackShiftWorldRoot,
   type OriginalNightOwnRackShiftFile,
