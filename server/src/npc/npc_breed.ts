@@ -1309,10 +1309,15 @@ export type OrdinaryNativeComponentStamp = Readonly<{
   seatGeneration: number | null; seatTransferAtMs: number | null;
 }>;
 type ComponentRow = Pick<NpcRow, 'npcId' | 'roomId' | 'stage' | 'parents' | 'state'>;
-function storedOrdinaryComponentSource(row: ComponentRow) {
+function storedOrdinaryComponentSource(row: ComponentRow, strictLookRead = false) {
   if (row.stage !== 'CHILD' && row.stage !== 'ADULT') return null;
   const state = row.state, breed = state.breed;
+  // The extra guard belongs only to the committed native read. Keep the
+  // original load-time marker/capture semantics used by the Agent and XP.
+  if (strictLookRead && Object.hasOwn(state, 'breed') && !isRecord(breed)) return null;
   if (isRecord(breed)) {
+    const explicitBirthMarker = strictLookRead && (Object.hasOwn(breed, 'nativeBirthV1') || Object.hasOwn(breed, 'bornAtMs'));
+    if (explicitBirthMarker && isRecord(state.life) && Object.hasOwn(state.life, 'nativePersonV1')) return null;
     const birth = parseForwardBirth(breed.nativeBirthV1, row.roomId);
     if (birth && birth.componentCandidates && birth.birthNpcId === row.npcId &&
         Number.isSafeInteger(birth.bornAtMs) && birth.bornAtMs >= 0 &&
@@ -1322,6 +1327,8 @@ function storedOrdinaryComponentSource(row: ComponentRow) {
         birthNpcId: birth.birthNpcId, bornAtMs: birth.bornAtMs,
         seatGeneration: null, seatTransferAtMs: null } satisfies OrdinaryNativeComponentStamp) };
     }
+    // An explicit damaged birth may not fall through to read as a seat.
+    if (explicitBirthMarker) return null;
   }
   // Only a genuine recorded birth of the current incoming person can
   // carry its old basis into an adult seat. An observed@ founder, a
@@ -1342,6 +1349,14 @@ function storedOrdinaryComponentSource(row: ComponentRow) {
       (rawPerson.predecessorPersonId !== undefined &&
         (!isForwardPersonId(rawPerson.predecessorPersonId) || rawPerson.predecessorPersonId === rawPerson.personId)) ||
       !mayArchiveBirthAt(birth, seatTransferAtMs, 'seat-transfer')) return null;
+  if (strictLookRead) {
+    // The real handOver writes the incoming birth's parent seats in order,
+    // removing only the receiving seat itself. This checks the stored row
+    // shape, not relatedness to whoever occupies those seats now.
+    const expectedTransferParents = birth.parents.map(p => p.seatId).filter(id => id !== row.npcId);
+    if (row.parents.length !== expectedTransferParents.length ||
+        expectedTransferParents.some((id, i) => id !== row.parents[i])) return null;
+  }
   return { birth, stamp: Object.freeze({ roomId: row.roomId, npcId: row.npcId,
     birthNpcId: birth.birthNpcId, bornAtMs: birth.bornAtMs,
     seatGeneration: life.generation, seatTransferAtMs } satisfies OrdinaryNativeComponentStamp) };
@@ -1373,8 +1388,10 @@ export function readOriginalOrdinaryComponentBasis(
     if (!idle()) return null;
     const schema = originalNativeRetireSchema(store, conn, stamp.roomId, false);
     if (schema === 'unknown') return null;
-    const version = conn.get('PRAGMA main.data_version', [])?.data_version;
-    if (typeof version !== 'number' || !Number.isSafeInteger(version)) return null;
+    const version = conn.get('PRAGMA main.data_version', [])?.data_version,
+      schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
+    if (typeof version !== 'number' || !Number.isSafeInteger(version) ||
+        typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return null;
     const cold = schema === 'current'
       ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
     const select = () => conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
@@ -1386,18 +1403,21 @@ export function readOriginalOrdinaryComponentBasis(
         row.stage !== stage || typeof row.state_json !== 'string' || typeof row.parents_json !== 'string') return null;
     const state: unknown = JSON.parse(row.state_json), parents: unknown = JSON.parse(row.parents_json);
     if (!isRecord(state) || !Array.isArray(parents) || !parents.every(p => typeof p === 'string')) return null;
-    const origin = storedOrdinaryComponentSource({ npcId: stamp.npcId, roomId: stamp.roomId, stage, parents, state });
+    const origin = storedOrdinaryComponentSource({ npcId: stamp.npcId, roomId: stamp.roomId, stage, parents, state }, true);
     if (!origin || !origin.birth.componentCandidates || !sameOrdinaryComponentStamp(origin.stamp, stamp)) return null;
-    if (stamp.seatTransferAtMs !== null) {
+    const transferSourceStillMatches = () => {
+      if (stamp.seatTransferAtMs === null) return true;
       const archived = readBornArchive(store, stamp.roomId, stamp.birthNpcId, stamp.seatTransferAtMs, 'idle');
-      if (archived.kind !== 'confirmed' || archived.exit !== 'seat-transfer' ||
-          archived.archivedAt !== stamp.seatTransferAtMs || !sameResidentBirth(archived.birth, origin.birth)) return null;
-    }
+      return archived.kind === 'confirmed' && archived.exit === 'seat-transfer' &&
+        archived.archivedAt === stamp.seatTransferAtMs && sameResidentBirth(archived.birth, origin.birth);
+    };
+    if (!transferSourceStillMatches()) return null;
     const last = select();
     if (!last || last.npc_id !== row.npc_id || last.room_id !== row.room_id || last.stage !== row.stage ||
-        last.state_json !== row.state_json || last.parents_json !== row.parents_json ||
+        last.state_json !== row.state_json || last.parents_json !== row.parents_json || !transferSourceStillMatches() ||
         originalNativeRetireSchema(store, conn, stamp.roomId, false) !== schema ||
-        conn.get('PRAGMA main.data_version', [])?.data_version !== version || !idle()) return null;
+        conn.get('PRAGMA main.data_version', [])?.data_version !== version ||
+        conn.get('PRAGMA main.schema_version', [])?.schema_version !== schemaVersion || !idle()) return null;
     return origin.birth.componentCandidates;
   } catch { return null; }
 }
@@ -1447,7 +1467,7 @@ export function readOriginalOrdinaryComponentFamilyBasis(
       try {
         const state: unknown = JSON.parse(row.state_json), parents: unknown = JSON.parse(row.parents_json);
         if (!isRecord(state) || !Array.isArray(parents) || !parents.every(p => typeof p === 'string')) return null;
-        return storedOrdinaryComponentSource({ npcId, roomId: stamp.roomId, stage: s, state, parents });
+        return storedOrdinaryComponentSource({ npcId, roomId: stamp.roomId, stage: s, state, parents }, true);
       } catch { return null; }
     };
     const sameRow = (a: Row, b: Row) => a === undefined ? b === undefined : !!b &&
