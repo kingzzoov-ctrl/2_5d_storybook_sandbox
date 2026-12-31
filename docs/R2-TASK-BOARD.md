@@ -90,7 +90,7 @@
 | 任务号 | 内容 | 状态 | 负责人 / 分支 | 独占路径 | 验收 | 更新时间 |
 | --- | --- | --- | --- | --- | --- | --- |
 | END-01 | 订正过期记录：覆盖台账、D-26 行号、README 哈希、缺口表 G1/G57/G58/G97/G104、G67 过时注释 | 待审 | root-29 / 9ffdeee0 及本次哈希订正 | docs/COVERAGE-MATRIX.md、DECISIONS.md、HANDOVER.md、GAME-VISION.md、WS-02-physics.md；G67 所涉注释（含 server/src/sim/world_sim.ts 里 groundItemsNear 上方一行） | WS-FND-143、175 全绿；103 只剩计数审计那项 | 12-31 18:49 |
-| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 待认领（部分已合入，待审） | — / 6016e260 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-31 18:49 |
+| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 进行中（面板标题与详情） | Codex / fix/end02-short-panel-titles | client/index.html、client/src/three/ui_binding.ts、client/src/ui/panel_layout.ts、client/src/ui/panel_hit.ts、对应判据与文档 | 基线 `601a7f06`，先核主线配方与派对标题，实拍及真机待集中验收 | 01-01 00:36 |
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
 | END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中 | root-29 子代理 / close/end05-20261231 | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts、scripts/play.ts（装配）；server/src/db/r2_original_orchard_private_file.ts（只改类型）；受影响测试（只补装配） | WS-07 全绿，判据不改 | 12-31 19:08 |
