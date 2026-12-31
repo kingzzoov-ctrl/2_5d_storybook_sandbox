@@ -93,7 +93,7 @@
 | END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 待认领（部分已合入，待审） | — / 6016e260 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-31 18:49 |
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
-| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 阻塞：与 END-08 一起定做法 | — | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts；server/src/db/r2_original_orchard_private_file.ts（只改类型） | WS-07 全绿，判据不改 | 12-31 19:04 |
+| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中 | root-29 子代理 / close/end05-20261231 | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts、scripts/play.ts（装配）；server/src/db/r2_original_orchard_private_file.ts（只改类型）；受影响测试（只补装配） | WS-07 全绿，判据不改 | 12-31 19:08 |
 | END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 进行中 | root-29 子代理 / 仓外脚本 | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-31 19:04 |
 | END-07 | 3 个零引用模块未登记（WS-FND-90、103、117、522 受影响） | 阻塞：等用户决定 | — | scripts/orphan-audit.ts | 三个都不是验证脚本，按现行口径不登记 | 12-30 09:22 |
 | END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 阻塞：等定方向（改代码还是登记） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 12-30 09:22 |
@@ -109,7 +109,7 @@
 - **END-02：** 930 为 8/8。未做：五个横屏尺寸的改后实拍；首领血条未查；居民对话框、配方详情、组队面板标题仍叠压（最后一项要动 `client/src/three/ui_binding.ts`）；真机。
 - **END-03：** 940 为 6/6，941、942 各 5/5。未做：390×844 实拍、类型检查（子代理那次超时）、判据审计复跑、真机。
 - **END-04：** 229 为 17/17，845 为 9/9；换回改前的 `world.ts`，845 为 7/9。复审要核：229 的参考模型加了 4 行，改前是否确实红、断言是否没动。
-- **END-05：** 没有仓库改动，WS-07 为 214/215。按它的去注释口径，`room.ts` 里 `WorldSim` 出现 122 次，其中 92 次是比对 `WorldSim.prototype` 上 28 个成员（运行时身份校验），另有 `instanceof` 3 次；`room.colyseus.ts` 为 0。两种做法都会改模块依赖边：（甲）`net` 声明端口、`world_sim.ts` 反向登记，现有测试不用补装配，但 `room.ts` 运行时拿到的仍是同一个类，只去掉了直接导入；（乙）按[执行手册](END-EXECUTION.md#end-05)由 `index.ts` 注入，不经 `index.ts` 建房的测试拿不到这项能力，要补装配（139 个测试文件引用房间模块，实际会红几个没有测过）。
+- **END-05：** 尚无仓库改动，WS-07 为 214/215。按它的去注释口径，`room.ts` 里 `WorldSim` 出现 122 次，其中 92 次比对 `WorldSim.prototype` 上 28 个成员（运行时身份校验），另有 `instanceof` 3 次；`room.colyseus.ts` 为 0。做法按[执行手册](END-EXECUTION.md#end-05)由装配入口注入。订正本节上一版：本项不增减目录级依赖边（`net`→`sim` 另有其他文件在用，`index`/`net`/`sim` 的环在 244 已登记），不用等 END-08。不经装配入口建房的测试会缺这项能力，只补装配，断言不动。
 - **END-06：** 没查到逐步截图或卡点清单。END-02（部分）、END-03 已合入，可以开走。
 - **END-11：** 521 为 11/11。「改坏面板实现仍会变红」本次没复核。
 
