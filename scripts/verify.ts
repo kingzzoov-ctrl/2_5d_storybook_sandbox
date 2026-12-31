@@ -24,7 +24,7 @@ import { FluidField } from '../server/src/world/fluid.ts';
 import { collectOpenItems, detectStale } from './backlog.ts';
 import { ENTRY_LOAD_EXEMPT } from './entry_load_exempt.ts';
 import { extractRelativeImports, findDynamicImports } from './imports.ts';
-import { shouldSkipDir, shouldSkipDirAtDepth } from './scan-scope.ts';
+import { shouldSkipDir, shouldSkipDirAtDepth, STATIC_CLI_IMPORT_ROOTS } from './scan-scope.ts';
 import {
   diffItemCounts, measureItemCounts, readItemBaseline, ITEMS_BASELINE_PATH,
 } from './items-baseline.ts';
@@ -1399,9 +1399,8 @@ function checkStrippable(): void {
 /**
  * 生产入口(`package.json` 里 `node xxx.ts` 形式的脚本)。
  *
- * 只认 **真的会启动服务/模拟** 的入口,不认工具脚本(`scripts/**`)——
- * 后者不是生产路径,把它们算作根会让几乎所有模块都「可达」,
- * 门禁随即失去意义。
+ * 只认 **真的会启动服务/模拟** 并沿用既有加载探针的应用入口,不把工具脚本(`scripts/**`)混入此表。
+ * 另有两个明示的真实 CLI 根只作静态导入分类，见 STATIC_CLI_IMPORT_ROOTS；绝不加载或执行它们。
  */
 const PROD_ENTRIES = [
   /* ── 阶段 3 端到端可跑入口(2026-11-13 task-69 补)──
@@ -2204,7 +2203,7 @@ function diffSetData(): { prodAll: string[]; reach: Set<string> } {
     };
     walk(ROOT, 0);
   }
-  if (__diffReach === null) __diffReach = reachableClosure(PROD_ENTRIES);
+  if (__diffReach === null) __diffReach = reachableWithStaticCli(PROD_ENTRIES);
   return { prodAll: __diffProdAll, reach: __diffReach };
 }
 
@@ -2255,8 +2254,7 @@ function isDiffSet(path: string): boolean {
   const target = resolve(ROOT, path);
   /* 两侧同一口径:提取用 `extractRelativeImports()`,解析用 `resolveImport()`
      —— 与 `reachableClosure()` 逐字相同(见上方长注释)。 */
-  const importers = prodAll
-    .map((f) => resolve(ROOT, f))
+  const importers = [...prodAll.map((f) => resolve(ROOT, f)), ...staticCliImporters()]
     .filter((abs) => abs !== target
       && diffSpecsOf(abs).some((spec) => resolveImport(abs, spec) === target));
   if (importers.length === 0) return false;              /* 无生产引用 ⇒ gate-only 型,不是差集 */
@@ -2503,12 +2501,12 @@ function extractCodeStateBlocks(text: string, keyword: 'import' | 'export'): { n
 }
 
 /** 从入口出发做 BFS,得到可达文件集合(绝对路径)。 */
-function reachableClosure(entries: string[]): Set<string> {
+function reachableClosure(entries: string[], admit?: (abs: string) => boolean): Set<string> {
   const seen = new Set<string>();
   const stack = entries.map((e) => resolve(ROOT, e)).filter((p) => existsSync(p));
   while (stack.length > 0) {
     const cur = stack.pop() as string;
-    if (seen.has(cur)) continue;
+    if (seen.has(cur) || (admit !== undefined && !admit(cur))) continue;
     seen.add(cur);
     for (const spec of extractRelativeImports(readFileSync(cur, 'utf8'))) {
       const dep = resolveImport(cur, spec);
@@ -2516,6 +2514,35 @@ function reachableClosure(entries: string[]): Set<string> {
     }
   }
   return seen;
+}
+
+/* 真实 CLI 仅读取源码做闭包，不加入 PROD_ENTRIES 或加载探针。
+ * 此补充限制在仓内已有生产范围与实际相对可达 scripts，不能用整个 scripts 目录充当生产。 */
+function staticCliRootIsFile(rel: string): boolean {
+  try { return statSync(resolve(ROOT, rel)).isFile(); } catch { return false; }
+}
+let cliStaticReach: Set<string> | null = null;
+function staticCliReachable(): Set<string> {
+  if (cliStaticReach === null) {
+    const outside = new Set<string>();
+    cliStaticReach = reachableClosure(STATIC_CLI_IMPORT_ROOTS.filter(staticCliRootIsFile), (abs) => {
+      const rel = relative(ROOT, abs).split(sep).join('/');
+      const admitted = /^(?:server\/src|client\/src|shared|scripts)\//.test(rel) && rel.endsWith('.ts')
+        && rel.split('/').slice(0, -1).every((part, depth) => !shouldSkipDirAtDepth(part, depth));
+      if (!admitted) outside.add(rel);
+      return admitted;
+    });
+    if (outside.size > 0) fail(`CLI 静态导入超出审计范围:${[...outside].sort().join(', ')}`);
+  }
+  return cliStaticReach;
+}
+function staticCliImporters(): string[] {
+  return [...staticCliReachable()].filter((abs) => relative(ROOT, abs).split(sep).join('/').startsWith('scripts/'));
+}
+function reachableWithStaticCli(entries: string[]): Set<string> {
+  const reach = reachableClosure(entries);
+  for (const abs of staticCliReachable()) reach.add(abs);
+  return reach;
 }
 
 /**
@@ -2798,7 +2825,7 @@ function checkReachability(): void {
   const prodAll: string[] = [];
   for (const d of prodDirs) prodAll.push(...walk(join(ROOT, d), ['.ts']));
 
-  const reach = reachableClosure(PROD_ENTRIES);
+  const reach = reachableWithStaticCli(PROD_ENTRIES);
   const relOf = (p: string): string => relative(ROOT, p).split(sep).join('/');
 
   const unreachable = prodAll
@@ -2811,7 +2838,8 @@ function checkReachability(): void {
   reachableProdFiles = new Set(prodAll.map(relOf).filter((r) => reach.has(resolve(ROOT, r))));
 
   const entries = PROD_ENTRIES.filter((e) => existsSync(join(ROOT, e)));
-  const missingEntries = PROD_ENTRIES.filter((e) => !existsSync(join(ROOT, e)));
+  const missingEntries = [...PROD_ENTRIES.filter((e) => !existsSync(join(ROOT, e))),
+    ...STATIC_CLI_IMPORT_ROOTS.filter((e) => !staticCliRootIsFile(e))];
 
   /* ── 客户端 HTML 入口与 PROD_ENTRIES 必须对得上 ──
      否则 HTML 改了 script 路径而入口没跟,整个客户端又会从闭包里掉出去
@@ -2939,7 +2967,7 @@ function checkReachability(): void {
   let demoOnlyCount = 0;
   if (entries.includes('server/src/sim/demo.ts')) {
     try {
-      const noDemo = reachableClosure(entries.filter((e) => e !== 'server/src/sim/demo.ts'));
+      const noDemo = reachableWithStaticCli(entries.filter((e) => e !== 'server/src/sim/demo.ts'));
       /* ⚠ 两个坑,都是我自己踩的:
        *
        * 坑 1:`reach` 是 **Set**,没有 `.filter`。上一版写成 `reach.filter(...)`
@@ -2975,11 +3003,12 @@ function checkReachability(): void {
     `        └─ 入口构成:server/src/net/room.colyseus.ts(真服务端)`
     + ` / client/src/main.ts(真客户端)`
     + ` / server/src/sim/demo.ts(**手动演示**,自述非测试非服务)`
+    + ` / 另有 CLI 静态根 ${STATIC_CLI_IMPORT_ROOTS.length} 个与实际脚本消费源 ${staticCliImporters().length} 个(不进入加载探针、不计生产文件)`
     + (demoOnlyCount >= 0
       ? `\n  i         └─ ⚠ 上列可达数里 **demo 独有 ${demoOnlyCount} 个**`
         + `(去掉 demo 入口就不可达 —— 占可达数的 `
         + `${(demoOnlyCount / Math.max(1, reachableProd) * 100).toFixed(1)}%)`
-        + `;「生产可达」是**三入口并集**,不等于「服务端/客户端运行时可达」`
+        + `;「生产可达」含应用入口及明示 CLI 的静态闭包,不等于「服务端/客户端运行时可达」`
       : '');
   const breakdown =
     /* ⚠️ 分母只说「欠账构成(N 条)」是**错的** —— 表里有非欠账条目。

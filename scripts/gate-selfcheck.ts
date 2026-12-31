@@ -902,6 +902,28 @@ const CASES: Case[] = [
       if (ENTRIES2.length === 0) {
         throw new Error('gate-selfcheck: 一个生产入口都不存在(闭包必然是空的,不许静默继续)');
       }
+      /* CLI 静态根另读唯一事实表，依旧不从 verify 借解析/闭包实现，也不加载 CLI。 */
+      const cliScopeSrc = readFileSync(join(ROOT2, 'scripts', 'scan-scope.ts'), 'utf8');
+      const cliAnchor = 'export const STATIC_CLI_IMPORT_ROOTS = Object.freeze([';
+      const cliAt = cliScopeSrc.indexOf(cliAnchor);
+      if (cliAt < 0) throw new Error('gate-selfcheck: 缺 CLI 静态根字面表');
+      const cliEnd = cliScopeSrc.indexOf('] as const);', cliAt + cliAnchor.length);
+      if (cliEnd < 0) throw new Error('gate-selfcheck: CLI 静态根字面表未闭合');
+      const cliBody = cliScopeSrc.slice(cliAt + cliAnchor.length, cliEnd)
+        .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const CLI_ENTRY_PATHS = [...cliBody.matchAll(/^\s*'([^']+)',?\s*$/gm)].map((m) => m[1]!);
+      const cliLiterals = [...cliBody.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+      if (CLI_ENTRY_PATHS.length === 0 || CLI_ENTRY_PATHS.length !== cliLiterals.length
+        || new Set(CLI_ENTRY_PATHS).size !== CLI_ENTRY_PATHS.length) {
+        throw new Error('gate-selfcheck: CLI 静态根解析失真或重复');
+      }
+      for (const entry of CLI_ENTRY_PATHS) {
+        const abs = resolve(ROOT2, entry);
+        if (!entry.startsWith('scripts/') || !existsSync(abs) || !statSync(abs).isFile()) {
+          throw new Error(`gate-selfcheck: CLI 静态入口非真实脚本文件:${entry}`);
+        }
+      }
+      console.log(`      · CLI 静态根(不加载):${CLI_ENTRY_PATHS.length} 个 — ${CLI_ENTRY_PATHS.join(', ')}`);
       /* 说明符 → 绝对路径。**与 `verify.ts:resolveImport()` 同一语义**
          (`./x` → `./x.ts` → `./x/index.ts`;非相对说明符一律 null),
          因为闭包与 importer 两侧都必须用它,否则「引用者全不可达」会依赖两侧的偏差。 */
@@ -916,19 +938,31 @@ const CASES: Case[] = [
         const idx = join(p, 'index.ts');
         return isFile2(idx) ? idx : null;
       };
-      const reach2 = new Set<string>();
-      {
-        const stack = [...ENTRIES2];
+      const walkReach2 = (entries: string[], cli = false): Set<string> => {
+        const seen = new Set<string>();
+        const stack = [...entries];
         while (stack.length > 0) {
           const cur = stack.pop() as string;
-          if (reach2.has(cur)) continue;
-          reach2.add(cur);
+          if (seen.has(cur)) continue;
+          if (cli) {
+            const rel = relative(ROOT2, cur).split(sep).join('/');
+            if (!/^(?:server\/src|client\/src|shared|scripts)\//.test(rel) || !rel.endsWith('.ts')
+              || !rel.split('/').slice(0, -1).every((part, depth) => !shouldSkipDirAtDepth(part, depth))) {
+              throw new Error(`gate-selfcheck: CLI 静态导入超出审计范围:${rel}`);
+            }
+          }
+          seen.add(cur);
           for (const spec of extractRelImports(readFileSync(cur, 'utf8'))) {
             const dep = resolveSpec2(cur, spec);
-            if (dep !== null && !reach2.has(dep)) stack.push(dep);
+            if (dep !== null && !seen.has(dep)) stack.push(dep);
           }
         }
-      }
+        return seen;
+      };
+      const reach2 = walkReach2(ENTRIES2);
+      const cliReach2 = walkReach2(CLI_ENTRY_PATHS.map((entry) => resolve(ROOT2, entry)), true);
+      for (const abs of cliReach2) reach2.add(abs);
+      const cliImporters2 = [...cliReach2].filter((abs) => relative(ROOT2, abs).split(sep).join('/').startsWith('scripts/'));
       const diffSetPaths: string[] = [];
       /* ⚠️ 遍历必须取 `e[1]`(捕获组里的**路径**),不能解构 `[rel]` ——
          那取的是 `e[0]`(整段匹配文本),于是 base 提取不到、importer 恒为 0
@@ -949,8 +983,7 @@ const CASES: Case[] = [
       for (const e of entries) {
         const rel = e[1]!;
         const target = resolve(ROOT2, rel);
-        const importers = prodAll2
-          .map((f) => resolve(ROOT2, f))
+        const importers = [...prodAll2.map((f) => resolve(ROOT2, f)), ...cliImporters2]
           .filter((abs) => abs !== target
             && extractRelImports(readFileSync(abs, 'utf8')).some((s) => resolveSpec2(abs, s) === target));
         if (importers.length > 0 && importers.every((abs) => !reach2.has(abs))) {
