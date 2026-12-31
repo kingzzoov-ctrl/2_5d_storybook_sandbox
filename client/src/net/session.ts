@@ -1415,14 +1415,19 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * (没有第二条连接逻辑,也就不可能出现"重连与首连行为不一致")。
    */
   function dial(): void {
+    let owner = socket;
   try {
     /* ★ WS-FND-167:换一条连接 ⇒ 上一条的"等 open / 等 welcome"定时器必须作废,
        否则它们会在**新**连接上开火,把一条正在握手的连接判成超时。 */
     clearTimeouts();
-    const previous = socket;
     setState('connecting');
-    if (state !== 'connecting' || socket !== previous) return;
+    if (state !== 'connecting' || socket !== owner) return;
     const sock = make(opts.url);
+    if (state !== 'connecting' || socket !== owner) {
+      if (socket !== sock) sock.close();
+      return;
+    }
+    owner = sock;
     let sawValleyCrabWelcome=false;
     socket = sock;
     const applyNpcFrame = npcFrameReceiverFor(sock);
@@ -1791,7 +1796,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
         }
       }) as never);
     } catch (e) {
-      setState('failed', (e as Error).message);
+      if (socket === owner && state === 'connecting') setState('failed', (e as Error).message);
     }
   }
 

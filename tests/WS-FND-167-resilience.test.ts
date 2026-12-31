@@ -402,6 +402,34 @@ async function backoffCases(): Promise<void> {
       eq(s.nextRetryAtMs, null);
     } finally { s.close(); }
   });
+
+  test('FND167-20 建连通知同步换线再抛错，旧拨号不能让新欢迎失效', () => {
+    const socks: FakeSock[] = [];
+    let replace = false;
+    const s = createSession({
+      url: 'ws://nested/ws', store: new ClientStateStore(),
+      makeSocket: () => { const socket = fakeSocket(); socks.push(socket); return socket as never; },
+      autoReconnectMs: 0, connectTimeoutMs: 0, handshakeTimeoutMs: 0,
+      events: {
+        onFrame: () => {},
+        onState: state => {
+          if (state !== 'connecting' || !replace) return;
+          replace = false;
+          s.reconnect();
+          socks[1]!.fire('open');
+          socks[1]!.fire('message', { data: welcomeText('winner') });
+          throw Error('old dial failed');
+        },
+      },
+    });
+    try {
+      replace = true;
+      s.reconnect();
+      eq(socks.length, 2);
+      eq(s.state, 'live');
+      eq(s.store.localPlayerId, 'winner');
+    } finally { s.close(); }
+  });
 }
 
 /* ═══════════════════ 3 启动兜底(index.html)═══════════════════ */
