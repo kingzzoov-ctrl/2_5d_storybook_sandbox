@@ -71,18 +71,20 @@
 
 ## END-07
 
-1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。基线 `a74f5f35`，静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。脚本目录不在该扫描范围。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
+1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。历史基线 `a74f5f35`，变更 CLI 分类前静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。当时脚本目录不在该扫描范围；本轮窄批见下。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
 2. 逐项核对下表的运行入口与测试引用。区分生产目录扫描、命令行装配、仅有判据三种情况。保留定义者、真实调用者、需要的权限及未具备的前提。
 
-| 模块 | 现有调用与缺口（基线 `4b96acc9`，仅源码） | 待决定 |
+| 模块 | 原调用证据与缺口（历史基线 `4b96acc9`，仅源码） | 处置方向（原选项及当前状态） |
 | --- | --- | --- |
-| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts#L257-L282)打开账号库并给 WebSocket 验证传入账号服务；[账号工具](../scripts/play-accounts.ts#L24-L60)用于邀请码、封禁与重置口令；[920](../tests/WS-FND-920-play-accounts.test.ts)是另一个测试引用。两个真实命令入口都在现有生产目录扫描之外。 | 建议将真实 CLI 单列为静态消费入口，让直接引用和传递可达性共用同一名单。不把整个 `scripts/` 算成生产，也不将 CLI 加入会实际导入模块的探针。 |
+| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts#L257-L282)打开账号库并给 WebSocket 验证传入账号服务；[账号工具](../scripts/play-accounts.ts#L24-L60)用于邀请码、封禁与重置口令；[920](../tests/WS-FND-920-play-accounts.test.ts)是另一个测试引用。两个真实命令入口此前都在生产目录扫描之外。 | 原建议已按下述窄批落实：真实 CLI 单列为静态消费入口，让直接引用和传递可达性共用同一名单。不把整个 `scripts/` 算成生产，也不将 CLI 加入会实际导入模块的探针。 |
 | [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts)引用纯结算决策；普通炉仍走[既有取回](../server/src/net/actions/use_alchemy_furnace.ts#L998-L1032)，从[内存邮箱](../server/src/alchemy/forge_jobs.ts#L161-L166)取走结果后结算，不是新方案的同档订单及可回读凭据。 | 保留为未接入候选。若另批接线，先绑定同档同世代本人、订单及实包版本，用原生写者一次提交订单、扣发及收据。超时不当作已付或未付，不只接付款。 |
 | [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts)引用只读分类；[现有面板](../client/src/ui/alchemy_panel.ts)读取旧炉回执，未接真实订单与持久状态来证明未付候选、付款、释放预约或退款。 | 保留为未接入候选。若另批展示，先验证当前查看者并读取同一真实订单的已审候选和持久收据。旧模板及已知配方不改，不展示原始供应商输出。 |
 
-上述是静态证据和选项，不是审计通过、炼金接入或运行验证。三项不要合并处理：账号是扫描口径差异，炼金两项是真实的生产接线缺口。
+上述是静态证据和分开的处置方向，不是审计通过、炼金接入或运行验证。三项不要合并处理：账号的扫描口径差异已源码纠正，炼金两项是真实的生产接线缺口。
 
-3. 口径确定后才按所选方案调整。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
+3. 已按下述窄批调整，验收仍须按原规则。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
+
+**01-01 01:37:53（UTC+8）｜[#1304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1304) `c7098f10`：** 用户仅批准「CLI 静态分类与过时断言」。[唯一 CLI 根字面表](../scripts/scan-scope.ts)仅列 `scripts/play.ts` 与 `scripts/play-accounts.ts`；[可达验证](../scripts/verify.ts)、[直接零引用审计](../scripts/orphan-audit.ts)、独立[自校镜像](../scripts/gate-selfcheck.ts)分别只读实际相对导入，不全扫 scripts、不加载或执行 CLI，保持原五应用根加载探针、严格模式与可达白名单44条。静态可达317/505→321/505；184不可达内44已列、140未登记（源推算非门禁实测）。GM 服务原真实 CLI 调用使零引用登记44→43，与可达白名单不同；文件、调用和权限不删，[522-5](../tests/WS-FND-522-npc-panel-reachable.test.ts)仅纠正过期死文件断言，要求文件仍在且审计给实际 `scripts/play.ts` → `gm_server.ts` 消费边。两个炼金纯模块仍未接真实订单/持久收据，不登记、不放宽原规则，普通炉仍旧。实际六文件经 `end02_x_0101` 与 `g65_docs_x_0101` 独立源码静审；未执行 CLI、原门禁、测试或构建，不称全部通过。
 
 ## END-08
 
