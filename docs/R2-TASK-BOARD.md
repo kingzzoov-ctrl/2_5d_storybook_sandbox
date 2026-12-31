@@ -131,7 +131,7 @@ G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉�
 
 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
 
-G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 接 cross_review 发现的按住后换包误丢及空瓶绕过确认。基线 `ec4ea443`，只改 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
+G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 接 cross_review 发现的按住后换包误丢及空瓶绕过确认。基线 `ec4ea443`，另认领 END-02 已交还的 `client/index.html` 快捷栏右侧丢下位置，配套 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
 
 ## 当前六路认领
 
