@@ -131,7 +131,9 @@ G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉�
 
 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，已合 [#1289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1289) `919a2dd7`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
 
-G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回调中的重连](WS-12-client-net-wiring.md#断线回调中的重连)。visit_review 通过 `b32bab3d`，session_review 复审至 `a1080c72`，仅静审，未跑测试。基线 `919a2dd7`，限 `client/src/net/session.ts`、167 判据和对应文档，保留 END-03 等各组认领。
+G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回调中的重连](WS-12-client-net-wiring.md#断线回调中的重连)。visit_review 通过 `b32bab3d`，session_review 复审至 `a1080c72`，已合 [#1291](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1291) `2370b21a`，仅静审，未跑测试。基线 `919a2dd7`，限 `client/src/net/session.ts`、167 判据和对应文档，保留 END-03 等各组认领。
+
+G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 交[触屏丢下的按下与松开](WS-12-client-net-wiring.md#触屏丢下的按下与松开)。cross_review 在原 END-03 中查到换包误丢、绕过确认和遮盖，复核至 `8c4b659a` 通过。bench_review 发现隐式捕获下的滑出误丢，修正后复审至 `dfd80607` 通过。补 942-2、11 的钮内滑动及副键反例。未运行测试。基线 `ec4ea443`，另认领 END-02 已交还的 `client/index.html` 快捷栏右侧丢下位置，配套 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
 
 G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` 认领同字通知与本人攻击反馈重显。基线 `ec4ea443`，依据 `c7d0d8e3` 释放 END-03 后仅改 `client/src/main.ts` 飘字、`client/src/ui/game_hud.ts` 飘字、235/239/278/501 判据及对应文档。END-05、06 仍归原组。
 

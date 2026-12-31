@@ -94,15 +94,35 @@
       max-height: max(120px, calc(100vh - 452px)) !important;
     }
   }
+  /* 窄屏的提示不能覆盖可点的丢下钮。左边 8px，右边留 140 + 56 + 8px。 */
+  @media (pointer: coarse) and (max-width: 479px) {
+    #touch_notice {
+      max-width: calc(100vw - 212px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+    }
+  }
+  /* 丢下单独占快捷栏右侧 48px，避开窄横屏的拆除和矮横屏的炼金。
+     常规高度与上方拆除相隔 6px。270px 高时保留两个 44px 触点。 */
+  @media (pointer: coarse) and (min-width: 480px) {
+    #touch_actions > [data-touch-action="drop"] {
+      right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+      bottom: 10px !important; width: 48px !important; height: 48px !important;
+    }
+  }
+  @media (pointer: coarse) and (min-width: 480px) and (max-height: 291px) {
+    #gh_dismantle { height: 44px !important; }
+    #touch_actions > [data-touch-action="drop"] { bottom: 1px !important; height: 44px !important; }
+  }
   /* 宽触屏：拆除放在采集下方（竖向差 4px）。给它的 48px 及右侧安全区单独留列，
      快捷栏能居中就居中，放不下才左移或收紧格间距；两者的触区至少横隔 8px。 */
   @media (pointer: coarse) and (min-width: 560px) {
+    #gh_dismantle { bottom: 64px !important; }
+  }
+  @media (pointer: coarse) and (min-width: 480px) {
     #gamehud {
       --hud-left-safe: calc(8px + env(safe-area-inset-left, 0px));
       --hud-dismantle-lane: calc(68px + env(safe-area-inset-right, 0px));
       --hud-hotbar-width: min(410px, calc(100vw - var(--hud-left-safe) - var(--hud-dismantle-lane)));
     }
-    #gh_dismantle { bottom: 64px !important; }
     #gh_hotbar {
       width: var(--hud-hotbar-width);
       left: clamp(calc(var(--hud-left-safe) + var(--hud-hotbar-width) / 2), 50%,
