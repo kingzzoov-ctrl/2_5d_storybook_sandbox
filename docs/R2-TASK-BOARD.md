@@ -117,6 +117,8 @@ G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉�
 
 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) · 12-31 10:48（UTC+8） · Codex 在 `fix/que03-original-board-lots` 交[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)。cold_review、water_review 通过 `7dd5ac8a`，同步 `cc0a7e85` 后 bench_review 通过 `b783e740` 和补强回滚判据 `7e719e7b`。仅静审，未运行测试。基线 `e472c080`，限 `db/r2_creek_workshop_supply.ts`、`sim/r2_creek_repair_room.ts`、923 判据和对应文档。保留私滤架、河狸、邮务、场景装配和其他组共享源。
 
+[R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
+
 ## 当前六路认领
 
 **12-31 15:08（UTC+8）｜实际主干 [#1286](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1286) `28326f8c`：** 原悬赏 V1.1 和七文档已独立源码复核并实合，#1271–1286 共16次独立已合。15:00 五路继续实际源只读核玩家主线、普通地图引路、NPC日常、战斗成长及生产闭环：本轮无不越权的可独立施工叶。关键真实接力缺口已写对应细化卡：普通设备安装、真站实例/持货/冷存与原炉出货；同字真事件 HUD 去重；热出生成年故障保护；河原地方/正式章及潮盐两槽原证区分。前两项需当前 END03/04/05 共享接线，热成年需原范围单独裁定；无新增写权、真实章、交通/入口，不重开中止操作。保11 END，58编号9勾另3未勾，普通R2 0/9。不占 Work/Codex，不测试、构建、启用、美术或部署。

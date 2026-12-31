@@ -45,7 +45,9 @@ export function buildSugarTideDualGaugeAuthorScene() {
   const cells = [...base.tiles];
   const initialAmounts = new Array<number>(cells.length).fill(0);
   const unseenTray = new Set(SHOAL_WET_CELLS.map(i));
-  if (unseenTray.size !== 9 || base.initialWater.length !== 9 || !unseenTray.has(i(lowTray.sample))) {
+  // Capture the original count before delete() changes the set.
+  const originalTraySize = unseenTray.size;
+  if (originalTraySize !== 9 || base.initialWater.length !== 9 || !unseenTray.has(i(lowTray.sample))) {
     throw new Error('Expected the one original nine-cell training tray');
   }
   for (const { at, amount, base: kind } of base.initialWater) {
