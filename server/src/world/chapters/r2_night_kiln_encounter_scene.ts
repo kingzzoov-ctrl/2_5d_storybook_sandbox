@@ -1,7 +1,6 @@
 /** Night Kiln's optional combat underlay; never a replacement for the sealed room. */
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
 import { canEnter } from '../../../../shared/world/passable.ts';
-import type { MobCamp } from '../../mobs/camps.ts';
 import { buildNightKilnMaintenanceAuthorScene, KILN_ARCHIVE_EXIT, NIGHT_KILN_MAINTENANCE_AUTHOR_MAP } from './kiln_archive_case_scene.ts';
 import { KILN_NODES, type KilnCell } from './night_kiln_scene.ts';
 import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
@@ -41,15 +40,29 @@ export const NIGHT_KILN_WILD_SPECIES = Object.freeze([
 ] as const);
 export type NightKilnWildSpecies = typeof NIGHT_KILN_WILD_SPECIES[number];
 
-function camp(key: string, tier: MobCamp['tier'], species: NightKilnWildSpecies,
-  home: KilnCell, leash: number, cells: readonly KilnCell[]): Readonly<MobCamp> {
+/** Scene data has the same structural camp contract; the native host consumes it at assembly. */
+type AuthoredNightKilnCamp = {
+  id: string;
+  tier: 0 | 1 | 2;
+  region: string;
+  biome: string;
+  x: number;
+  y: number;
+  radius: number;
+  leash: number;
+  roster: readonly { mobId: string; count: number }[];
+  cells: readonly (readonly [number, number])[];
+};
+
+function camp(key: string, tier: AuthoredNightKilnCamp['tier'], species: NightKilnWildSpecies,
+  home: KilnCell, leash: number, cells: readonly KilnCell[]): Readonly<AuthoredNightKilnCamp> {
   return Object.freeze({
     id: 'camp_night_kiln_west_' + key, region: 'night-kiln', biome: NIGHT_KILN_ENCOUNTER_BIOME,
     tier, x: home[0] + .5, y: home[1] + .5, radius: 1, leash,
     cells: Object.freeze(cells.slice()), roster: Object.freeze([Object.freeze({ mobId: species, count: 1 })]),
   });
 }
-export const NIGHT_KILN_WEST_CAMPS: readonly Readonly<MobCamp>[] = Object.freeze([
+export const NIGHT_KILN_WEST_CAMPS: readonly Readonly<AuthoredNightKilnCamp>[] = Object.freeze([
   camp('lamp', 0, 'mob_glow_frog', cell(52, 22), 2, [cell(51, 22), cell(52, 22), cell(53, 22)]),
   camp('echo', 1, 'mob_bat_sonic', cell(50, 17), 2.5, [cell(49, 17), cell(50, 17), cell(51, 17)]),
   camp('shell', 2, 'mob_beetle_crystal', cell(54, 18), 2.5, [cell(53, 18), cell(54, 18), cell(55, 18)]),
