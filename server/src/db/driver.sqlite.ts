@@ -48,6 +48,7 @@ import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/origina
 import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readOriginalNightOwnRackShiftOwner,type OriginalNightOwnRackShiftOwner } from '../auth/r2_original_night_rack_shift_owner.ts';
 import { readOriginalCloudOwnEmptyKitOwner,type OriginalCloudOwnEmptyKitOwner } from '../auth/r2_original_cloud_empty_kit_owner.ts';
 import { readOriginalSaltOwnBeaconOwner,type OriginalSaltOwnBeaconOwner } from '../auth/r2_original_salt_beacon_owner.ts';
 import { isActualOriginalOwn711NativeMount,originalOwn711NativeMountedWorld,originalOwn711NativeMountedRoom } from '../net/original_ordinary_play_writer_mount.ts';
@@ -159,6 +160,10 @@ const privateOriginalOrchardNativeRoots=new WeakSet<SqlConnection>();
 const originalOwn711SelectedRaws=new WeakSet<SqlConnection>();
 /** Identity only, not permission to open or act in the selected file. */
 export const isOriginalOrchardPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalOrchardNativeRoots.has(raw);
+const privateOriginalNightOwnRackShiftNativeRoots=new WeakSet<SqlConnection>();
+/** Genuine adapter identity only, never credential or action authority. */
+export const isOriginalNightOwnRackShiftPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalNightOwnRackShiftNativeRoots.has(raw);
+const privateOriginalNightOwnRackShiftOpenFiles=new Map<string,object>();
 const privateOriginalCloudOwnEmptyKitNativeRoots=new WeakSet<SqlConnection>();
 /** Genuine adapter identity only, never credential or action authority. */
 export const isOriginalCloudOwnEmptyKitPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalCloudOwnEmptyKitNativeRoots.has(raw);
@@ -190,7 +195,8 @@ export class SqliteDb implements DbLike {
         'PRAGMA cache_size = -16000',
       ]) this.conn.exec(pragma);
     } else if(!privateOriginalOrchardNativeRoots.has(this.conn)&&!originalOwn711SelectedRaws.has(this.conn)&&
-        !privateOriginalSaltOwnBeaconNativeRoots.has(this.conn)&&!privateOriginalCloudOwnEmptyKitNativeRoots.has(this.conn)) {
+        !privateOriginalSaltOwnBeaconNativeRoots.has(this.conn)&&!privateOriginalCloudOwnEmptyKitNativeRoots.has(this.conn)&&
+        !privateOriginalNightOwnRackShiftNativeRoots.has(this.conn)) {
       for (const p of RECOMMENDED_PRAGMAS) this.conn.exec(p);
     }
   }
@@ -492,11 +498,13 @@ const originalFormalNativePhaseMode=Symbol('original formal owner native phase')
 const originalCreekPairNativePhaseMode=Symbol('original Creek pair native phase');
 const originalOrchardChapterNativePhaseMode=Symbol('original Orchard personal chapter native phase');
 const originalCreekKilnSouthNativePhaseMode=Symbol('original Creek Kiln South first loop native phase');
+const originalNightOwnRackShiftNativePhaseMode=Symbol('original selected solo Night Kiln rack shift native phase');
 const originalCloudOwnEmptyKitNativePhaseMode=Symbol('original selected solo Cloud empty kit native phase');
 const originalSaltOwnBeaconNativePhaseMode=Symbol('original selected solo Salt beacon native phase');
 type OriginalNativePhaseMode=typeof originalOrdinaryPlayAdapterMode|typeof originalFormalNativePhaseMode|
   typeof originalCreekPairNativePhaseMode|typeof originalOrchardChapterNativePhaseMode|typeof originalCreekKilnSouthNativePhaseMode|
-  typeof originalOwn711NativePhaseMode|typeof originalSaltOwnBeaconNativePhaseMode|typeof originalCloudOwnEmptyKitNativePhaseMode;
+  typeof originalOwn711NativePhaseMode|typeof originalSaltOwnBeaconNativePhaseMode|typeof originalCloudOwnEmptyKitNativePhaseMode|
+  typeof originalNightOwnRackShiftNativePhaseMode;
 type OriginalOrdinaryAdapterControl={
   held:boolean;protected:boolean;ownPath:(()=>boolean)|null;nativePhase(active:boolean):boolean;protect():boolean;
 };
@@ -514,6 +522,7 @@ const originalCreekPairNativePhaseControls=new WeakMap<SqlConnection,OriginalOrd
 const originalOrchardChapterNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 // Only the existing independently selected #886 fresh allocation.
 const originalCreekKilnSouthNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
+const originalNightOwnRackShiftNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalCloudOwnEmptyKitNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalSaltOwnBeaconNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const ordinaryRootSqliteActions=[
@@ -628,7 +637,8 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
   const own711PhaseSelected=selected===originalOwn711NativePhaseMode;
   const saltOwnBeaconPhaseSelected=selected===originalSaltOwnBeaconNativePhaseMode;
   const cloudOwnEmptyKitPhaseSelected=selected===originalCloudOwnEmptyKitNativePhaseMode;
-  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected||orchardChapterPhaseSelected||creekKilnSouthPhaseSelected||own711PhaseSelected||saltOwnBeaconPhaseSelected||cloudOwnEmptyKitPhaseSelected;
+  const nightOwnRackShiftPhaseSelected=selected===originalNightOwnRackShiftNativePhaseMode;
+  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected||orchardChapterPhaseSelected||creekKilnSouthPhaseSelected||own711PhaseSelected||saltOwnBeaconPhaseSelected||cloudOwnEmptyKitPhaseSelected||nightOwnRackShiftPhaseSelected;
   let own711MarkerDepth=0,own711TerminalReadOnly=false;
   const selectedNativeGetter=requiresRealSelfOpenedPhase?Object.getOwnPropertyDescriptor(db,'isTransaction')?.get:undefined;
   const nativePhase=():boolean|undefined=>{
@@ -841,6 +851,7 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
     else if(creekPairPhaseSelected)originalCreekPairNativePhaseControls.set(connection,ordinary);
     else if(orchardChapterPhaseSelected)originalOrchardChapterNativePhaseControls.set(connection,ordinary);
     else if(creekKilnSouthPhaseSelected)originalCreekKilnSouthNativePhaseControls.set(connection,ordinary);
+    else if(nightOwnRackShiftPhaseSelected)originalNightOwnRackShiftNativePhaseControls.set(connection,ordinary);
     else if(cloudOwnEmptyKitPhaseSelected)originalCloudOwnEmptyKitNativePhaseControls.set(connection,ordinary);
     else if(saltOwnBeaconPhaseSelected)originalSaltOwnBeaconNativePhaseControls.set(connection,ordinary);
     else if(own711PhaseSelected){
@@ -915,6 +926,7 @@ function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNative
  * Reading a tag is never evidence that a private file can be resumed. */
 export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
 export const R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER='r2_original_orchard_own_local_file_v1';
+export const R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER='r2_original_night_rack_shift_file_v1';
 export const R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER='r2_original_cloud_own_empty_kit_file_v1';
 export const R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER='r2_original_salt_own_beacon_file_v1';
 const originalFormalFileMarker='r2_formal_original_file_owner_v1';
@@ -934,9 +946,10 @@ const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,
   R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,
   R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,
+  R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER,
 ]);
 const R2_PRIVATE_REGIONAL_LOOKUP=
-  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) LIMIT 1';
+  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) LIMIT 1';
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
 const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
@@ -948,7 +961,8 @@ export function assertOrdinaryR2RegionalDb(db:unknown):void{
   const raw=SqliteDb.prototype.connection.call(db);
   if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||k8T1DryRaw.has(raw)||
       privateOriginalOrchardNativeRoots.has(raw)||privateOriginalSaltOwnBeaconNativeRoots.has(raw)||
-      privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw)||
+      privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||privateOriginalNightOwnRackShiftNativeRoots.has(raw)||
+      mustHoldOriginalOrdinaryPlayOutsideService(raw)||
       raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
 }
@@ -1438,11 +1452,12 @@ export function pinClaimedOriginalFormalLowlandsScope(raw:SqlConnection,scope:Or
  * catalog still excludes this one uninstalled format. Unreadable is not old. */
 export function mustHoldOriginalFormalLowlandsOutsideService(raw:SqlConnection):boolean {
   if(formalOriginalRaw.has(raw)||privateOriginalOrchardNativeRoots.has(raw)||privateOriginalSaltOwnBeaconNativeRoots.has(raw)||
-     privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
+     privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||privateOriginalNightOwnRackShiftNativeRoots.has(raw)||
+     mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
   try{
-    return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?,?) LIMIT 1',
-      [originalFormalFileMarker,originalFormalD2FileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,
-        originalFormalFileMarker,originalFormalD2FileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER])!==undefined;
+    return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?,?,?) LIMIT 1',
+      [originalFormalFileMarker,originalFormalD2FileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER,
+        originalFormalFileMarker,originalFormalD2FileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER])!==undefined;
   }catch{return true;}
 }
 
@@ -2913,6 +2928,159 @@ export function openOriginalCloudOwnEmptyKitNativeRoot(input:Readonly<{
   }catch(error){
     if(native===null){if(privateOriginalCloudOwnEmptyKitOpenFiles.get(physicalKey)===lease)
       privateOriginalCloudOwnEmptyKitOpenFiles.delete(physicalKey);}
+    else try{close();}catch{/* Preserve the native refusal and physical claim. */}
+    throw error;
+  }
+}
+
+/** Exact native physical file for the explicitly selected original solo Night Kiln
+ * empty kit. An authentic existing owner preflight is required before I/O.
+ * The dedicated File assembles no room or consumer here. */
+export function openOriginalNightOwnRackShiftNativeRoot(input:Readonly<{
+    path:string;mode:'create'|'reopen';owner:OriginalNightOwnRackShiftOwner;installation:string;
+    readSelectedTerminal:(schema:readonly Row[],regional:readonly Row[],terminal:readonly Row[],
+      physical:Readonly<{device:string;inode:string}>)=>boolean;
+  }>) {
+  const {path:file,mode,readSelectedTerminal,owner,installation}=input;
+  const source=readOriginalNightOwnRackShiftOwner(owner);
+  const uuid=(x:unknown):x is string=>typeof x==='string'&&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(x)?.[0]===x;
+  if(!source||!uuid(installation))throw Error('Missing authentic original Night Kiln rack shift owner preflight');
+  const owned=()=>readOriginalNightOwnRackShiftOwner(owner)===source;
+  if(process.platform==='win32'||typeof process.getuid!=='function'||!isAbsolute(file)||
+     basename(file)!=='night-own-rack-shift.sqlite'||(mode!=='create'&&mode!=='reopen'))
+    throw Error('Explicit owner-only Night Kiln rack shift native file required');
+  const parent=realpathSync(dirname(file));
+  if(join(parent,basename(file))!==file||pathToFileURL(file).hostname!=='')
+    throw Error('The selected Night Kiln rack shift file must be a canonical local path');
+  const dir=lstatSync(parent,{bigint:true});
+  const uid=BigInt(process.getuid());
+  if(!dir.isDirectory()||dir.ino===0n||dir.uid!==uid||(dir.mode&0o077n)!==0n)
+    throw Error('Night Kiln rack shift requires an owner-only native save directory');
+  if(!owned())throw Error('The selected Night Kiln rack shift owner changed before native file acquisition');
+  if(mode==='create')closeSync(openSync(file,'wx',0o600));
+  const f=lstatSync(file,{bigint:true});
+  function samePath(){
+    try{
+      const d=lstatSync(parent,{bigint:true}),now=lstatSync(file,{bigint:true});
+      return d.isDirectory()&&d.dev===dir.dev&&d.ino===dir.ino&&d.uid===uid&&(d.mode&0o077n)===0n&&
+        now.isFile()&&now.ino!==0n&&now.dev===f.dev&&now.ino===f.ino&&now.nlink===1n&&now.uid===uid&&
+        (now.mode&0o077n)===0n&&realpathSync(file)===file;
+    }catch{return false;}
+  }
+  const sidecarsAbsent=()=>['-wal','-shm','-journal'].every(s=>lstatSync(file+s,{throwIfNoEntry:false})===undefined);
+  const physical=Object.freeze({device:String(f.dev),inode:String(f.ino)});
+  const node=process.getBuiltinModule('node:sqlite') as unknown as {
+    DatabaseSync:new(path:string,opts?:{open?:boolean;readOnly?:boolean})=>NodeSqliteDb;
+  }|undefined;
+  const [major,minor]=process.versions.node.split('.').map(Number);
+  if(!node||!((major===22&&minor>=16)||major>=24)||!samePath()||!sidecarsAbsent()||
+      (mode==='create'?f.size!==0n:f.size===0n))
+    throw Error('Cannot verify the selected Night Kiln rack shift file before SQLite access');
+  const url=(access:'rw'|'ro')=>{const u=pathToFileURL(file);u.searchParams.set('mode',access);return u.href;};
+  function mainOnly(raw:SqlConnection){
+    if(!samePath())return false;
+    const roots=raw.all('PRAGMA database_list',[]);
+    return roots.filter(v=>v.seq===0&&v.name==='main'&&v.file===file).length===1&&
+      roots.every(v=>v.seq===0&&v.name==='main'||v.seq===1&&v.name==='temp'&&v.file==='')&&
+      raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+  }
+  function isSelectedTerminal(raw:SqlConnection){
+    if(!mainOnly(raw)||originalOrdinaryPlayTagSeen(raw)||raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete')return false;
+    // Refuse other registered private formats before opening the file writable.
+    const foreign=[V1_SWORD_SAVE_MARKER,...R2_PRIVATE_REGIONAL_MARKERS.filter(n=>
+      n!==R2_PRIVATE_REGIONAL_WORKSHOP_MARKER&&n!==R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER)];
+    const marks=foreign.map(()=>'?').join(',');
+    if(raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+marks+') OR tbl_name COLLATE NOCASE IN ('+marks+') LIMIT 1',
+      [...foreign,...foreign])!==undefined)return false;
+    const markers=[R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER];
+    const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
+      'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[...markers,...markers]);
+    if(schema.length!==2||!markers.every(n=>schema.some(r=>r.name===n&&r.tbl_name===n&&r.type==='table')))return false;
+    const regional=raw.all('SELECT * FROM main.'+markers[0]+' LIMIT 2',[]);
+    const terminal=raw.all('SELECT * FROM main.'+markers[1]+' LIMIT 2',[]);
+    if(!source)return false;
+    const a=regional[0],v=terminal[0];
+    // This independent adapter gate must not borrow identity from the
+    // higher whole-cut verifier callback. Check the actual same physical
+    // edition, exact selected installation, entitled owner/domain and
+    // verified terminal image before and after the writable open.
+    if(!owned()||regional.length!==1||a?.singleton!==1||a.map_version!==source.edition||
+       terminal.length!==1||!v||v.slot!==1||v.state!=='terminal'||v.edition!==source.edition||
+       v.installation!==installation||v.owner_id!==source.ownerId||v.room_id!==source.roomId||
+       v.world_save!==source.worldSaveId||v.save_epoch!==source.saveEpoch||v.binding_digest!==source.bindingDigest||
+       v.map_version!==source.mapVersion||v.visit!==source.visit||v.entry!==source.entry||v.home!==source.home||
+       v.device!==physical.device||v.inode!==physical.inode||
+       !uuid(v.boot)||typeof v.frame!=='number'||!Number.isSafeInteger(v.frame)||v.frame<0||v.frame>0xffffffff||v.tick!==v.frame||
+       typeof v.capsule!=='string'||Buffer.byteLength(v.capsule,'utf8')>1400000||
+       Buffer.from(v.capsule,'utf8').toString('utf8')!==v.capsule)return false;
+    const hash=createHash('sha256').update(JSON.stringify([
+      source.edition,installation,source.ownerId,source.roomId,source.worldSaveId,source.saveEpoch,source.bindingDigest,
+      source.mapVersion,source.visit,source.entry,source.home,physical.device,physical.inode,v.boot,v.frame,v.tick,v.capsule,
+    ])).digest('hex');
+    return v.checksum===hash&&readSelectedTerminal(schema,regional,terminal,physical)===true&&owned()&&mainOnly(raw);
+  }
+  if(mode==='reopen'){
+    const reader=new node.DatabaseSync(url('ro'),{readOnly:true});
+    try{
+      const read=selfOpenedNodeSqliteConnection(reader);
+      if(readOriginalNodeSqliteNativeTransactionActive(read)!==false||!isSelectedTerminal(read)||
+         read.get('PRAGMA main.quick_check(1)',[])?.quick_check!=='ok')
+        throw Error('The selected Night Kiln rack shift terminal file is not confirmed');
+    }finally{reader.close();}
+  }
+  if(!owned()||!samePath()||!sidecarsAbsent())throw Error('The selected Night Kiln rack shift file changed during native preflight');
+  // This lease is process-local duplicate prevention, not a replacement
+  // for native file locking or the durable terminal->live compare-and-swap.
+  const physicalKey=JSON.stringify([physical.device,physical.inode]),lease=Object.freeze({});
+  if(privateOriginalNightOwnRackShiftOpenFiles.has(physicalKey))throw Error('Original Night Kiln rack shift source is already selected');
+  privateOriginalNightOwnRackShiftOpenFiles.set(physicalKey,lease);
+  let native:NodeSqliteDb|null=null;
+  const close=()=>{
+    if(native===null||privateOriginalNightOwnRackShiftOpenFiles.get(physicalKey)!==lease)
+      throw Error('Wrong original Night Kiln selected close source');
+    native.close(); // Failed/unknown native close leaves the process claim held.
+    privateOriginalNightOwnRackShiftOpenFiles.delete(physicalKey);native=null;
+  };
+  try{
+    native=new node.DatabaseSync(url('rw'));
+    const raw=selfOpenedNodeSqliteConnection(native,originalNightOwnRackShiftNativePhaseMode);
+    const gate=originalNightOwnRackShiftNativePhaseControls.get(raw);
+    if(!gate||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false)
+      throw Error('The private Night Kiln rack shift self-opened native adapter is unavailable');
+    gate.ownPath=samePath;
+    Object.freeze(raw);
+    if(raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive')
+      throw Error('The selected Night Kiln rack shift native connection is not exclusive');
+    if(mode==='reopen'){
+      if(!isSelectedTerminal(raw))throw Error('Night Kiln rack shift terminal source changed before writable selection');
+    }else if(!mainOnly(raw)||raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined||
+        raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete'){
+      throw Error('The newly created Night Kiln rack shift file is no longer empty');
+    }
+    raw.exec('PRAGMA foreign_keys = ON; PRAGMA main.synchronous = FULL; PRAGMA temp_store = MEMORY');
+    const current=(active:boolean)=>{
+      try{
+        return owned()&&native!==null&&privateOriginalNightOwnRackShiftOpenFiles.get(physicalKey)===lease&&
+          privateOriginalNightOwnRackShiftNativeRoots.has(raw)&&gate.nativePhase(active)&&
+          readOriginalNodeSqliteNativeTransactionActive(raw)===active&&mainOnly(raw)&&
+          raw.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+          raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete'&&
+          raw.get('PRAGMA main.synchronous',[])?.synchronous===2&&
+          raw.get('PRAGMA foreign_keys',[])?.foreign_keys===1&&
+          raw.get('PRAGMA writable_schema',[])?.writable_schema===0&&
+          raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted===0&&
+          raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
+          gate.nativePhase(active)&&samePath()&&owned();
+      }catch{return false;}
+    };
+    privateOriginalNightOwnRackShiftNativeRoots.add(raw);
+    const db=new SqliteDb(raw);
+    if(!current(false))throw Error('The new Night Kiln rack shift native file is not positively pinned');
+    return Object.freeze({db,raw,physical,current,close});
+  }catch(error){
+    if(native===null){if(privateOriginalNightOwnRackShiftOpenFiles.get(physicalKey)===lease)
+      privateOriginalNightOwnRackShiftOpenFiles.delete(physicalKey);}
     else try{close();}catch{/* Preserve the native refusal and physical claim. */}
     throw error;
   }
