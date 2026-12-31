@@ -93,7 +93,7 @@
 | END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 待认领（部分已合入，待审） | — / 6016e260 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-31 18:49 |
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
-| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 待认领 | — | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/sim/world_sim.ts（只动模块末尾登记和类型声明，不碰 END-04 的 baseAt 一行，由 root-29 按顺序合并）；server/src/db/r2_original_orchard_private_file.ts（只改类型） | WS-07 全绿，判据不改 | 12-31 18:49 |
+| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中 | root-29 / close/end05-20261231 | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts；server/src/db/r2_original_orchard_private_file.ts（只改类型） | WS-07 全绿，判据不改 | 12-31 18:51 |
 | END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 待认领 | — | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-31 18:49 |
 | END-07 | 3 个零引用模块未登记（WS-FND-90、103、117、522 受影响） | 阻塞：等用户决定 | — | scripts/orphan-audit.ts | 三个都不是验证脚本，按现行口径不登记 | 12-30 09:22 |
 | END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 阻塞：等定方向（改代码还是登记） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 12-30 09:22 |
