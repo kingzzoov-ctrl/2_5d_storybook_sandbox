@@ -732,7 +732,10 @@ function main(): void {
         /* 攻击拒因与本人真扣血都读当前连接的回执，快照只负责场上血条。 */
         onAttackResult: (r) => {
           const line = describeAttackFeedback(r);
-          if (line !== '') lastHit = line;
+          if (line !== '') {
+            lastHit = line;
+            pendingHit = line;
+          }
         },
         /* ★ WS-FND-239(G10):服务端给玩家读的一句话到了(Boss 击败结算:名字 / 经验 / 升级 / 战利品样数)⇒ 记下并把序号加一,
            飘字条按序号判断有没有新话(不比文本:连着两场击败的话可能一字不差,比文本会吞掉第二句)。
@@ -998,6 +1001,8 @@ function main(): void {
   /* ── 攻击与 HUD(2026-11-14:让「能玩」在屏幕上可见)── */
   const statusEl = document.getElementById('status');
   let lastHit = '还没打过';
+  // A real result can repeat verbatim. Local target/attack previews are not receipts.
+  let pendingHit: string | null = null;
   /* ★ WS-FND-239:最近一次服务端「给玩家读的话」与它的序号(飘字条用序号判定有没有新话)。 */
   let lastNotice = '';
   let noticeSeq = 0;
@@ -1617,6 +1622,7 @@ function main(): void {
   /** 飘字来源的上一次取值(哪一条变了就飘哪一条)。 */
   const toastSeen = { talk: '', action: '', hit: '', notice: 0 };
   let toastText = '';
+  let toastRevision = 0;
   let toastPrimed = false;
   /* 挂到 `#app`(与摇杆同一层):`position:fixed` 的镜像面板不参与画布布局。 */
   a11y.mount(root);
@@ -2855,10 +2861,17 @@ function main(): void {
       cur.action = toastActionOf(cur.action, coarsePointer);
       if (!toastPrimed) {
         toastPrimed = true;                       /* 开局那几句占位文案不飘 */
-      } else if (cur.notice !== toastSeen.notice) toastText = lastNotice;
-      else if (cur.talk !== toastSeen.talk) toastText = cur.talk;
+      } else if (cur.notice !== toastSeen.notice) {
+        toastText = lastNotice;
+        toastRevision += 1;
+      } else if (cur.talk !== toastSeen.talk) toastText = cur.talk;
       else if (cur.action !== toastSeen.action) toastText = cur.action;
-      else if (cur.hit !== toastSeen.hit) toastText = cur.hit;
+      else if (cur.hit !== toastSeen.hit || pendingHit === cur.hit) {
+        toastText = cur.hit;
+        if (pendingHit === cur.hit) toastRevision += 1;
+      }
+      // Keep one winner per frame. A lower-priority receipt must not surface later.
+      pendingHit = null;
       toastSeen.talk = cur.talk; toastSeen.action = cur.action; toastSeen.hit = cur.hit; toastSeen.notice = cur.notice;
       gameHud.update({
         me: meState === undefined ? null : {
@@ -2874,7 +2887,7 @@ function main(): void {
         offerPrompt: jellyOfferToPaint(meState),
         restPrompt: phoneRest?.read() ?? null,
         originalBoboAltarRead: originalBoboAltarRead(),
-        toast: toastText,
+        toast: toastText, toastRevision,
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
         placeMode: placeModeOn(tapPlaceMode, lastItemId),
