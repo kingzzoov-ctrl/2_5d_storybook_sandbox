@@ -67,15 +67,26 @@ export type R2BirthLookDecision =
   | { readonly status: 'replay'; readonly record: R2BirthLookRecord }
   | { readonly status: 'write-intent'; readonly requireBothAliasesAbsent: true; readonly record: R2BirthLookRecord };
 
-const id = (v: string): boolean => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._@-]{0,95}$/.test(v);
+const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._@-]{0,95}$/.test(v);
 const cmp = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
-const validBirth = (k: R2BirthLookKey): boolean => k.edition === 'r2'
-  && [k.worldSaveId, k.saveEpoch, k.residentId, k.birthReceiptId].every(id);
-const sameBirth = (a: R2BirthLookKey, b: R2BirthLookKey): boolean =>
+function birthLookFields(value: unknown, fields: readonly string[]): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const birthLookProto = Object.getPrototypeOf(value);
+  return (birthLookProto === Object.prototype || birthLookProto === null) && fields.every(field => Object.hasOwn(value, field));
+}
+// A missing array index is not a reviewed palette or parent hint; every skips holes.
+function denseBirthLookIds(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i) || !id(value[i])) return false;
+  return true;
+}
+const validBirth = (k: R2BirthLookKey): boolean => birthLookFields(k, ['edition', 'worldSaveId', 'saveEpoch', 'residentId', 'birthReceiptId'])
+  && k.edition === 'r2' && [k.worldSaveId, k.saveEpoch, k.residentId, k.birthReceiptId].every(id);
+const sameBirth = (a: R2BirthLookKey, b: R2BirthLookKey): boolean => validBirth(a) && validBirth(b) &&
   a.edition === b.edition && a.worldSaveId === b.worldSaveId && a.saveEpoch === b.saveEpoch
   && a.residentId === b.residentId && a.birthReceiptId === b.birthReceiptId;
-const sameKit = (a: KitRef, b: KitRef): boolean => a.id === b.id && a.version === b.version;
-const validKit = (r: KitRef): boolean => id(r.id) && id(r.version);
+const validKit = (r: KitRef): boolean => birthLookFields(r, ['id', 'version']) && id(r.id) && id(r.version);
+const sameKit = (a: KitRef, b: KitRef): boolean => validKit(a) && validKit(b) && a.id === b.id && a.version === b.version;
 const validSeed = (s: string): boolean => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9._@-]{7,63}$/.test(s);
 
 function stableScope(b: R2BirthLookKey): R2LookDescriptor['scope'] {
@@ -98,12 +109,14 @@ function packed(
   };
 }
 function matchesRecord(r: R2BirthLookRecord, birth: R2BirthLookKey): boolean {
-  const d = r?.descriptor, expected = stableScope(birth);
-  return !!r?.birth && !!d?.scope && sameBirth(r.birth, birth) && id(r.ruleVersion)
+  if (!birthLookFields(r, ['birth', 'ruleVersion', 'descriptor']) || !sameBirth(r.birth, birth) || !id(r.ruleVersion)) return false;
+  const d = r.descriptor, expected = stableScope(birth);
+  return birthLookFields(d, ['scope', 'manifest', 'revision', 'kept']) &&
+    birthLookFields(d.scope, ['ownerKind', 'ownerId', 'worldSaveId', 'saveEpoch'])
     && d.scope.ownerKind === expected.ownerKind && d.scope.ownerId === expected.ownerId
     && d.scope.worldSaveId === expected.worldSaveId && d.scope.saveEpoch === expected.saveEpoch
-    && d.revision === 0 && !!d.manifest && validKit(d.manifest) && d.kept?.kind === 'modular'
-    && !!d.kept.families && SLOTS.every((slot) => id(d.kept.families[slot]));
+    && d.revision === 0 && validKit(d.manifest) && birthLookFields(d.kept, ['kind', 'families']) && d.kept.kind === 'modular'
+    && birthLookFields(d.kept.families, SLOTS) && SLOTS.every(slot => id(d.kept.families[slot]));
 }
 
 /** Stable slot-local choice, not a security token or an inherited game stat. */
@@ -119,7 +132,7 @@ function indexFor(auth: R2BirthLookAuthority, slot: Slot, size: number): number 
 function paletteParts(manifest: R2AppearanceManifest, palette: R2BirthPalette, slot: Slot): R2PartReview[] {
   const allow = palette.allowed[slot];
   if (!Array.isArray(allow) || allow.length === 0 || allow.length > 128
-    || !allow.every(id) || new Set(allow).size !== allow.length) return [];
+    || !denseBirthLookIds(allow) || new Set(allow).size !== allow.length) return [];
   const approved = new Set(allow);
   return manifest.parts.filter((part) => part.stage === 'CHILD' && part.slot === slot && approved.has(part.family))
     .sort((a, b) => cmp(a.family, b.family) || cmp(a.rigId, b.rigId));
@@ -128,8 +141,8 @@ function paletteParts(manifest: R2AppearanceManifest, palette: R2BirthPalette, s
 function choose(
   authority: R2BirthLookAuthority, slot: Slot, variants: readonly R2PartReview[], hints: R2BirthLookHints | null,
 ): R2PartReview {
-  const allowedHints = hints?.candidates[slot];
-  const preferences = Array.isArray(allowedHints) && allowedHints.length <= 2 && allowedHints.every(id)
+  const allowedHints = hints && Object.hasOwn(hints.candidates, slot) ? hints.candidates[slot] : undefined;
+  const preferences = Array.isArray(allowedHints) && allowedHints.length <= 2 && denseBirthLookIds(allowedHints)
     ? variants.filter((variant) => allowedHints.includes(variant.family)) : [];
   const pool = preferences.length ? preferences : variants;
   return pool[indexFor(authority, slot, pool.length)]!;
@@ -140,7 +153,20 @@ export function planR2BirthAppearance(
   palette: R2BirthPalette, parentHints: R2BirthLookHints | null,
 ): R2BirthLookDecision {
   const deny = (reason: Refusal): R2BirthLookDecision => ({ status: 'denied', reason });
-  if (auth.authorized !== true || auth.birthStage !== 'CHILD' || !validBirth(auth.birth)) return deny('unauthorized-birth');
+  if (!birthLookFields(auth, ['authorized', 'birthStage', 'birth']) || auth.authorized !== true ||
+      auth.birthStage !== 'CHILD' || !validBirth(auth.birth)) return deny('unauthorized-birth');
+  if (!birthLookFields(observed, ['birth']) || !sameBirth(auth.birth, observed.birth)) return deny('wrong-observation');
+  if (!birthLookFields(observed, ['byResident', 'byReceipt']) || !birthLookFields(observed.byResident, []) ||
+      !birthLookFields(observed.byReceipt, [])) return deny('look-read-unavailable');
+  const residentAliasKnown = Object.hasOwn(observed.byResident, 'status'), receiptAliasKnown = Object.hasOwn(observed.byReceipt, 'status');
+  const readIsUnavailable = residentAliasKnown && observed.byResident.status === 'unavailable' ||
+    receiptAliasKnown && observed.byReceipt.status === 'unavailable';
+  // Preserve an explicit unavailable read over any other uncertain alias.
+  if (!readIsUnavailable && (!residentAliasKnown || !receiptAliasKnown ||
+      observed.byResident.status === 'stored' && !Object.hasOwn(observed.byResident, 'record') ||
+      observed.byReceipt.status === 'stored' && !Object.hasOwn(observed.byReceipt, 'record') ||
+      observed.byResident.status === 'absent' && Object.hasOwn(observed.byResident, 'record') ||
+      observed.byReceipt.status === 'absent' && Object.hasOwn(observed.byReceipt, 'record'))) return deny('alias-conflict');
   if (!sameBirth(auth.birth, observed.birth)) return deny('wrong-observation');
   const { byResident, byReceipt } = observed;
   if (byResident.status === 'unavailable' || byReceipt.status === 'unavailable') return deny('look-read-unavailable');
@@ -155,12 +181,25 @@ export function planR2BirthAppearance(
   }
   if (byResident.status !== 'absent' || byReceipt.status !== 'absent') return deny('alias-conflict');
 
-  if (auth.ruleVersion !== R2_BIRTH_LOOK_RULE || auth.ruleVersion !== palette.ruleVersion || !validSeed(auth.privateSeed)
-    || !validKit(auth.manifest) || !sameKit(auth.manifest, palette.manifest) || !sameKit(auth.manifest, manifest)) {
+  if (!birthLookFields(auth, ['ruleVersion', 'privateSeed', 'manifest']) || !birthLookFields(palette, ['ruleVersion', 'manifest', 'allowed']) ||
+      auth.ruleVersion !== R2_BIRTH_LOOK_RULE || auth.ruleVersion !== palette.ruleVersion || !validSeed(auth.privateSeed)
+      || !validKit(auth.manifest) || !sameKit(auth.manifest, palette.manifest) || !sameKit(auth.manifest, manifest)) {
     return deny('unpinned-catalog');
   }
+  // The existing projector reviews the full rig later. Before using the
+  // part pool, refuse an incomplete source row rather than throw or choose
+  // from a subset that silently discarded a malformed reviewed entry.
+  if (!birthLookFields(palette.allowed, SLOTS) || !birthLookFields(manifest, ['parts']) || !Array.isArray(manifest.parts))
+    return deny('no-compatible-child-look');
+  for (let i = 0; i < manifest.parts.length; i++) {
+    const sourcePart = manifest.parts[i];
+    if (!Object.hasOwn(manifest.parts, i) || !birthLookFields(sourcePart, ['stage', 'slot', 'family', 'rigId']) ||
+        !id(sourcePart.stage) || !id(sourcePart.slot) || !id(sourcePart.family) || !id(sourcePart.rigId))
+      return deny('no-compatible-child-look');
+  }
   const pools = new Map(SLOTS.map((slot) => [slot, paletteParts(manifest, palette, slot)] as const));
-  const hints = parentHints && sameKit(parentHints.manifest, auth.manifest) ? parentHints : null;
+  const hints = parentHints && birthLookFields(parentHints, ['manifest', 'candidates']) &&
+    sameKit(parentHints.manifest, auth.manifest) && birthLookFields(parentHints.candidates, []) ? parentHints : null;
   // Find a child body with a complete approved identity on its actual rig.
   const childBodies = (pools.get('body') ?? []).filter((body) => SLOTS.every(
     (slot) => pools.get(slot)?.some((variant) => variant.rigId === body.rigId),
