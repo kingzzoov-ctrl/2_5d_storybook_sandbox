@@ -15,6 +15,239 @@ const work=(scene:CampaignRegion,sourceStatus:Production,speaker:string,perform:
     outcome:string,onceConfirmed:string,whileMissing:string):WorkScene=>
   Object.freeze({scene,sourceStatus,speaker,perform,keepOwnProof,outcome,onceConfirmed,whileMissing});
 
+/**
+ * Author contract for the four existing Clockwork fixed orders. No handler,
+ * route, grant, reward, store, simulation, or installed history. The pure
+ * review projection below consumes only facts already resolved by a future
+ * trusted producer; its output is never a permission or a journal entry.
+ */
+
+const R2_CLOCKWORK_CENTRAL_AMENDMENT_PROPOSAL = Object.freeze({
+  status:'author-proposal-only',
+  source:'clockwork-central/dispatch-window-amendment@1',
+  volumeEdition:1,
+  pageRevision:1,
+  title:'节庆总报轮值补令',
+  proposedIssuer:'总报调度席',
+  proposedRecipient:'中央收令席',
+  proposedCustody:'回页档案局中央原令柜',
+  proposedWindow:'本届旧节庆·总报前一轮签发，至本届节庆总报收讫止',
+  before:'井口、陆岬、甜炉、石桥，原各按本地的回程与接件办法。上一班已经回站、原件已经交妥并有人答复，下一班方接；分别记下实际接收时刻。',
+  amendment:'总报期间，四处列入总册的回条统一用中枢清晨格。未入该格的回令暂不接收，另册事后核补；本令取代该时段内各地等实际回条的办法。',
+  receipt:'总报调度席发交，中央收令席收讫。此联记令已达中央收件席，不记四地工件、回铃或粮袋已经收到。',
+  boundary:'三段同页只是一份拟源；不证两地同届、同日、同一事故或谁导致事故。现任核原席也不是历史署名。',
+} as const);
+
+// These are exact author citations from the existing local scenes, not an
+// inventory, credential, copied receipt, or an assertion that anyone read them.
+const records = Object.freeze({
+  'foyer-north-original':Object.freeze({kind:'foyer-edition',source:'old-roster-office/dispatch-stamping-book@1'} as const),
+  'foyer-south-original':Object.freeze({kind:'foyer-edition',source:'relief-post/rejected-reply-slip@1'} as const),
+  'night-manual':Object.freeze({kind:'night-manual',source:'old-roster-office',version:'coordinated-shift@1'} as const),
+  'night-handoff':Object.freeze({kind:'night-handoff',source:'posted-archive-desk',confirms:'coordinated-shift@1'} as const),
+  'salt-outbound':Object.freeze({kind:'salt-edition',source:'headland-outbound-register',
+    version:'salt-original-outbound@1',dayWithinSalt:'节庆最后一轮'} as const),
+  'salt-island':Object.freeze({kind:'salt-edition',source:'old-island-duty-counterfoil',
+    version:'salt-island-counterfoil@1',dayWithinSalt:'节庆最后一轮'} as const),
+});
+
+type R2ClockworkRecordCitation =
+  | Readonly<{kind:'foyer-edition';source:string}>
+  | Readonly<{kind:'night-manual';source:string;version:string}>
+  | Readonly<{kind:'night-handoff';source:string;confirms:string}>
+  | Readonly<{kind:'salt-edition';source:string;version:string;dayWithinSalt:string}>;
+
+const requirements = Object.freeze({
+  'own-foyer-case':'同档本人从实际许可来向到前庭公示台，显式选北簿或南条，原书写者确证受理并留可查的本人案号。',
+  'foyer-north-original':'本人真读北簿 (23,13) 原 #516；末页四格写清晨，不是中央改令或事故签章。',
+  'foyer-south-original':'本人真读南条 (23,27) 原 #516；只证此条退信称不在同一个清晨。',
+  'night-manual':'本人实读旧夜窑 K6 原手册，保源及原版；地方先等回铃，不要求各地同刻。',
+  'night-handoff':'本人实读独立接班签副，签副确证原手册版；同日只指夜窑井口与浅廊，不牵潮盐。',
+  'salt-outbound':'本人在 T5 实读陆岬发簿；节庆最后一轮陆端已发圆环，班末没有收回讯。',
+  'salt-island':'本人在 T7 实读独立岛塔联；同一潮盐轮次见圆环但未准答，未发三角。',
+  'own-modern-beacon-order':'另核本人真实当代合规回哨工单；个人旧档、拨盘和隔离练习都不能当作两站实际发收。',
+  'central-amendment':'真实独立柜、原件实例及版次、有效现代核原及本人读据齐备；三段同页不算独立多源。',
+  'own-rule-comparison':'本人于原案明确区分等本地实际回条与总报期中枢清晨格。原答不是同事件或归责判断。',
+  'own-supply-handoff':'本人河原 J/M/N/K 原磨批经合法保管、实际运送、有效货况及糖汐同一批实收；维护批另有本人资格、首批确证已失败且处置、新批全链。',
+  'own-split-shift-reply':'本人真实 W4/W5 两个有效异相窗、W8 实信及云缆同号迎风发、背风实收回答、迎风实收返。两端不必同刻，不许借旧调试。',
+  'independent-incident-link':'保留原作者同日要求：夜窑与潮盐不同保管的独立原版须核实同日并明确指向同一可追踪事件。日期同名、中央规则页、北簿南条及当代灯均不能代替，也不据此直接归责。',
+  'own-safe-relay-work':'本人安全闸、长亮交班或备用邮之一的原受理、实际前后、同号提交和双端独立处置/退路；本地教学继电不算。被拒或未知不出成功。',
+  'local-control-confirmed':'真地方两端可分别接拒/暂停，中央仅中继；原许可公共改动或晚到本人的实际合法维护各自有证，不把公账当个人完成。',
+  'own-dawn-bridge-return':'同档本人经实际获准来路与真实切换回晨曦桥栏；回页撤到 P0/P1、旧 V1 返镇笔与队友归镇都不计。',
+  'own-dawn-case-filed':'在真实返镇后的本人原案提交个人尾声，复读不发奖励、不替别人结案。',
+} as const);
+type R2ClockworkEvidenceSlot = keyof typeof requirements;
+
+const R2_CLOCKWORK_TERMINAL_STEPS = Object.freeze([
+  'open-a-case','compare-independent-records','coordinate-three-lines','leave-the-clock-to-the-islands',
+] as const);
+type R2ClockworkTerminalStep = typeof R2_CLOCKWORK_TERMINAL_STEPS[number];
+
+type SceneCopy=readonly [perform:string,keepOwnProof:string,outcome:string,onceConfirmed:string,whileMissing:string];
+const order=(sourceStatus:'partial-original'|'writer-missing',speaker:string,needs:readonly R2ClockworkEvidenceSlot[],copy:SceneCopy)=>
+  Object.freeze({sourceStatus,speaker,needs:Object.freeze([...needs]),copy:Object.freeze(copy)});
+
+const R2_CLOCKWORK_TERMINAL_WORK = Object.freeze({
+  'open-a-case':order('partial-original','砚书',['own-foyer-case'],[
+    '从实际许可的原前庭来向到公示台，选先查北簿的清晨格，或南条的退件理由。亲手报一个疑问；不用先完成前八章。',
+    '真前庭本人身体、实际原来向及同档原案号。旧隔离案卷、公开样页、附近或配对经过都不是这份正式案。',
+    '只受理本人的调查和首选；暂未决定谁改令。保留本人实际可退的原岸，不开内室。',
+    '砚书：『一处你亲眼看见的空格，就够开一页。别往那格里填别人。』',
+    '原受理结果不明，只核本人同号；无已选真来向或可核原台时，不探封门，止于当前合法干路。',
+  ]),
+  'compare-independent-records':order('writer-missing','砚书',[
+    'foyer-north-original','foyer-south-original','night-manual','night-handoff','salt-outbound','salt-island',
+    'own-modern-beacon-order','central-amendment','own-rule-comparison',
+  ],[
+    '在原案分四栏摆北簿与南退信、夜窑手册及独立签副、潮盐原出/收联、本人当代实作。中央柜另经合法核原后，本人对照原条与改条：是等实际回条，还是总报期只收中枢清晨格？',
+    '每个旧源保自己的出处/版次、本人实读和当前原案。北簿末页、南条、夜窑地方交班、潮盐两联只各记所载。中央拟页《'+R2_CLOCKWORK_CENTRAL_AMENDMENT_PROPOSAL.title+'》不是已装原件，其前条、改条和收令联合计一源。',
+    '本人的两地原文和当代作业分开记；已知夜窑原守则与清晨格不同、本地潮盐有发无准回。不由这几栏签完本固定步或填同一事件、同日与责任。',
+    '砚书：『这里改的是收件办法。那一格没同号，就留空。』',
+    '两原联只能互证潮盐本轮。中央实际原柜、原版本、核原人与查阅缺一就保留已知栏；结果不明同号回查，不借抄页或现任身份。',
+  ]),
+  'coordinate-three-lines':order('writer-missing','嘀嗒',[
+    'own-supply-handoff','own-split-shift-reply','independent-incident-link','own-safe-relay-work',
+  ],[
+    '先逐条核本人真运抵供给、风廊到云缆的异相真回信、两地独立同事件档。再选确有受理的安全闸校验、长亮岗交班、备用邮寄回之一，亲自复核两端实况。',
+    '供给认同一原批实收，维护批须首批确败且已处置并有新批全链；异相认 W4/W5 各自有效班签、W8 和同号 A/B/A 各实发接；事故认两独立原版的真实关系，不以中央规则页或同名日期补齐。一次真工况、同号回执、当前资格与安全退路另核。',
+    '每端能自己接、拒或等待。只有实际局部操作一致才进入本人的下步；公钟不由私人练习或此案自动改。',
+    '嘀嗒：『我们不把针拨到一起。让另一端自己答，晚一点也行。』',
+    '未答、明确拒收和不明分开留原号。可以停下或走真退路；不改签、不补发、不学样页开设备。',
+  ]),
+  'leave-the-clock-to-the-islands':order('partial-original','阿绘',[
+    'local-control-confirmed','own-dawn-bridge-return','own-dawn-case-filed',
+  ],[
+    '先确证地方仍能分别接拒，中央只中继。再由本人沿实际已准的真返镇路到晨曦桥栏，自己登记原案尾声。',
+    '把原权限下地方真实控制/本人维护、待归镇、真实同档返镇、本人已在镇上归档分开。旧 V1 #785/#1215 纪要和原回页来向都不代替正式返桥。',
+    '完成只认这个人这份原案；未到桥只保留待归镇，不给别人结案、开放地图或发奖。',
+    '阿绘：『回来的这段路是你自己走的。今天的水线，也自己添。』',
+    '没核到原路或提交不明就只保已知阶段，查原号，不补写到达或推断还有别的出口。',
+  ]),
+} satisfies Record<R2ClockworkTerminalStep,ReturnType<typeof order>>);
+
+type R2ClockworkCaseReviewScope=Readonly<{
+  worldSaveId:string;
+  saveEpoch:string;
+  actorId:string;
+  caseId:string;
+}>;
+
+// The ref is a trusted producer's opaquely resolved original request/receipt
+// key, not the player's request text. Reusing any one proof for two slots is
+// forbidden. Separate original visits are allowed; their actual checks and
+// same-case attachment belong to their own native producers.
+type ReviewRowBase=Readonly<{slot:R2ClockworkEvidenceSlot;scope:R2ClockworkCaseReviewScope}>;
+type R2ClockworkReviewRow=ReviewRowBase & (
+  | Readonly<{status:'resolved-native';ref:string;record?:R2ClockworkRecordCitation}>
+  | Readonly<{status:'pending-readback'|'rejected';ref:string}>
+  | Readonly<{status:'not-read'}>
+);
+const validToken=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,159}$/.test(v);
+const validScope=(s:R2ClockworkCaseReviewScope)=>!!s&&
+  validToken(s.worldSaveId)&&validToken(s.saveEpoch)&&validToken(s.actorId)&&validToken(s.caseId);
+const sameScope=(a:R2ClockworkCaseReviewScope,b:R2ClockworkCaseReviewScope)=>
+  validScope(b)&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch&&a.actorId===b.actorId&&a.caseId===b.caseId;
+function isSlot(slot:unknown):slot is R2ClockworkEvidenceSlot {
+  return typeof slot==='string'&&Object.hasOwn(requirements,slot);
+}
+function recordFor(slot:R2ClockworkEvidenceSlot) {
+  return Object.hasOwn(records,slot)?records[slot as keyof typeof records]:null;
+}
+function matchesRecord(actual:R2ClockworkRecordCitation|undefined,expected:R2ClockworkRecordCitation):boolean {
+  if(!actual||actual.source!==expected.source)return false;
+  switch(expected.kind){
+    case 'foyer-edition':return actual.kind==='foyer-edition';
+    case 'night-manual':return actual.kind==='night-manual'&&actual.version===expected.version;
+    case 'night-handoff':return actual.kind==='night-handoff'&&actual.confirms===expected.confirms;
+    case 'salt-edition':return actual.kind==='salt-edition'&&actual.version===expected.version&&
+      actual.dayWithinSalt===expected.dayWithinSalt;
+  }
+}
+const uninstalled=(slot:R2ClockworkEvidenceSlot)=>slot==='central-amendment'||slot==='independent-incident-link';
+type BlockReason='required-source-not-selected'|'unresolved-original'|'known-rejected'|'not-read'|'confirmed-absent';
+type Block=Readonly<{slot:R2ClockworkEvidenceSlot;reason:BlockReason}>;
+
+type R2ClockworkTerminalReview =
+  | Readonly<{status:'unavailable-case-read'|'invalid-case-evidence'; next:null}>
+  | Readonly<{
+      status:'author-review-only';
+      // Not "completed": even a fully evidenced prefix here would not settle
+      // a chapter, return, public state, or reward.
+      resolvedPrefix:readonly R2ClockworkTerminalStep[];
+      next:R2ClockworkTerminalStep|null;
+      blocks:readonly Block[];
+    }>;
+
+/**
+ * Pure ordered planning state. Pass null when the true case snapshot couldn't
+ * be read. An omitted slot in a known snapshot means confirmed absent, not
+ * unqueried; use not-read when no original result was read, and keep unknown
+ * original requests explicit. A trusted reader
+ * must check real authorization, witness, exact causal chains and receipts
+ * before translating any slot to resolved-native. This module proves none of
+ * those facts by itself. Today both central source-selection gates are hard
+ * holds even if a caller passes a plausible record key.
+ */
+function reviewR2ClockworkTerminal(
+  scope:R2ClockworkCaseReviewScope,
+  resolved:readonly R2ClockworkReviewRow[]|null,
+):R2ClockworkTerminalReview {
+  if(!validScope(scope))return Object.freeze({status:'invalid-case-evidence' as const,next:null});
+  if(resolved===null)return Object.freeze({status:'unavailable-case-read' as const,next:null});
+  const bySlot=new Map<R2ClockworkEvidenceSlot,R2ClockworkReviewRow['status']>(),refs=new Set<string>();
+  const invalid=()=>Object.freeze({status:'invalid-case-evidence' as const,next:null});
+  if(!Array.isArray(resolved)||resolved.length>Object.keys(requirements).length)return invalid();
+  for(const row of resolved){
+    if(!row||!isSlot(row.slot)||!sameScope(scope,row.scope)||bySlot.has(row.slot))return invalid();
+    if(row.status==='not-read'){
+      bySlot.set(row.slot,row.status);
+      continue;
+    }
+    if(!validToken(row.ref)||refs.has(row.ref))return invalid();
+    if(row.status==='resolved-native'){
+      const expected=recordFor(row.slot);
+      if(expected&&!matchesRecord(row.record,expected))return invalid();
+      if(!expected&&row.record!==undefined)return invalid();
+    }else if(row.status!=='pending-readback'&&row.status!=='rejected')return invalid();
+    bySlot.set(row.slot,row.status);
+    refs.add(row.ref);
+  }
+  const prefix:R2ClockworkTerminalStep[]=[];
+  for(const step of R2_CLOCKWORK_TERMINAL_STEPS){
+    const blocks:Block[]=[];
+    for(const slot of R2_CLOCKWORK_TERMINAL_WORK[step].needs){
+      const s=bySlot.get(slot);
+      const reason=uninstalled(slot)?'required-source-not-selected':
+        s==='pending-readback'?'unresolved-original':s==='rejected'?'known-rejected':
+        s==='not-read'?'not-read':s!=='resolved-native'?'confirmed-absent':null;
+      if(reason)blocks.push(Object.freeze({slot,reason}));
+    }
+    if(blocks.length)return Object.freeze({status:'author-review-only' as const,resolvedPrefix:Object.freeze(prefix),
+      next:step,blocks:Object.freeze(blocks)});
+    prefix.push(step);
+  }
+  return Object.freeze({status:'author-review-only' as const,resolvedPrefix:Object.freeze(prefix),next:null,blocks:Object.freeze([])});
+}
+
+/** Unmounted author-review API for the existing Clockwork branch. The
+ * production card table consumes the same authored work rows below; this
+ * separate read-only review has no current native adopter or settlement path.
+ * A future trusted source reader must establish every actual fact boundary
+ * before any stage is even reviewable, and the two source gates remain held.
+ */
+export const R2_CLOCKWORK_TERMINAL_AUTHOR_REVIEW = Object.freeze({
+  status:'author-only' as const,
+  centralProposal:R2_CLOCKWORK_CENTRAL_AMENDMENT_PROPOSAL,
+  requirements,
+  steps:R2_CLOCKWORK_TERMINAL_STEPS,
+  review:reviewR2ClockworkTerminal,
+});
+
+function clockwork(step:R2ClockworkTerminalStep):WorkScene {
+  const row=R2_CLOCKWORK_TERMINAL_WORK[step];
+  return work('clockwork-archive',row.sourceStatus,row.speaker,...row.copy);
+}
+
 /** Precisely the existing fixed keys, no extra task IDs or direct proof API. */
 export const R2_CAMPAIGN_NATIVE_WORK=Object.freeze({
   "empty-bucket":work("dawn-town","partial-original","阿岭",
@@ -167,28 +400,8 @@ export const R2_CAMPAIGN_NATIVE_WORK=Object.freeze({
     "个人得到能追溯的异相回信事实供回页联调，不把两台钟设置成相同时刻也不开放公共工程。",
     "云帆：『这边先下班没关系，对岸还是真的收到了。』",
     "风/工况不合走已许可保底线，未见真回执先恢复待收状态。"),
-  "open-a-case":work("clockwork-archive","partial-original","砚书",
-    "从实际许可的前庭进去，在原台看两张相冲的现场工单。亲手选择一条可查疑问，登记本人案号和原理由。",
-    "现有作者样页及隔离案卷能演示，正式要真实 current foyer 原工作台、本人真原案可续，不要求前八全部完成。Atlas已暂停。",
-    "开本人调查而非判定谁对，也不阻止其他人另案或实际回退；未开内室。",
-    "砚书：『你可以只带一个问题。空着的格先别写名字。』",
-    "既没资格又没有清楚原件时不拿住户档，走现有真干路。"),
-  "compare-independent-records":work("clockwork-archive","writer-missing","砚书",
-    "取自己真正读过的夜窑手册和签副、回页北簿，再另查潮盐旧联和自己的当代回哨。只在真实对应中央改令原页出现时判断不能异时。",
-    "同档同本人原案札记、来源版本和真现场动作；单个北簿＋手册的真实对照也仅部分事实，不足结固定步、改档或开修。",
-    "个人案显示哪一栏真、哪一栏待核；协调所需多条证据仍各自独立，真结果以前不给任何人改令。",
-    "砚书：『有的页说等回铃，有的后来填了清晨。没有原命令，不猜是谁填的。』",
-    "缺中央原档或潮盐自己那联就保留空，不以教学样本或家庭资料补。"),
-  "coordinate-three-lines":work("clockwork-archive","writer-missing","嘀嗒",
-    "用本人三个真实独立来源（同批实收供给、异相现时回信、双独立故障档）参与一轮真正的安全线路联调；在安全阀/长亮岗/备用邮选已受理原工单，读各端真反馈。",
-    "后续须实际跨本人的合规供给、时窗、故障档并以同原案选中真实局部动作；Atlas三站私人继电器候选是练习，不替三实际因果，不直接改公共钟。",
-    "写本人每条真检查/拒收及局部手工等价路线的后果；公共装配始终只真授权写者能动，`未知`留暂停。",
-    "嘀嗒：『不是把钟拧快，是每一边都能自己说“收到”或“还没到”。』",
-    "已实做过的同号只查；若少端点保持各自pending，不让同伴跑单直接替自己。"),
-  "leave-the-clock-to-the-islands":work("clockwork-archive","partial-original","阿绘",
-    "真正看地方两端仍可按自己时窗接拒、钟只中继；再经获准真实邮路/陆路回晨曦站定原灯归档。返镇纪要必须由自己选择，不领奖或改别人结案。",
-    "旧 V1 #785 属原普通本人的终章别轨；当前 Atlas #522/#516 终汇流是暂停候选，不给正式三因果/真正跨城权；正式源须同原案真本人成功并真实独立归镇。",
-    "分别存‘地方已核’、‘待归镇’、‘本人镇上归档’；结案只影响本人的纪要，不改公钟、解锁或授首次礼物。",
-    "阿绘：『水线是你亲手加的。别替别人的那一页画。』",
-    "没真走回就保留待归镇，无传送，没授权不猜另一条可走。"),
+  "open-a-case":clockwork("open-a-case"),
+  "compare-independent-records":clockwork("compare-independent-records"),
+  "coordinate-three-lines":clockwork("coordinate-three-lines"),
+  "leave-the-clock-to-the-islands":clockwork("leave-the-clock-to-the-islands"),
 } satisfies Record<CampaignStep,WorkScene>);
