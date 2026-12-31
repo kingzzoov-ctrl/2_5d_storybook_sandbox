@@ -76,6 +76,20 @@ export const TIME_SHIELD_HEAL_RATIO = 0.20;
 
 /** 妖狐 P2 分身数量。 */
 export const FOX_CLONE_COUNT = 4;
+/**
+ * 绯月 P2 原四个拷贝与原四个危险圈使用同一有序方位。
+ * 保留旧浮点运算与圆的内容参数；本表不判定施法、发包或命中时间。
+ */
+const FOX_P2_FORMATION = Object.freeze(Array.from({ length: FOX_CLONE_COUNT }, (_, id) => {
+  const a = (id / FOX_CLONE_COUNT) * Math.PI * 2;
+  return Object.freeze({
+    id,
+    dx: Math.cos(a) * 6,
+    dy: Math.sin(a) * 6,
+    radius: 2,
+    warnSec: 1.0,
+  });
+}));
 /** 果冻王 P2 分裂数量。 */
 export const JELLY_SPLIT_COUNT = 6;
 
@@ -204,9 +218,8 @@ export function skillWarnGeoms(state: BossState, target: { x: number; y: number 
         }
       } else {
         /* P2 四个分身的紫色蓄力圈(半径 2)。 */
-        for (let i = 0; i < FOX_CLONE_COUNT; i += 1) {
-          const a = (i / FOX_CLONE_COUNT) * Math.PI * 2;
-          out.push(circleWarn(ax + Math.cos(a) * 6, ay + Math.sin(a) * 6, 2, 1.0));
+        for (const { dx, dy, radius, warnSec } of FOX_P2_FORMATION) {
+          out.push(circleWarn(ax + dx, ay + dy, radius, warnSec));
         }
       }
       break;
@@ -373,13 +386,12 @@ export function tickBoss(state: BossState, dt: number, input: BossTickInput): bo
 export function spawnFoxClones(state: BossState): BossClone[] {
   state.clones = [];
   const realIdx = state.casts % FOX_CLONE_COUNT;
-  for (let i = 0; i < FOX_CLONE_COUNT; i += 1) {
-    const a = (i / FOX_CLONE_COUNT) * Math.PI * 2;
+  for (const { id, dx, dy } of FOX_P2_FORMATION) {
     state.clones.push({
-      id: i,
-      x: state.x + Math.cos(a) * 6,
-      y: state.y + Math.sin(a) * 6,
-      isReal: i === realIdx,
+      id,
+      x: state.x + dx,
+      y: state.y + dy,
+      isReal: id === realIdx,
       chargeSec: 0,
     });
   }
