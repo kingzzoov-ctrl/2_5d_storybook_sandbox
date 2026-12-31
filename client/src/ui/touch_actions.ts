@@ -403,19 +403,33 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     ports.say(text);
   };
 
-  /* 触屏丢下(G95):与键盘 G 同一个请求(脚下那格、手上那件、1 个),按下那一刻不发,松手才发。 */
-  const onDrop = (): void => {
-    const view = ports.placeView();
-    const itemId = view.heldItemId;
-    const have = Number(ports.have()[String(itemId)] ?? 0);
+  // A transfer must refer to the same inventory, item and tile at both ends
+  // of a tap. The ordinary phone already supplies a per-welcome identity.
+  const readDrop = () => {
+    const view = ports.placeView(), bag = ports.have(), itemId = view.heldItemId;
+    const welcome = readTouchCraftWelcome?.();
+    const count = bag[String(itemId)];
+    if (!view.connected || view.placementReady === false || welcome === null || view.me === null ||
+        !Number.isFinite(view.me.x) || !Number.isFinite(view.me.y)) return null;
+    return { welcome, bag, itemId, count, cell: cellUnder(view.me) };
+  };
+  type DropStart = ReturnType<typeof readDrop>;
+  const onDrop = (start: DropStart): void => {
+    const now = readDrop();
     const label = ACTION_KEYS.g.label;
     let text: string;
-    if (!view.connected || view.placementReady === false || view.me === null) {
+    if (start === null || now === null) {
       text = `${label} ✗ 人物和背包尚未同步,请稍后再点`;
-    } else if (itemId === 0 || !(have > 0)) {
+    } else if (now.welcome !== start.welcome || now.bag !== start.bag || now.itemId !== start.itemId ||
+        now.count !== start.count || now.cell.x !== start.cell.x || now.cell.y !== start.cell.y) {
+      text = `${label} ✗ 手持物、背包或站位已变，请确认后再点`;
+    } else if (!Number.isSafeInteger(now.itemId) || now.itemId <= 0 || !Number.isSafeInteger(now.count) || !(now.count > 0)) {
       text = `${label} ✗ 手上没有东西:先在快捷栏点一件物品`;
+    } else if (now.itemId === 165) {
+      // Only phoneBottleDrop owns the extra confirmation and unresolved request.
+      text = `${label} ✗ 请在快捷栏选空瓶，再用「放空瓶」确认`;
     } else {
-      const cell = cellUnder(view.me);
+      const { cell, itemId, count: have } = now;
       const sent = ports.sendAction({ action: ACTION_KEYS.g.action, x: cell.x, y: cell.y, itemId, count: 1 });
       text = sent
         ? `丢下 1 件 ${ITEM_BY_ID.get(itemId)?.name ?? itemId}(原有 ${have})→ 格(${cell.x},${cell.y})`
@@ -732,20 +746,22 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         dropBtn.dataset.touchAction = 'drop';
         dropBtn.setAttribute('role', 'button');
         dropBtn.setAttribute('aria-label', ACTION_KEYS.g.label);
-        let from: { id: number; x: number; y: number } | null = null;
+        let from: { id: number; x: number; y: number; start: DropStart } | null = null;
         const strayed = (ev: PointerEvent): boolean => from === null || ev.pointerId !== from.id
           || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > DROP_SLOP_PX;
         dropBtn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+          if (from !== null || els?.dropBtn !== dropBtn) { from = null; return; }
+          from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: readDrop() };
         });
         dropBtn.addEventListener('pointermove', (ev) => { if (from?.id === ev.pointerId && strayed(ev)) from = null; });
         dropBtn.addEventListener('pointercancel', () => { from = null; });
         dropBtn.addEventListener('pointerup', (ev) => {
+          const press = from;
           const ok = !strayed(ev);
           from = null;
-          if (ok) onDrop();
+          if (press !== null && ok && els?.dropBtn === dropBtn && !open) onDrop(press.start);
         });
       }
       els = { layer, craftBtn, placeBtn, dropBtn, badge, panel, summary: summaryEl, list, sowButton, relight, boboPrep, recipeSearch: null, status, close, notice };
