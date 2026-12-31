@@ -89,17 +89,29 @@
 
 | 任务号 | 内容 | 状态 | 负责人 / 分支 | 独占路径 | 验收 | 更新时间 |
 | --- | --- | --- | --- | --- | --- | --- |
-| END-01 | 订正过期记录：覆盖台账、D-26 行号、README 哈希、缺口表 G1/G57/G58/G97/G104、G67 过时注释 | 进行中 | root-29 / close/wrapup-20261230 | docs/COVERAGE-MATRIX.md、DECISIONS.md、HANDOVER.md、GAME-VISION.md、WS-02-physics.md；G67 所涉注释（含 server/src/sim/world_sim.ts 里 groundItemsNear 上方一行） | WS-FND-143、175 全绿；103 只剩计数审计那项 | 12-30 10:23 |
-| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 进行中 | root-29 子代理 / close/end02-20261230 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-30 09:23 |
-| END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 进行中 | root-29 子代理 / close/end03-20261230 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-30 09:23 |
-| END-04 | G83：圆心已在实心格里时有时推不出来 | 进行中 | root-29 子代理 / close/end04-20261230 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-30 10:25 |
-| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中 | root-29 子代理 / close/end05-20261230 | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/sim/world_sim.ts（只动模块末尾登记和类型声明，不碰 END-04 的 baseAt 一行，由 root-29 按顺序合并）；server/src/db/r2_original_orchard_private_file.ts（只改类型） | WS-07 全绿，判据不改 | 12-30 10:25 |
-| END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 进行中 | root-29（等 END-02、END-03 合入后走合并版本，最晚 13:00 开走） | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-30 10:47 |
+| END-01 | 订正过期记录：覆盖台账、D-26 行号、README 哈希、缺口表 G1/G57/G58/G97/G104、G67 过时注释 | 待审 | root-29 / 9ffdeee0 及本次哈希订正 | docs/COVERAGE-MATRIX.md、DECISIONS.md、HANDOVER.md、GAME-VISION.md、WS-02-physics.md；G67 所涉注释（含 server/src/sim/world_sim.ts 里 groundItemsNear 上方一行） | WS-FND-143、175 全绿；103 只剩计数审计那项 | 12-31 18:49 |
+| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 待认领（部分已合入，待审） | — / 6016e260 | client/index.html | 无头浏览器横屏实拍无叠压，另加判据 | 12-31 18:49 |
+| END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
+| END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
+| END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 进行中 | root-29 子代理 / close/end05-20261231 | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/index.ts、scripts/play.ts（装配）；server/src/db/r2_original_orchard_private_file.ts（只改类型）；受影响测试（只补装配） | WS-07 全绿，判据不改 | 12-31 19:08 |
+| END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 进行中 | root-29 子代理 / 仓外脚本 | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-31 19:04 |
 | END-07 | 3 个零引用模块未登记（WS-FND-90、103、117、522 受影响） | 阻塞：等用户决定 | — | scripts/orphan-audit.ts | 三个都不是验证脚本，按现行口径不登记 | 12-30 09:22 |
 | END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 阻塞：等定方向（改代码还是登记） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 12-30 09:22 |
 | END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 阻塞：等用户决定 | — | — | — | 12-30 09:22 |
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
-| END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 进行中 | root-29 / close/wrapup-20261230 | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红 | 12-30 10:56 |
+| END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 待审 | root-29 / 06f57732 | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红 | 12-31 18:49 |
+
+### 交件记录（12-31 核于 `cc0a7e85`）
+
+上表「待审」各项都还没有独立复审，所以一项也没勾。END-01～06、END-11 的独占路径自本次起释放，等 END-04、END-05 共享源的车道可以接手。
+
+- **END-01：** 103 为 12/13（只剩计数审计一项红），143 为 14/14，175 为 9/9。本次补了 HANDOVER §九 的 README 哈希。
+- **END-02：** 930 为 8/8。未做：五个横屏尺寸的改后实拍；首领血条未查；居民对话框、配方详情、组队面板标题仍叠压（最后一项要动 `client/src/three/ui_binding.ts`）；真机。
+- **END-03：** 940 为 6/6，941、942 各 5/5。未做：390×844 实拍、类型检查（子代理那次超时）、判据审计复跑、真机。
+- **END-04：** 229 为 17/17，845 为 9/9；换回改前的 `world.ts`，845 为 7/9。复审要核：229 的参考模型加了 4 行，改前是否确实红、断言是否没动。
+- **END-05：** 尚无仓库改动，WS-07 为 214/215。按它的去注释口径，`room.ts` 里 `WorldSim` 出现 122 次，其中 92 次比对 `WorldSim.prototype` 上 28 个成员（运行时身份校验），另有 `instanceof` 3 次；`room.colyseus.ts` 为 0。做法按[执行手册](END-EXECUTION.md#end-05)由装配入口注入。订正本节上一版：本项不增减目录级依赖边（`net`→`sim` 另有其他文件在用，`index`/`net`/`sim` 的环在 244 已登记），不用等 END-08。不经装配入口建房的测试会缺这项能力，只补装配，断言不动。
+- **END-06：** 没查到逐步截图或卡点清单。END-02（部分）、END-03 已合入，可以开走。
+- **END-11：** 521 为 11/11。「改坏面板实现仍会变红」本次没复核。
 
 **END-03 源码/认领分账（12-31 15:16 UTC+8，核至实际 #1287 `9d3ab0f5`）：** 已证外组 [合并 `739e78af`](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/739e78afc86ad94bdaca3dce2b7111fe74d13d50) 为现主干祖先，原 G34 阻挡提示、G80 八向挖放、G95 触屏丢下源码已实际在主干。仅源已落，不等本轮测试、验收或释放文件认领；用户 10:37 明确要求保留他组认领等待，END-03 按原表不接管。新 HUD 同字反馈缺口不是该旧三项合并，待原客户端所有者实际移交可独立于后台端口处理。END-04/05 未证交接，`server/src/net/native_world_port.ts` 仍未出现。END-01 是覆盖/记录认领，不是实际生产 writer；已批本人 #502 木板工单仍须独立真实接单、当站制作、本人交付及原生写者，旧采购原样。
 
@@ -113,7 +125,9 @@ G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` �
 
 [R2-QUE-02](R2-STEPS-STORY.md#r2-que-02) · 12-30 22:56（UTC+8） · Codex 在 `fix/que02-post-return-receipt` 交[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。cold_review、water_review 静审通过 `c385f992`，bench_review 复核判据至 `90e67667`，已合 [#1268](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1268) `5a4c7251`，未执行测试。基线 `7ba10eb2`，只改 `sim/r2_creek_formal_post.ts`、922 判据与文档。保留新 D2 专档、原 U 撤权、房间、驱动、手机与其他组共享文件。
 
-G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉至草甸祭坛的第六步路线](WS-10-combat-progress.md#糖屋制好布丁后)。session_review 核 `1a71bebe`，visit_review 与 bench_review 复核至 `940dd475`，均静审通过，未运行测试。基线 `5a4c7251`，只改 `ui/first_altar_trail.ts`、`ui/original_bobo_prep.ts`、844 判据和相关文档。END-03 已入主线 `739e78af`，不改其操作文件，不接公共入口。
+G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉至草甸祭坛的第六步路线](WS-10-combat-progress.md#糖屋制好布丁后)。session_review 核 `1a71bebe`，visit_review 与 bench_review 复核至 `940dd475`，均静审通过，已合 [#1269](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1269) `e472c080`，未运行测试。基线 `5a4c7251`，只改 `ui/first_altar_trail.ts`、`ui/original_bobo_prep.ts`、844 判据和相关文档。END-03 已入主线 `739e78af`，不改其操作文件，不接公共入口。
+
+[R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) · 12-31 10:48（UTC+8） · Codex 在 `fix/que03-original-board-lots` 交[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)。cold_review、water_review 通过 `7dd5ac8a`，同步 `cc0a7e85` 后 bench_review 通过 `b783e740` 和补强回滚判据 `7e719e7b`。仅静审，未运行测试。基线 `e472c080`，限 `db/r2_creek_workshop_supply.ts`、`sim/r2_creek_repair_room.ts`、923 判据和对应文档。保留私滤架、河狸、邮务、场景装配和其他组共享源。
 
 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，已合 [#1289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1289) `919a2dd7`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
 

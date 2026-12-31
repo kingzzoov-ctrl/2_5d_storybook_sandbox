@@ -416,8 +416,11 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       // The old material callback already staged its original used lot;
       // a lost true foot here unwinds the whole original same-root work.
       if(foot?.(true)!==true)throw Error('Original formal repair work foot lost');
-      const n=db.run("UPDATE r2_creek_d1_orders_v1 SET state='installed' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held'",
-        [...key,cmd.actorId,cmd.order.id]).changes;
+      // consumeForWork has just staged 'used'. A mismatched raw order,
+      // missing tie material or different board source must unwind it too.
+      if(!hasOriginalCreekFirstWaterSchema(db)||!supply.matchesGuideBoard(cmd.order,'used'))return false;
+      const n=db.run("UPDATE main.r2_creek_d1_orders_v1 SET state='installed' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held' AND data=?",
+        [...key,cmd.actorId,cmd.order.id,JSON.stringify(cmd.order)]).changes;
       if(n!==1)return false;
       if(foot?.(true)!==true)throw Error('Original formal repair work foot lost');
       const write=db.run('INSERT INTO r2_creek_d1_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -819,15 +822,19 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       });
     },
     releaseOrder({order}){
-      if(!matches())return reject('wrong-live-save');
-      return db.transaction(()=>{
+      if(!matches()||db.isTransactionActive?.()!==false)return reject('need-own-guide-board-transaction');
+      const result=db.transaction(()=>{
+        if(!hasOriginalCreekFirstWaterSchema(db)||!supply.matchesGuideBoard(order,'held'))
+          return reject('need-original-guide-board-materials');
         const d=supply.release(order.actorId,order.id);
         if(d.status!=='released')return reject(d.reason);
-        const n=db.run("UPDATE r2_creek_d1_orders_v1 SET state='released' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held'",
-          [...key,order.actorId,order.id]).changes;
-        if(n!==1)throw Error('Missing own D1 order during release');
+        const n=db.run("UPDATE main.r2_creek_d1_orders_v1 SET state='released' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held' AND data=?",
+          [...key,order.actorId,order.id,JSON.stringify(order)]).changes;
+        if(n!==1||!supply.matchesGuideBoard(order,'released'))throw Error('Original D1 materials not returned to the same lots');
         return {status:'returned' as const,orderId:order.id,physicalReturn:order.materials};
       });
+      if(db.isTransactionActive?.()!==false)throw Error('Unconfirmed D1 return');
+      return result;
     },commitWater:commit,
   });
   return Object.freeze({
