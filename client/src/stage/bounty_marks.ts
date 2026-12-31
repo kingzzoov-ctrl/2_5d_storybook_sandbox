@@ -1,9 +1,10 @@
 /**
  * 悬赏的客户端折叠与回执人话(WS-FND-269,悬赏板方案 T7)。
  *
- * ## 为什么放在 `stage/`、为什么全是纯函数
+ * ## 为什么放在 `stage/`、为什么只做读面
  * 头顶的蓝色卷轴 / 灰金锁 / 黄色问号、点接取 / 交付后的中文提示、20 秒一次的列表轮询,
  * 这三件事的「判断」都只取决于服务端回执与背包件数,不取决于 DOM 或 three。
+ * 原完整成功列表可留同数组的私有弱引用读凭据；不改列表、发包、任务状态或游戏账。
  * 把判断拆成纯函数,node 下就能直接断言;`three/boot.ts`(逐帧给居民挂标识)与 `main.ts`(收回执、发轮询)
  * 只负责把这些函数接上线。本文件不 import `net/`、`three/`、`ui/`,`stage/` 内部只 import `./npc_marks.ts` 的类型。
  *
@@ -154,14 +155,84 @@ export function parseBountyList(effect: Readonly<Record<string, unknown>> | unde
   return out;
 }
 
+/* 仅记成功原 LIST 实际解析出的同一数组；无标记、复制、改行或旧未知
+ * 格式都不参加在手名额的读面判断。名额仍由服务端判，不改变列表内容。
+ * 当前联机装配只把同一物理首 WELCOME、本人与本房的完整列表交到头顶读面。 */
+const originalOwnBountyListWitness = new WeakMap<
+  readonly BountyRowView[], readonly Readonly<{ row: BountyRowView; stamp: readonly (string | number | boolean)[] }>[]
+>();
+const originalOwnBountyStampFields = ['questId', 'npcId', 'category', 'difficultyTier', 'rewardTier',
+  'minLevel', 'leftMs', 'locked', 'why', 'mine', 'itemId', 'need'] as const;
+
+function originalOwnBountyRowStamp(row: BountyRowView): readonly (string | number | boolean)[] | null {
+  const stamp: (string | number | boolean)[] = [];
+  for (const field of originalOwnBountyStampFields) {
+    const d = Object.getOwnPropertyDescriptor(row, field);
+    if (d === undefined || !Object.prototype.hasOwnProperty.call(d, 'value')) return null;
+    const raw: unknown = d.value;
+    if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') return null;
+    stamp.push(raw);
+  }
+  return stamp;
+}
+
+function rememberOriginalOwnBountyList(effect: Readonly<Record<string, unknown>>, rows: readonly BountyRowView[]): void {
+  const now = effect.now;
+  if (typeof now !== 'number' || !Number.isSafeInteger(now) || now < 0 ||
+      effect.trunc !== 0 || effect.n !== rows.length || rows.length < 2 || rows.length >= BOUNTY_ROWS_CAP) return;
+  const first = rows[0];
+  if (first?.mine !== true || first.locked || first.why !== '' || !(first.leftMs > 0)) return;
+  const confirmed = rows.every((row, i) => {
+    const expiry = effect[`q${i}_exp`];
+    if (typeof expiry !== 'number' || !Number.isSafeInteger(expiry) || expiry <= 0 ||
+        !Number.isSafeInteger(row.leftMs) || row.leftMs !== expiry - now ||
+        effect[`q${i}_mine`] !== (i === 0 ? 1 : 0) || row.mine !== (i === 0) ||
+        effect[`q${i}_lock`] !== (row.locked ? 1 : 0) || effect[`q${i}_why`] !== row.why ||
+        row.category !== 'GATHER_DELIVER' || row.questId.length === 0 || row.questId.length > 64 ||
+        row.npcId.length === 0 || !Number.isSafeInteger(row.itemId) || row.itemId <= 0 ||
+        !Number.isSafeInteger(row.need) || row.need <= 0 ||
+        !Number.isSafeInteger(row.difficultyTier) || row.difficultyTier < 1 || row.difficultyTier > 5 ||
+        !Number.isSafeInteger(row.rewardTier) || row.rewardTier < 1 || row.rewardTier > 5 ||
+        !Number.isSafeInteger(row.minLevel) || row.minLevel <= 0) return false;
+    if (i === 0) return !row.locked && row.why === '' && row.leftMs > 0;
+    // Only the two reasons a genuine POSTED row can have are known here.
+    return row.locked
+      ? (row.why === 'LEVEL_TOO_LOW' && row.leftMs > 0) || (row.why === 'QUEST_EXPIRED' && row.leftMs <= 0)
+      : row.why === '' && row.leftMs > 0;
+  });
+  if (!confirmed || new Set(rows.map((row) => row.questId)).size !== rows.length ||
+      new Set(rows.map((row) => row.npcId)).size !== rows.length) return;
+  const witness: { row: BountyRowView; stamp: readonly (string | number | boolean)[] }[] = [];
+  for (const row of rows) {
+    const stamp = originalOwnBountyRowStamp(row);
+    if (stamp === null) return;
+    witness.push({ row, stamp });
+  }
+  originalOwnBountyListWitness.set(rows, witness);
+}
+
+function originalOwnBountyListOccupied(rows: readonly BountyRowView[]): boolean {
+  const witness = originalOwnBountyListWitness.get(rows);
+  return witness !== undefined && witness.length === rows.length &&
+    witness.every(({ row, stamp }, i) => {
+      const d = Object.getOwnPropertyDescriptor(rows, String(i));
+      if (d === undefined || !Object.prototype.hasOwnProperty.call(d, 'value') || d.value !== row) return false;
+      const current = originalOwnBountyRowStamp(row);
+      return current !== null && current.length === stamp.length && current.every((v, j) => Object.is(v, stamp[j]));
+    });
+}
+
 /**
  * 某位居民头顶该显示什么的事实;没有任何悬赏 ⇒ `undefined`。
  * `hasBounty` = 该居民发布的、此人**能接**的单;`hasLockedBounty` = 只因等级不够而锁着(`why === 'LEVEL_TOO_LOW'`),
  * 到期未清(`QUEST_EXPIRED`)的单不算锁;`canTurnIn` = 我已接、材料够、没到期的单。已到期(`leftMs <= 0`)的一律不算。
+ * 原列表本人在手上限为 1；仅完整真原采交回执的首行未到期本人单仍同一时，不把其余公开单画成当前可接。
+ * 不改本人交付、等级锁、固定差事、面板按钮及任何服务端操作。
  */
 export function bountyFactsOf(
   rows: readonly BountyRowView[], npcId: string, have: (itemId: number) => number,
 ): BountyNpcFacts | undefined {
+  const occupied = originalOwnBountyListOccupied(rows);
   let canTurnIn = false;
   let hasBounty = false;
   let hasLockedBounty = false;
@@ -171,7 +242,7 @@ export function bountyFactsOf(
       if (have(r.itemId) >= r.need) canTurnIn = true;
     } else if (r.locked) {
       if (r.why === 'LEVEL_TOO_LOW') hasLockedBounty = true;
-    } else {
+    } else if (!occupied) {
       hasBounty = true;
     }
   }
@@ -201,7 +272,12 @@ export function bountyReceiptOf(
   if (r.action !== 'BOUNTY_BOARD') return view({});
   if (r.ok) {
     const op = r.effect?.op;
-    if (op === 'LIST') return view({ rows: parseBountyList(r.effect) });
+    if (op === 'LIST') {
+      const rows = parseBountyList(r.effect);
+      if (r.ok === true && r.kind === 'OK' && r.reason === undefined && r.effect !== undefined)
+        rememberOriginalOwnBountyList(r.effect, rows);
+      return view({ rows });
+    }
     if (op === 'ACCEPT') return view({ text: '悬赏接下了:凑齐材料,回到发布者身边点「交付」', refreshList: true });
     if (op === 'TURN_IN') {
       const id = num(r.effect?.rewarded_item);
