@@ -133,7 +133,7 @@ G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉�
 
 G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回调中的重连](WS-12-client-net-wiring.md#断线回调中的重连)。visit_review 通过 `b32bab3d`，session_review 复审至 `a1080c72`，仅静审，未跑测试。基线 `919a2dd7`，限 `client/src/net/session.ts`、167 判据和对应文档，保留 END-03 等各组认领。
 
-G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` 认领同字通知与本人攻击反馈重显。基线 `ec4ea443`，依据 `c7d0d8e3` 释放 END-03 后仅改 `client/src/main.ts` 飘字、`client/src/ui/game_hud.ts` 飘字、对应判据及文档。END-05、06 仍归原组。
+G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` 认领同字通知与本人攻击反馈重显。基线 `ec4ea443`，依据 `c7d0d8e3` 释放 END-03 后仅改 `client/src/main.ts` 飘字、`client/src/ui/game_hud.ts` 飘字、235/239/278/501 判据及对应文档。END-05、06 仍归原组。
 
 ## 当前六路认领
 
