@@ -432,9 +432,13 @@ test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧�
     const leg = finish();
     ok(leg !== null && Math.abs(leg.dx) + Math.abs(leg.dy) === 1 && leg.steps >= 1 && leg.steps <= 6,
       '从格心沿已核实的一轴走一步');
+    const before = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
     me.x += leg!.dx;
     me.y += leg!.dy;
-    me.z = groundZOf(overworldCell(world, Math.floor(me.x), Math.floor(me.y))!);
+    const after = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
+    if (groundZOf(after) > me.z) ok(STAIR_OBJS.has(before.obj), '按原地形从下侧台阶上行');
+    if (groundZOf(after) < me.z) ok(STAIR_OBJS.has(after.obj), '下行后仍有原阶可回');
+    me.z = groundZOf(after);
   }
   ok(me.z === court.deckZ && Math.hypot(me.x - court.x, me.y - court.y) <= ALTAR_USE_RANGE,
     '从实炉旁走到同层献祭范围');
