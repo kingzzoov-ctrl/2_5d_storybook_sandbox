@@ -26,14 +26,35 @@ const RESIDENT_RECIPE_OUTPUTS: readonly number[] = [
 
 function recipeOf(outId: number): NpcRecipe {
   const def = ITEM_BY_ID.get(outId);
-  if (def === undefined || def.recipe === undefined) {
+  if (!Number.isSafeInteger(outId) || outId <= 0 || def === undefined || def.id !== outId || def.recipe === undefined) {
     throw new Error(`居民配方表:内容表里没有产物 ${outId} 的配方`);
   }
-  const inputs: ItemStack[] = Object.entries(def.recipe).map(([id, n]) => ({ itemId: Number(id), count: n }));
-  return { recipeId: `craft_${outId}`, inputs, outputs: [{ itemId: outId, count: def.output ?? 1 }] };
+  // 原居民工序只支持确定的实料。不能将玩家留白槽的登记代表件当成实际用料。
+  if (def.recipeAnyTag !== undefined) throw new Error(`居民配方表:产物 ${outId} 不是固定原方`);
+  const inputs: ItemStack[] = Object.entries(def.recipe).map(([id, n]) => {
+    const itemId = Number(id);
+    if (!Number.isSafeInteger(itemId) || itemId <= 0 || String(itemId) !== id ||
+        !ITEM_BY_ID.has(itemId) || !Number.isSafeInteger(n) || n <= 0) {
+      throw new Error(`居民配方表:产物 ${outId} 的原料无合法件数或编号`);
+    }
+    return Object.freeze({ itemId, count: n });
+  });
+  const count = def.output ?? 1;
+  if (inputs.length === 0 || !Number.isSafeInteger(count) || count <= 0) {
+    throw new Error(`居民配方表:产物 ${outId} 缺少合法扣发数量`);
+  }
+  // 现有作业端持同一目录和原配方引用；只读的著录对象不可被改写成另一份工序。
+  return Object.freeze({
+    recipeId: `craft_${outId}`,
+    inputs: Object.freeze(inputs),
+    outputs: Object.freeze([Object.freeze({ itemId: outId, count })]),
+  });
 }
 
-export const RESIDENT_RECIPES: readonly NpcRecipe[] = RESIDENT_RECIPE_OUTPUTS.map(recipeOf);
+if (new Set(RESIDENT_RECIPE_OUTPUTS).size !== RESIDENT_RECIPE_OUTPUTS.length) {
+  throw new Error('居民配方表:原工序产物重复');
+}
+export const RESIDENT_RECIPES: readonly NpcRecipe[] = Object.freeze(RESIDENT_RECIPE_OUTPUTS.map(recipeOf));
 
 /** 能吃的东西 → 回复量。 */
 const RESIDENT_FOOD_VALUE: ReadonlyMap<number, number> = new Map([

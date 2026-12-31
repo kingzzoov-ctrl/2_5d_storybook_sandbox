@@ -89,35 +89,75 @@ export type R2AppearancePlan =
       | { readonly kind: 'modular'; readonly rigId: string; readonly layers: readonly VisualLayer[] } };
 
 const stages = ['CHILD', 'TEEN', 'ADULT'] as const;
-const visualId = (id: string): boolean => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,95}$/.test(id);
+const visualId = (id: unknown): id is string => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,95}$/.test(id);
 const revision = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const tuple = (...ids: string[]): string => JSON.stringify(ids);
-const validScope = (s: R2LookScope): boolean => (s.ownerKind === 'npc' || s.ownerKind === 'player')
-  && [s.worldSaveId, s.saveEpoch, s.ownerId].every(visualId);
+function hasLookFields(value: unknown, fields: readonly string[]): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  // Author data are dictionaries, not Map, Set, Date or another object
+  // merely lacking fields. A null-prototype dictionary is also valid.
+  const lookProto = Object.getPrototypeOf(value);
+  return (lookProto === Object.prototype || lookProto === null) && fields.every(field => Object.hasOwn(value, field));
+}
+function hasDenseLookRows(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
+  return true;
+}
+// Absent optional choices still fall back or omit. A malformed or inherited
+// key is not an additional reviewed family. Unrelated decoration is ignored.
+function validLookChoices(value: unknown, slots: readonly string[]): boolean {
+  return hasLookFields(value, []) && slots.every(slot => Object.hasOwn(value, slot)
+    ? value[slot] === undefined || visualId(value[slot]) : !(slot in value));
+}
+const validScope = (s: R2LookScope): boolean => hasLookFields(s, ['ownerKind', 'ownerId', 'worldSaveId', 'saveEpoch'])
+  && (s.ownerKind === 'npc' || s.ownerKind === 'player') && [s.worldSaveId, s.saveEpoch, s.ownerId].every(visualId);
 const sameScope = (a: R2LookScope, b: R2LookScope): boolean =>
   a.worldSaveId === b.worldSaveId && a.saveEpoch === b.saveEpoch && a.ownerKind === b.ownerKind && a.ownerId === b.ownerId;
 const sameRef = (a: ManifestRef, b: ManifestRef): boolean => a.id === b.id && a.version === b.version;
-const anchorsValid = (a: readonly string[]): boolean =>
-  Array.isArray(a) && a.length > 0 && new Set(a).size === a.length && a.every(visualId);
-const anchorsMatch = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.every((key, index) => key === b[index]);
+function anchorsValid(a: readonly string[]): boolean {
+  if (!Array.isArray(a) || a.length === 0) return false;
+  const seenAnchors = new Set<string>();
+  // Array.every skips holes; a missing own position is never an anchor.
+  for (let i = 0; i < a.length; i++) {
+    if (!Object.hasOwn(a, i)) return false;
+    const anchorName = a[i];
+    if (!visualId(anchorName) || seenAnchors.has(anchorName)) return false;
+    seenAnchors.add(anchorName);
+  }
+  return true;
+}
+function anchorsMatch(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 function indexReviewed(manifest: R2AppearanceManifest) {
+  if (!hasLookFields(manifest, ['rigs', 'parts', 'portraits', 'neutralRig']) ||
+      !hasDenseLookRows(manifest.rigs) || !hasDenseLookRows(manifest.parts) ||
+      !hasDenseLookRows(manifest.portraits) || !hasLookFields(manifest.neutralRig, [])) return null;
   const rigs = new Map<string, R2RigReview>();
   const parts = new Map<string, R2PartReview>();
   const bodyRig = new Map<string, string>();
   const portraits = new Map<string, R2AppearanceManifest['portraits'][number]>();
-  for (const rig of manifest.rigs) {
+  for (let i = 0; i < manifest.rigs.length; i++) {
+    const rig = manifest.rigs[i]!;
+    if (!hasLookFields(rig, ['stage', 'id', 'anchors', 'neutral']) || !stages.includes(rig.stage) || !visualId(rig.id)
+      || !hasLookFields(rig.neutral, REQUIRED) || !hasLookFields(rig.anchors, REQUIRED)
+      || !REQUIRED.every(slot => visualId(rig.neutral[slot]) && anchorsValid(rig.anchors[slot] ?? []))) return null;
     const key = tuple(rig.stage, rig.id);
-    if (!stages.includes(rig.stage) || !visualId(rig.id) || rigs.has(key)
-      || !REQUIRED.every((slot) => visualId(rig.neutral[slot]) && anchorsValid(rig.anchors[slot] ?? []))) return null;
+    if (rigs.has(key)) return null;
     rigs.set(key, rig);
   }
-  for (const p of manifest.parts) {
+  for (let i = 0; i < manifest.parts.length; i++) {
+    const p = manifest.parts[i]!;
+    if (!hasLookFields(p, ['stage', 'rigId', 'slot', 'family', 'visualKey', 'anchors']) || !stages.includes(p.stage)
+      || !visualId(p.rigId) || !SLOTS.includes(p.slot) || !visualId(p.family) || !visualId(p.visualKey)) return null;
     const key = tuple(p.stage, p.rigId, p.slot, p.family);
-    const rigAnchors = rigs.get(tuple(p.stage, p.rigId))?.anchors[p.slot];
-    if (!SLOTS.includes(p.slot) || !visualId(p.family) || !visualId(p.visualKey)
-      || !rigAnchors || !anchorsValid(rigAnchors) || !anchorsValid(p.anchors) || !anchorsMatch(p.anchors, rigAnchors) || parts.has(key)) return null;
+    const partRig = rigs.get(tuple(p.stage, p.rigId));
+    const rigAnchors = partRig && Object.hasOwn(partRig.anchors, p.slot) ? partRig.anchors[p.slot] : undefined;
+    if (!rigAnchors || !anchorsValid(rigAnchors) || !anchorsValid(p.anchors) || !anchorsMatch(p.anchors, rigAnchors) || parts.has(key)) return null;
     parts.set(key, p);
     if (p.slot === 'body') {
       const bodyKey = tuple(p.stage, p.family);
@@ -125,18 +165,22 @@ function indexReviewed(manifest: R2AppearanceManifest) {
       bodyRig.set(bodyKey, p.rigId);
     }
   }
-  for (const p of manifest.portraits) {
+  for (let i = 0; i < manifest.portraits.length; i++) {
+    const p = manifest.portraits[i]!;
+    if (!hasLookFields(p, ['stage', 'portraitKey', 'visualKey', 'ownerId', 'ownerKind']) || !stages.includes(p.stage)
+      || !visualId(p.portraitKey) || !visualId(p.visualKey) || !visualId(p.ownerId)
+      || (p.ownerKind !== 'npc' && p.ownerKind !== 'player')) return null;
     const key = tuple(p.stage, p.portraitKey);
-    if (!stages.includes(p.stage) || !visualId(p.portraitKey) || !visualId(p.visualKey) || !visualId(p.ownerId)
-      || (p.ownerKind !== 'npc' && p.ownerKind !== 'player') || portraits.has(key)) return null;
+    if (portraits.has(key)) return null;
     portraits.set(key, p);
   }
   for (const rig of rigs.values()) {
     if (!REQUIRED.every((slot) => parts.has(tuple(rig.stage, rig.id, slot, rig.neutral[slot])))) return null;
   }
   for (const stage of stages) {
+    if (!Object.hasOwn(manifest.neutralRig, stage) && stage in manifest.neutralRig) return null;
     const fallback = manifest.neutralRig[stage];
-    if (fallback !== undefined && !rigs.has(tuple(stage, fallback))) return null;
+    if (fallback !== undefined && (!visualId(fallback) || !rigs.has(tuple(stage, fallback)))) return null;
   }
   return { rigs, parts, bodyRig, portraits };
 }
@@ -146,10 +190,17 @@ export function projectR2Appearance(
 ): R2AppearancePlan {
   const unavailable = (reason: Extract<R2AppearancePlan, { status: 'unavailable' }>['reason']): R2AppearancePlan =>
     ({ status: 'unavailable', reason });
-  if (auth.authorized !== true || !validScope(auth.scope) || !sameScope(auth.scope, saved.scope)) return unavailable('unauthorized');
-  if (!stages.includes(auth.stage) || !revision(auth.visualRevision) || !revision(auth.descriptorRevision)
-    || auth.descriptorRevision !== saved.revision) return unavailable('stale-descriptor');
-  if (!visualId(manifest.id) || !visualId(manifest.version) || !sameRef(manifest, saved.manifest)) {
+  if (!hasLookFields(auth, ['authorized', 'scope']) || auth.authorized !== true || !validScope(auth.scope) ||
+      !hasLookFields(saved, ['scope']) || !validScope(saved.scope) || !sameScope(auth.scope, saved.scope)) return unavailable('unauthorized');
+  if (!hasLookFields(auth, ['stage', 'visualRevision', 'descriptorRevision']) || !hasLookFields(saved, ['revision', 'kept']) ||
+      !stages.includes(auth.stage) || !revision(auth.visualRevision) || !revision(auth.descriptorRevision)
+      || auth.descriptorRevision !== saved.revision || !hasLookFields(saved.kept, ['kind'])) return unavailable('stale-descriptor');
+  if (saved.kept.kind === 'authored' ? !hasLookFields(saved.kept, ['portraitKey']) || !visualId(saved.kept.portraitKey)
+      : saved.kept.kind !== 'modular' || !hasLookFields(saved.kept, ['families']) || !validLookChoices(saved.kept.families, BODY)) {
+    return unavailable('stale-descriptor');
+  }
+  if (!hasLookFields(manifest, ['id', 'version']) || !hasLookFields(saved, ['manifest']) || !hasLookFields(saved.manifest, ['id', 'version'])
+      || !visualId(manifest.id) || !visualId(manifest.version) || !sameRef(manifest, saved.manifest)) {
     return unavailable('manifest-mismatch');
   }
   const index = indexReviewed(manifest);
@@ -174,16 +225,17 @@ export function projectR2Appearance(
   const rig = rigId === undefined ? undefined : index.rigs.get(tuple(stage, rigId));
   if (!rig) return unavailable('no-stage-rig');
 
-  const worn = saved.kept.kind === 'modular' && wardrobe && sameScope(auth.scope, wardrobe.scope)
-    && sameRef(manifest, wardrobe.manifest)
-    && wardrobe.visualRevision === auth.visualRevision ? wardrobe : null;
+  const worn = saved.kept.kind === 'modular' && wardrobe && hasLookFields(wardrobe, ['scope', 'manifest', 'visualRevision', 'style', 'gear'])
+    && validScope(wardrobe.scope) && sameScope(auth.scope, wardrobe.scope) && hasLookFields(wardrobe.manifest, ['id', 'version'])
+    && sameRef(manifest, wardrobe.manifest) && wardrobe.visualRevision === auth.visualRevision
+    && validLookChoices(wardrobe.style, STYLE) && validLookChoices(wardrobe.gear, EQUIPMENT) ? wardrobe : null;
   const layers: VisualLayer[] = [];
   const { parts } = index;
   const chosenRig = rig.id;
   function attach(slot: PartSlot, key: string | undefined, neutral?: string): void {
     const p = (key !== undefined ? parts.get(tuple(stage, chosenRig, slot, key)) : undefined)
       ?? (neutral !== undefined ? parts.get(tuple(stage, chosenRig, slot, neutral)) : undefined);
-    if (p) layers.push({ slot, visualKey: p.visualKey, anchors: [...p.anchors] });
+    if (p) layers.push({ slot, visualKey: p.visualKey, anchors: Array.from({ length: p.anchors.length }, (_, i) => p.anchors[i]!) });
   }
   for (const slot of BODY) attach(slot, families[slot], rig.neutral[slot]);
   attach('outfit', worn?.style.outfit, rig.neutral.outfit);

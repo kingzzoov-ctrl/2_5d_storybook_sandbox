@@ -44,6 +44,15 @@ function card(role:string,person:string,name:string,job:string,home:Cell,post:Ce
 function area(region:CampaignRegion,mapVersion:string,authoredTerrainVersion:string,surface:Surface,provenance:Provenance,
     rows:readonly R2RegionalResidentPlan[]){
   if(new Set(rows.map(x=>x.role)).size!==rows.length)throw Error('Duplicate regional resident job');
+  // One authored person can appear on two job cards (老浆 at both mills).
+  // Keep identity/rest-foot/clock consistent; a rest foot is not housing.
+  const sameAuthor=new Map<string,R2RegionalResidentPlan>();
+  for(const cardRow of rows){
+    const earlier=sameAuthor.get(cardRow.person);
+    if(earlier===undefined)sameAuthor.set(cardRow.person,cardRow);
+    else if(earlier.name!==cardRow.name||distinct(earlier.home,cardRow.home)||earlier.clock!==cardRow.clock)
+      throw Error('Conflicting regional resident identity');
+  }
   return Object.freeze({region,mapVersion,authoredTerrainVersion,surface,provenance,rows:Object.freeze([...rows])});
 }
 
@@ -107,14 +116,14 @@ const programs=Object.freeze([
   {region:"crimson-windpass",mapVersion:"crimson-windpass-shift-study@1",load:()=>area("crimson-windpass","crimson-windpass-shift-study@1","crimson-windpass-shift-study@1","grass","author-geometry-only",[
     card("shelf-signal-attendant","r2-windpass-zhushao","竹哨","竹架读旗人",
       [20,44],[22,44],[22,43],[21,42,516],[[360,660]],"native-world","hear-two-sides",
-      "先认双尖，再认三圆。听不到铃也能看旗形。",
-      "你的两处原记录都在这页；先把相位分开，别替两台校成同一刻。",
-      "仅 W1 本地原牌足；不借 W0/W1 局部来访获准变正式双台许可"),
+      "先记好回去的路。若两台的路已准通、能安全走回，就到下钟看双尖，到上钟看三圆；听不到铃也能看旗形。",
+      "下钟和上钟的原读与当时站况，你都亲自查到了。这两处读据不代班单的核验，别拿牌上的字当班签。",
+      "W1 作者原牌与脚位只供引路。须本人原受理、同档同代同一获准版，在 W4 下钟与 W5 上钟分别确证本人实地原读、当前真实在岗与独立站况，至少一项须本人现场实作；同伴、重复读教学牌、铃声、W3 返路牌与 W0/W1 原练习均不抵两站实据。本卡拟班窗不是实际值班或真班单许可；实际席未接仅可依法认路撤回。"),
     card("bath-outer-shift-note","r2-windpass-feiyi","绯衣","外梯班单人",
       [37,39],[37,38],[38,38],[37,37,526],[[990,1260]],"native-world","return-the-echo",
-      "汤屋要比桥边晚一些。沿外梯过去，别跨黑着的桥。",
-      "两份原回单各自收好；不同的时刻不要划成一栏。",
-      "作者 W2 原浴牌；需独立足路/双台现况与本人两份实际回执"),
+      "走准通的外梯，别跨黑着的桥。两栏各找有权的当班席核；一边没接班，先把另一栏收好。",
+      "竹棚核的是你本人这张原单，两台都是你亲手办的。接下来分别记各自的真班时，别抄成同一刻。",
+      "W2 作者外台原浴牌只供引路；须本人已接受同一原班单，在各自有权的 W4、W5 实际席分别送收对应真签，或另获准在两处亲自实校原旗并获各自真实前后反馈及本人已提交回执。之后本人真返 W1，由实际有权受理席核同一原单。须同档同代同获准版，留已证一栏，未知查原号不代签、不重发；本卡拟班窗、旧练习签回、队友、只在 W2 或另一单均不抵。实际异相班窗及 W8 原号受理属后一步，未接不称已有；不授入屋、短桥、运输或新岗位。"),
   ])},
   {region:"night-kiln",mapVersion:"night-kiln-sealed-native-terrain@1",load:()=>area("night-kiln","night-kiln-sealed-native-terrain@1","night-kiln-maintenance-dry-shoulder-study@1","rock","author-geometry-only",[
     card("lamp-ring-attendant","r2-night-kiln-yingshu","萤叔","浅台灯廊领路人",
@@ -143,14 +152,14 @@ const programs=Object.freeze([
   {region:"sugar-tide-shoal",mapVersion:"sugar-tide-shoal-sealed-native-terrain@1",load:()=>area("sugar-tide-shoal","sugar-tide-shoal-sealed-native-terrain@1","sugar-tide-shoal-cool-outer-walk-study@1","gold-sand","author-geometry-only",[
     card("cool-load-receiver","r2-sugar-tide-keke","可可","阴棚收货看秤人",
       [72,34],[72,33],[73,33],[74,34,516],[[810,1080]],"native-world","preserved-delivery",
-      "先核袋号和封口。只有签了你本人的收条才算收货。",
-      "这张原收条只管你交的那袋，不是仓里所有粮的总数。",
-      "同档本人的原批进库和托管结清，不读桌牌就称已收货"),
+      "没带粮也能沿准走的原来岸去派工认路；原低沟牌只供认路，旧训练也只有一次读，两处真水尺得分别看，未接实尺就认干路撤回。带粮来再把袋号念慢些，我只认你原来的秤记和封口。",
+      "这一张原收条认的是你当时交进来的那一袋，不是仓里全部的粮。即使粮后来用完了，原收条也还是那张。",
+      "本卡只属拟收货席及原 (73,33) 干脚/原 #516，不是派工或水尺岗位。须原收货访次同档同代本人、原接受版、实际许可装卸运送的唯一原批及真实同根保管，本人同批先前原炉实付出炉、对应有效原干签、货况温湿与有效期、实际有权当班收货席；本人原批真实入库、托管结清和本人原收条同一已提交，原条只读。另受理维护批仅在首批确证失格且已真正处置、本人有资格和该新批合法实链后可另交；不借旧收条、公仓总数、训练读水/练习收条、原 K 地方交托或作者拟图作正式实收。另版 sugar-tide-shoal-dual-gauge-author-study@1 两处测点仅作者拟图，真正仪表绑定与测量写者未接；本卡拟班窗不授在岗、仓、运输或新通行。"),
     card("oven-dry-lane-guide","r2-sugar-tide-tangshuang","糖霜","炉旁干路指路人",
       [45,28],[45,27],[46,27],[47,26,508],[[420,690],[960,1140]],"native-world","secure-a-load",
-      "让这批先走干路，别拿还湿的箱子去晚班。",
-      "你那份实作和实际出口捆在同一单上，没有凭空添一箱。",
-      "实际本人原出口或授权试箱复称；炉体只是原摆位不是烤制权限"),
+      "先核是哪一袋。这里只烤真正到派工、你已接托的那批粉。烤好后走一条真干路，查那条原路的干签；别拿这袋粮来探水。",
+      "你这份吐司的炉单、亲走的干路和那条原干签都对上了。若另办导流，也只看它自己的实作和出口回读；干签不代晚班收条。",
+      "同档同代本人原访次、获准版、原受理、同一河原原磨批或另已受理合规维护批均须经济确证真到派工、本人实际接托与原封保管；在本人真实原 #508 干脚 (46,27) 实付同批 #163×2 并在同原托管实出 #602×1，有原生扣发出炉凭。本人的同批实际获准真干线与对应有效原干签始终必需；原规则所需复称、真实湿损/温况/有效窗各自核实，若另获准导流须本人实作及真出口反馈另成对，不能替干签或原批。原 #513 只为验签物，不据此认屋顶、私仓、货况或温窗。未知查同号，不重烤、不换批签；旧试箱、拟双尺和原 #923 普通姜饼炉均不能替正式原炉。实际保护不授实收资格、仓、运输、奖励或新维护批资格，拟班窗与炉体不是实岗或烤制写权。"),
   ])},
   {region:"cloud-cable-isles",mapVersion:"cloud-cable-isles-sealed-native-terrain@1",load:()=>area("cloud-cable-isles","cloud-cable-isles-sealed-native-terrain@1","cloud-cable-isles-dry-service-circuits-study@1","grass","author-geometry-only",[
     card("windward-dock-reader","r2-cloud-isles-yunfan","云帆","迎风站干边引导",
@@ -177,16 +186,18 @@ const programs=Object.freeze([
       "实同原个人工单与三来源分证；旧台只是布局，不给合成/继电/新通行授权"),
   ])},
 ] as const);
-const frozen=new Map<CampaignRegion,ReturnType<typeof area>>();
+const frozen=new Map<(typeof programs)[number],ReturnType<typeof area>>();
 
 /** Reads an authored card from its one exact local layer. Never upgrades a
  * sealed room, validates native provenance, or resolves a listening actor. */
 export function r2RegionalResidentLifeFor(region:CampaignRegion,mapVersion:string){
-  const exact=programs.find(x=>x.region===region&&x.mapVersion===mapVersion);
-  if(!exact)return null;
-  const prior=frozen.get(region);
+  const editions=programs.filter(x=>x.region===region&&x.mapVersion===mapVersion);
+  const exact=editions[0];
+  if(editions.length!==1||!exact)return null;
+  const prior=frozen.get(exact);
   if(prior)return prior;
   const selected=exact.load();
-  frozen.set(region,selected);
+  if(selected.region!==region||selected.mapVersion!==mapVersion)return null;
+  frozen.set(exact,selected);
   return selected;
 }

@@ -214,18 +214,29 @@ export abstract class BaseMobAi {
 
 /* ═════════════════════ 1. 云朵绵羊 ═════════════════════ */
 
+const SHEEP_FLEE_CALM_DISTANCE = 8;
+
 export class SheepAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
     const p = this.nearest(rt, world);
+    const stockLiveSheep = this.constructor === SheepAi && this.tick === SheepAi.prototype.tick &&
+      rt.def === this.def && rt.def.id === 'mob_sheep' && rt.alive &&
+      Number.isFinite(rt.hp) && rt.hp > 0 && rt.fsm.id === rt.id && rt.fsm instanceof MobFsm &&
+      rt.fsm.tick === MobFsm.prototype.tick && rt.fsm.noteOriginalSheepFleeSpeed === MobFsm.prototype.noteOriginalSheepFleeSpeed;
     /* 受惊:玩家进入 5 格 → 棉花糖式弹跳逃跑(z 弹跳 + 1.6 倍速)。 */
     if (p && this.distTo(rt, p) <= 5) {
       rt.mem.scared = 1;
       rt.mem.bounceZ = 1;
       rt.mem.fleeSpeedMul = 1.6;
       rt.fsm.flee = true;
-    } else if (p && this.distTo(rt, p) > 8) {
+      // 只有这次原活体受惊动作才提供实际逃跑速度，旧 mem/冷档不能代替。
+      if (stockLiveSheep) rt.fsm.noteOriginalSheepFleeSpeed(rt.mem.fleeSpeedMul, SHEEP_FLEE_CALM_DISTANCE);
+    } else if (p && this.distTo(rt, p) > SHEEP_FLEE_CALM_DISTANCE) {
       rt.mem.scared = 0;
       rt.mem.fleeSpeedMul = 1;
+      if (stockLiveSheep) rt.fsm.noteOriginalSheepFleeSpeed();
+    } else if (!p && stockLiveSheep) {
+      rt.fsm.noteOriginalSheepFleeSpeed();
     }
     /* 群体吃草:3 只为一批,朝羊群质心慢走。 */
     rt.mem.flockSize = 3;
@@ -418,15 +429,31 @@ export class BeaverAi extends BaseMobAi {
     rt.mem.carrying = rt.mem.carrying ?? 0;
     /* 只偷地上的木板(151)。 */
     if (rt.mem.carrying < 2) {
-      const planks = world.groundItems().filter((g) => g.id === ITEM.PLANK);
-      if (planks.length > 0) {
-        const g = planks[0];
-        const stolen = world.consumeGroundItem(ITEM.PLANK, 1);
-        if (stolen > 0) {
+      const ground = world.groundItems();
+      let lastPlank: GroundItem | null = null;
+      let exactGround = true;
+      /* 原地面扣账从尾部开始：保持同一合法堆的原顺序，不再把首堆坐标记给末堆。 */
+      for (let i = ground.length - 1; i >= 0; i -= 1) {
+        const row = ground[i];
+        if (row === undefined || row === null) { exactGround = false; break; }
+        const alias = (row as GroundItem & { itemId?: unknown }).itemId;
+        if (row.id !== ITEM.PLANK && alias !== ITEM.PLANK) continue;
+        if (row.id !== ITEM.PLANK || (alias !== undefined && alias !== null && alias !== ITEM.PLANK) ||
+            row === lastPlank) {
+          exactGround = false;
+          break;
+        }
+        if (lastPlank === null) lastPlank = row;
+      }
+      if (exactGround && lastPlank !== null && Number.isSafeInteger(lastPlank.count) &&
+          lastPlank.count > 0 && Number.isFinite(lastPlank.x) && Number.isFinite(lastPlank.y)) {
+        const { x, y } = lastPlank;
+        const stolen = world.consumeGroundItem(ITEM.PLANK, 1, { stack: lastPlank, x, y });
+        if (stolen === 1) {
           rt.mem.carrying += stolen;
           rt.mem.stolenTotal = (rt.mem.stolenTotal ?? 0) + stolen;
-          rt.mem.targetX = g.x;
-          rt.mem.targetY = g.y;
+          rt.mem.targetX = x;
+          rt.mem.targetY = y;
         }
       }
     } else {
@@ -912,12 +939,22 @@ export class ScorpionAi extends BaseMobAi {
 
 export const GINGER_ESCAPE_SEC = 10.0;
 export const GINGER_CANDY = 128;
+const GINGER_ESCAPE_SPEED_MUL = 1.35;
 
 export class GingerImpAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
-    if (rt.mem.escaped) return [];
+    const fsm = rt.fsm;
+    const stockLiveGinger = this.constructor === GingerImpAi && this.tick === GingerImpAi.prototype.tick &&
+      rt.def === this.def && rt.def.id === 'mob_ginger_imp' && rt.alive &&
+      Number.isFinite(rt.hp) && rt.hp > 0 && fsm instanceof MobFsm && fsm.id === rt.id &&
+      fsm.tick === MobFsm.prototype.tick && fsm.noteOriginalGingerEscapeSpeed === MobFsm.prototype.noteOriginalGingerEscapeSpeed;
+    if (rt.mem.escaped) {
+      if (stockLiveGinger) fsm.noteOriginalGingerEscapeSpeed();
+      return [];
+    }
+    const escapeBefore = rt.mem.escapeTimer ?? GINGER_ESCAPE_SEC;
     rt.mem.escapeTimer = (rt.mem.escapeTimer ?? GINGER_ESCAPE_SEC) - dt;
-    rt.mem.speedMul = 1.35;
+    rt.mem.speedMul = GINGER_ESCAPE_SPEED_MUL;
     /* 边跑边掉满地糖果。 */
     rt.mem.candyT = (rt.mem.candyT ?? 0) + dt;
     if (rt.mem.candyT >= 1.0) {
@@ -934,6 +971,19 @@ export class GingerImpAi extends BaseMobAi {
     const p = this.nearest(rt, world);
     rt.mem.taunt = '你抓不到我';
     if (p) rt.fsm.flee = true;
+    if (stockLiveGinger && rt.fsm === fsm && rt.def === this.def) {
+      // 只认这次真计时推进的仍在逃逸活体。下拍须核同一活体的原剩余时间与真选中玩家。
+      if (rt.alive && Number.isFinite(rt.hp) && rt.hp > 0 && p && p.afk === false &&
+          Number.isFinite(p.x) && Number.isFinite(p.y) && typeof p.id === 'string' && p.id !== '' &&
+          (rt.mem.escaped === undefined || rt.mem.escaped === 0) && Number.isFinite(dt) && dt > 0 &&
+          Number.isFinite(escapeBefore) && escapeBefore > 0 && escapeBefore <= GINGER_ESCAPE_SEC &&
+          rt.mem.escapeTimer === escapeBefore - dt && rt.mem.escapeTimer > 0 && rt.mem.escapeTimer < escapeBefore &&
+          rt.mem.speedMul === GINGER_ESCAPE_SPEED_MUL) {
+        fsm.noteOriginalGingerEscapeSpeed(rt.mem.speedMul, rt.mem.escapeTimer, p.id);
+      } else {
+        fsm.noteOriginalGingerEscapeSpeed();
+      }
+    }
     return [];
   }
 
@@ -944,6 +994,11 @@ export class GingerImpAi extends BaseMobAi {
     rt.mem.escapeTimer = Math.min(GINGER_ESCAPE_SEC, (rt.mem.escapeTimer ?? 0) + 3.0);
     rt.mem.escaped = 0;
     rt.alive = true;
+    // 钩回改了原逃逸时钟，旧一拍移动证不跟新计时走。
+    if (rt.def === this.def && rt.def.id === 'mob_ginger_imp' && rt.fsm instanceof MobFsm &&
+        rt.fsm.noteOriginalGingerEscapeSpeed === MobFsm.prototype.noteOriginalGingerEscapeSpeed) {
+      rt.fsm.noteOriginalGingerEscapeSpeed();
+    }
     world.emit('ginger_hooked');
     return true;
   }
