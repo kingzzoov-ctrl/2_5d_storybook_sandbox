@@ -69,6 +69,9 @@ test('FND942-1 点一下发一次:脚下那格、手上那件、1 个;按下时�
 test('FND942-2 拖走(拖回来也算)、取消、别的手指抬起都不发', () => {
   const r = rig();
   r.btn.fire('pointerdown'); r.btn.fire('pointermove', 130, 100); r.btn.fire('pointerup');
+  // Both points remain inside the button. Movement alone cancels the gesture.
+  r.btn.fire('pointerdown'); r.btn.fire('pointermove', 113, 100); r.btn.fire('pointerup');
+  r.btn.fire('pointerdown'); r.btn.fire('pointerup', 100, 113);
   r.btn.fire('pointerdown'); r.btn.fire('pointerup', 100, 130);
   r.btn.fire('pointerdown'); r.btn.fire('pointercancel'); r.btn.fire('pointerup');
   r.btn.fire('pointerdown'); r.btn.fire('pointerup', 100, 100, 2);
@@ -190,6 +193,7 @@ test('FND942-11 隐式捕获且未收到离开事件，滑出六像素、遮盖�
   r.btn.fire('pointerdown', 126); r.btn.fire('pointerup', 132);
   r.btn.fire('pointerdown', 126); r.btn.fire('pointermove', 132); r.btn.fire('pointerup', 126);
   r.btn.fire('pointerdown', 100, 100, 1, 2); r.btn.fire('pointerup');
+  r.btn.fire('pointerdown'); r.btn.fire('pointerup', 100, 100, 1, 2);
   r.btn.fire('pointerdown');
   r.btn.fire('pointerdown', 100, 100, 2);
   r.btn.fire('pointerdown', 100, 100, 3);
