@@ -99,6 +99,8 @@
     #touch_notice {
       max-width: calc(100vw - 212px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
     }
+    /* 炼金面板保留原触点宽度，底部四钮挤不下时换行，避免关钮被裁。 */
+    #alchemy_entry + div > :last-child { flex-wrap: wrap; }
   }
   /* 丢下单独占快捷栏右侧 48px，避开窄横屏的拆除和矮横屏的炼金。
      常规高度与上方拆除相隔 6px。270px 高时保留两个 44px 触点。 */
