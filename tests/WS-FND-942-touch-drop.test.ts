@@ -1,4 +1,5 @@
 /** WS-FND-942(G95):触屏「丢下」与键盘 G 同一个请求;一次明确点按最多发一次。 */
+import { readFileSync } from 'node:fs';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { createTouchActions } from '../client/src/ui/touch_actions.ts';
 import { ACTION_KEYS } from '../client/src/net/action_target.ts';
@@ -27,10 +28,11 @@ class El {
 const find = (e: El, p: (x: El) => boolean): El | null =>
   p(e) ? e : e.children.reduce<El | null>((hit, c) => hit ?? find(c, p), null);
 
-function rig() {
+function rig(withWelcome = true) {
   const doc = { createElement: (): El => new El(doc) };
   const root = new El(doc);
   const s = {
+    welcome: {} as object | null,
     view: { connected: true, me: { x: 12.7, y: 8.3 }, facing: { dx: 1, dy: 0 }, heldItemId: 151 } as PlaceView,
     have: { '151': 3, '201': 1 } as Record<string, number>, ok: true, sent: [] as unknown[], said: [] as string[],
   };
@@ -38,6 +40,7 @@ function rig() {
     have: () => s.have as HaveDetail, craft: () => undefined, status: () => '', placeView: () => s.view,
     sendAction: (req) => { s.sent.push(req); return s.ok; }, say: (t) => { s.said.push(t); },
   });
+  if (withWelcome) ui.setTouchCraftWelcomeSource(() => s.welcome);
   ui.mount(root as unknown as HTMLElement);
   const btn = find(root, (e) => e.dataset.touchAction === 'drop')!;
   const tap = () => { btn.fire('pointerdown'); btn.fire('pointerup'); };
@@ -90,6 +93,75 @@ test('FND942-5 按钮算 UI 命中区(点它不起摇杆)', () => {
   const r = rig();
   r.btn.rect = { left: 194, top: 600, right: 250, bottom: 656 };
   ok(r.ui.hitAt(220, 620), '命中');
+});
+
+test('FND942-6 按住后自动换手、同量新包、原堆数量变化或走出原格都不能转丢', () => {
+  for (const change of ['switch', 'replace', 'amount', 'tile', 'session', 'disconnect', 'dispose']) {
+    const r = rig();
+    r.btn.fire('pointerdown');
+    switch (change) {
+      case 'switch': r.s.view = { ...r.s.view, heldItemId: 201 }; break;
+      case 'replace': r.s.have = { ...r.s.have }; break;
+      case 'amount': r.s.have['151']--; break;
+      case 'tile': r.s.view = { ...r.s.view, me: { x: 13, y: 8.3 } }; break;
+      case 'session': r.s.welcome = {}; break;
+      case 'disconnect': r.s.welcome = null; break;
+      case 'dispose': r.ui.dispose(); break;
+    }
+    r.btn.fire('pointerup');
+    eq(r.s.sent, [], change);
+    if (change === 'dispose' || change === 'disconnect') continue;
+    r.tap();
+    eq(r.s.sent.length, 1, '重新点按才按当前物品和站位发出');
+  }
+});
+
+test('FND942-7 无会话或按下时尚未同步，抬手不能补发。空瓶必须经专用确认', () => {
+  const idle = rig(false);
+  idle.tap();
+  eq(idle.s.sent, []);
+  const r = rig();
+  r.s.welcome = null;
+  r.btn.fire('pointerdown');
+  r.s.welcome = {};
+  r.btn.fire('pointerup');
+  eq(r.s.sent, []);
+  r.s.view = { ...r.s.view, heldItemId: 165 };
+  r.s.have['165'] = 3;
+  r.tap(); r.tap();
+  eq(r.s.sent, []);
+  ok(r.s.said.at(-1)?.includes('放空瓶'));
+});
+
+test('FND942-8 多指抢按、离开与捕获丢失均撤销，同格小步仍可丢一件', () => {
+  const r = rig();
+  for (const event of ['pointerleave', 'lostpointercapture']) {
+    r.btn.fire('pointerdown'); r.btn.fire(event); r.btn.fire('pointerup');
+  }
+  r.btn.fire('pointerdown');
+  r.btn.fire('pointerdown', 100, 100, 2);
+  r.btn.fire('pointerup', 100, 100, 2);
+  r.btn.fire('pointerup');
+  eq(r.s.sent, []);
+  r.btn.fire('pointerdown');
+  r.s.view = { ...r.s.view, me: { x: 12.2, y: 8.6 } };
+  r.btn.fire('pointerup');
+  eq(r.s.sent, [{ action: ACTION_KEYS.g.action, x: 12, y: 8, itemId: 151, count: 1 }]);
+});
+
+test('FND942-9 横屏丢下在快捷栏保留列内，避开拆除与合成', () => {
+  const html = readFileSync(new URL('../client/index.html', import.meta.url), 'utf8');
+  const drop = /@media \(pointer: coarse\) and \(min-width: 480px\) \{\s*#touch_actions > \[data-touch-action="drop"\] \{\s*right: calc\((\d+)px[^;]*;\s*bottom: (\d+)px !important; width: (\d+)px !important; height: (\d+)px/.exec(html);
+  if (!drop) throw Error('missing landscape drop rule');
+  const [, right, bottom, width, height] = drop.map(Number);
+  const lane = Number(/--hud-dismantle-lane: calc\((\d+)px/.exec(html)?.[1]);
+  const above = Number(/#gh_dismantle \{ bottom: (\d+)px/.exec(html)?.[1]);
+  ok(right + width + 8 <= lane && width >= 44 && height >= 44);
+  ok(bottom + height < above && bottom + height < 152, '包括 480×320 窄横屏');
+  const short = /and \(max-height: 291px\) \{\s*#gh_dismantle \{ height: (\d+)px[^}]+\}\s*#touch_actions > \[data-touch-action="drop"\] \{ bottom: (\d+)px !important; height: (\d+)px/.exec(html);
+  if (!short) throw Error('missing short landscape drop rule');
+  const top = Number(/#gh_dismantle \{ top: calc\((\d+)px/.exec(html)?.[1]);
+  ok(Number(short[3]) >= 44 && top + Number(short[1]) < 270 - Number(short[2]) - Number(short[3]));
 });
 
 report('WS-FND-942-touch-drop');

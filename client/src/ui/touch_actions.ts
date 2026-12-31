@@ -67,7 +67,7 @@ export interface TouchActions {
   mount: (root: HTMLElement) => void;
   /** Fine pointers mount only crafting, with live, connection-bound ownership. */
   mountDesktopCraft: (root: HTMLElement, readOwner: ReadDesktopCraftOwner) => void;
-  /** Only the online mobile recipe rows use this source; offline preview has none. */
+  /** Online touch crafting and drops share this welcome. Offline preview has none. */
   setTouchCraftWelcomeSource: (readWelcome: () => object | null) => void;
   /** Native touch recipe search owns the text key, including capture-phase bindings. */
   ownsRecipeSearchKey: (target: EventTarget | null) => boolean;
@@ -407,7 +407,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   // of a tap. The ordinary phone already supplies a per-welcome identity.
   const readDrop = () => {
     const view = ports.placeView(), bag = ports.have(), itemId = view.heldItemId;
-    const welcome = readTouchCraftWelcome?.();
+    const welcome = readTouchCraftWelcome?.() ?? null;
     const count = bag[String(itemId)];
     if (!view.connected || view.placementReady === false || welcome === null || view.me === null ||
         !Number.isFinite(view.me.x) || !Number.isFinite(view.me.y)) return null;
@@ -752,11 +752,13 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         dropBtn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          if (from !== null || els?.dropBtn !== dropBtn) { from = null; return; }
+          if (from !== null || open || els?.dropBtn !== dropBtn) { from = null; return; }
           from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: readDrop() };
         });
         dropBtn.addEventListener('pointermove', (ev) => { if (from?.id === ev.pointerId && strayed(ev)) from = null; });
-        dropBtn.addEventListener('pointercancel', () => { from = null; });
+        for (const cancel of ['pointercancel', 'pointerleave', 'lostpointercapture']) {
+          dropBtn.addEventListener(cancel, () => { from = null; });
+        }
         dropBtn.addEventListener('pointerup', (ev) => {
           const press = from;
           const ok = !strayed(ev);
