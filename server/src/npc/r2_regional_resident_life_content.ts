@@ -44,6 +44,15 @@ function card(role:string,person:string,name:string,job:string,home:Cell,post:Ce
 function area(region:CampaignRegion,mapVersion:string,authoredTerrainVersion:string,surface:Surface,provenance:Provenance,
     rows:readonly R2RegionalResidentPlan[]){
   if(new Set(rows.map(x=>x.role)).size!==rows.length)throw Error('Duplicate regional resident job');
+  // One authored person can appear on two job cards (老浆 at both mills).
+  // Keep identity/rest-foot/clock consistent; a rest foot is not housing.
+  const sameAuthor=new Map<string,R2RegionalResidentPlan>();
+  for(const cardRow of rows){
+    const earlier=sameAuthor.get(cardRow.person);
+    if(earlier===undefined)sameAuthor.set(cardRow.person,cardRow);
+    else if(earlier.name!==cardRow.name||distinct(earlier.home,cardRow.home)||earlier.clock!==cardRow.clock)
+      throw Error('Conflicting regional resident identity');
+  }
   return Object.freeze({region,mapVersion,authoredTerrainVersion,surface,provenance,rows:Object.freeze([...rows])});
 }
 
@@ -177,16 +186,18 @@ const programs=Object.freeze([
       "实同原个人工单与三来源分证；旧台只是布局，不给合成/继电/新通行授权"),
   ])},
 ] as const);
-const frozen=new Map<CampaignRegion,ReturnType<typeof area>>();
+const frozen=new Map<(typeof programs)[number],ReturnType<typeof area>>();
 
 /** Reads an authored card from its one exact local layer. Never upgrades a
  * sealed room, validates native provenance, or resolves a listening actor. */
 export function r2RegionalResidentLifeFor(region:CampaignRegion,mapVersion:string){
-  const exact=programs.find(x=>x.region===region&&x.mapVersion===mapVersion);
-  if(!exact)return null;
-  const prior=frozen.get(region);
+  const editions=programs.filter(x=>x.region===region&&x.mapVersion===mapVersion);
+  const exact=editions[0];
+  if(editions.length!==1||!exact)return null;
+  const prior=frozen.get(exact);
   if(prior)return prior;
   const selected=exact.load();
-  frozen.set(region,selected);
+  if(selected.region!==region||selected.mapVersion!==mapVersion)return null;
+  frozen.set(exact,selected);
   return selected;
 }
