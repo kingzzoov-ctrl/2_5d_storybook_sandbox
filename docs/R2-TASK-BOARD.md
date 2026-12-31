@@ -115,7 +115,7 @@ G96 · 12-30 17:42（UTC+8） · Codex 在 `fix/g96-ignore-retired-residents` �
 
 G84 · 12-31 10:41（UTC+8） · Codex 在 `feat/g84-oven-to-meadow` 交[原炉至草甸祭坛的第六步路线](WS-10-combat-progress.md#糖屋制好布丁后)。session_review 核 `1a71bebe`，visit_review 与 bench_review 复核至 `940dd475`，均静审通过，未运行测试。基线 `5a4c7251`，只改 `ui/first_altar_trail.ts`、`ui/original_bobo_prep.ts`、844 判据和相关文档。END-03 已入主线 `739e78af`，不改其操作文件，不接公共入口。
 
-[R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 认领 #1273 糖汐作者脚本的 TS2367。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
+[R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) · 12-31 18:43（UTC+8） · Codex 在 `fix/que06-tray-count` 交[糖汐原水盘计数](R2-STEPS-STORY.md#糖汐原水盘计数)，修正 #1273 作者脚本的 TS2367。cross_review 独立静审通过 `123d999e`，未跑测试。基线 `cc0a7e85`，仅限 `scripts/r2-author-sugar-dual-gauge-scene.ts` 的九格盘计数与对应文档。保留现有拟图、仪表和产品边界。
 
 ## 当前六路认领
 
