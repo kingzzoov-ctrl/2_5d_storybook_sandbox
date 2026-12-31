@@ -38,6 +38,162 @@ const R2_CLOCKWORK_CENTRAL_AMENDMENT_PROPOSAL = Object.freeze({
   boundary:'三段同页只是一份拟源；不证两地同届、同日、同一事故或谁导致事故。现任核原席也不是历史署名。',
 } as const);
 
+// Separate new author choice. The supplied fictional documents expressly
+// name a common administrative event; neither the old local sheets nor the
+// central proposal make that historical fact true in the shipped game.
+// No installed archive identity, date, body, role, source read or permission.
+const R2_CLOCKWORK_INCIDENT_RELATION_PROPOSAL=Object.freeze({
+  status:'author-proposal-only',
+  selection:'unselected',
+  title:'同一总报回件格的两份地方拒收原页',
+  selectionBoundary:'拟保留原同日、同事件要求；先由作者明确选定这组新史料。原既有页及中央规则拟页没有给出本案关系，不以旧日名推出本拟案。另需中央原件实际选定。',
+  proposedCommonHeader:Object.freeze({
+    causalCaseId:'FEST-01-FINAL-REPLY-WINDOW-01',
+    originalArchiveDayId:'FEST-01-FINAL-DAY-01',
+    dayLabel:'同一旧届节庆末轮、总报册所记同一日号（不是各地同一个时刻）',
+    receivingWindowId:'FEST-01-FINAL-MORNING-01',
+    rejectionRule:'CENTRAL-MORNING-SLOT-CLOSED',
+    amendmentSource:'clockwork-central/dispatch-window-amendment@1',
+    amendmentVolumeEdition:1,
+    amendmentPageRevision:1,
+  }),
+  // The two entries are separately written local originals. The common
+  // header above is only the author relation index, not a third evidence page
+  // or a holder from which the two local receipts can be manufactured.
+  night:Object.freeze({
+    status:'new-author-text-not-installed',
+    source:'night-kiln-east-register/local-handoff-return-denial@1',
+    volumeEdition:1,pageRevision:1,
+    title:'东站交班回条退件登记原簿',
+    historicalWriter:'夜窑东站当班回条登记席（拟历史职责，不是新 NPC）',
+    custody:'夜窑东站旧回条簿保管处（拟独立留原，不是旧手册或原接班签的复印件）',
+    oldLocalReference:Object.freeze({
+      manualSource:'old-roster-office',
+      manualVersion:'coordinated-shift@1',
+      handoffSource:'posted-archive-desk',
+      handoffConfirmsManualVersion:'coordinated-shift@1',
+      handoffExcerpt:'同日井口与浅廊先后接班。复核章：先有人返回，再交下一班。',
+    }),
+    header:Object.freeze({
+      caseId:'FEST-01-FINAL-REPLY-WINDOW-01',originalArchiveDayId:'FEST-01-FINAL-DAY-01',
+      windowId:'FEST-01-FINAL-MORNING-01',appliedAmendment:'clockwork-central/dispatch-window-amendment@1',
+      appliedVolumeEdition:1,appliedPageRevision:1,
+    }),
+    localRequestId:'K7-LOCAL-HANDOFF-REPORT-01',
+    localRejectionId:'K7-LOCAL-RETURN-REJECTION-01',
+    localRejectionRule:'CENTRAL-MORNING-SLOT-CLOSED',
+    text:[
+      '总报回件格案 FEST-01-FINAL-REPLY-WINDOW-01，总报册日号 FEST-01-FINAL-DAY-01。',
+      '井口上一班回铃，浅廊下一班随后接班，地方签联已确认；核原接班签副 posted-archive-desk 所确认的手册版本 coordinated-shift@1。',
+      '东站在地方交班完成后才送自己的回条，原单 K7-LOCAL-HANDOFF-REPORT-01；原退件登记 K7-LOCAL-RETURN-REJECTION-01，中央该轮只收中枢清晨格 FEST-01-FINAL-MORNING-01。',
+      '回示依据总报轮值补令 clockwork-central/dispatch-window-amendment@1 原令卷一版、本页修订一，晨格已闭（CENTRAL-MORNING-SLOT-CLOSED），未收入总册，待另册核补。',
+      '本地回站和接班仍照原签为真；退的是准时格之外的总报回条，不是说上一班无人返回。未见岛塔回窗簿，不能代岛塔登记。',
+    ].join('\n'),
+    evidenceLimit:'拟证本地已有正常先归后交班，完成后原回条被中央同一事件的晨格限制拒收；不写井下伤亡、灯损成因、签发者身份或谁故意隐瞒。',
+    placementProposal:Object.freeze({
+      status:'candidate-empty-author-foot-only',
+      checkedAgainst:'night-kiln-shift-story@1',
+      candidateCabinetCell:Object.freeze([74,39] as const),
+      candidateReadCell:Object.freeze([75,39] as const),
+      dryReturn:'作者图 K7 东站北廊 (75,39)→(75,23)→K6 档案心 (69,23)，22 格边，原路退；与现有选定夜窑 K6 冷档权限分开。',
+      geometryBoundary:'K7 原 5×5 干台及东回道：拟柜离开 x75 中线，不覆盖 (76,42) 原牌或三处东箱位。旧页仍在 K6；不安装柜、授权岗位、运输、旧案借物、热风或出门。真实独立柜、来向、身体、可退干脚和当前站务仍另核。',
+    }),
+  }),
+  salt:Object.freeze({
+    status:'new-author-text-not-installed',
+    source:'salt-island-window-register/local-reply-permit-denial@1',
+    volumeEdition:1,pageRevision:1,
+    title:'岛塔回窗准答拒签原记',
+    historicalWriter:'岛塔当班回窗申请登记席（拟历史职责，不是新 NPC）',
+    custody:'港湾独立寄存的岛塔回窗原簿（拟原件，不是港湾箱件交接牌、T7 巡哨抄联或 T5 发簿）',
+    oldLocalReference:Object.freeze({
+      islandSource:'old-island-duty-counterfoil',
+      islandVersion:'salt-island-counterfoil@1',
+      dayWithinSalt:'节庆最后一轮',
+      islandExcerpt:'岛塔巡哨抄联：已看见圆环哨，旧回窗牌未允许应答。三角回令没有发送。',
+    }),
+    header:Object.freeze({
+      caseId:'FEST-01-FINAL-REPLY-WINDOW-01',originalArchiveDayId:'FEST-01-FINAL-DAY-01',
+      windowId:'FEST-01-FINAL-MORNING-01',appliedAmendment:'clockwork-central/dispatch-window-amendment@1',
+      appliedVolumeEdition:1,appliedPageRevision:1,
+    }),
+    localRequestId:'T7-LOCAL-REPLY-PERMIT-01',
+    localRejectionId:'T7-LOCAL-WINDOW-REFUSAL-01',
+    localRejectionRule:'CENTRAL-MORNING-SLOT-CLOSED',
+    text:[
+      '岛塔回窗席当班申请原页。总报回件格案 FEST-01-FINAL-REPLY-WINDOW-01，总报册日号 FEST-01-FINAL-DAY-01。',
+      '本台已见陆端圆环哨，照本台巡哨原联 old-island-duty-counterfoil／salt-island-counterfoil@1 的所见登记；本地题记仍是「节庆最后一轮」。',
+      '本台另申请自己的准答窗，原单 T7-LOCAL-REPLY-PERMIT-01；拒签原记 T7-LOCAL-WINDOW-REFUSAL-01，按总报轮值补令 clockwork-central/dispatch-window-amendment@1 原令卷一版、本页修订一，窗口 FEST-01-FINAL-MORNING-01 晨格已闭（CENTRAL-MORNING-SLOT-CLOSED），本轮不准回哨。',
+      '本台确实见哨但没获准答，三角回令未发送。此页是本台的申请与拒签，不替陆端记“确收回哨”，也不替井口记人是否已归。',
+    ].join('\n'),
+    evidenceLimit:'拟证岛塔的独立准答拒签属于同一总报回件格案和同一晨格限制；不把夜窑交班回条记作岛塔申请，或声称任何现代灯塔信号已经工作。',
+    placementProposal:Object.freeze({
+      status:'candidate-empty-author-foot-only',
+      checkedAgainst:'salt-tide-strait-beacon-story@1',
+      candidateCabinetCell:Object.freeze([71,33] as const),
+      candidateReadCell:Object.freeze([72,33] as const),
+      dryReturn:'原 T7 (88,38) 走石检道 (88,42)→(73,42)→T6 (73,35)→(73,33)→(72,33)，29 格边；沿同一当前确认干脚退回，再按原许可高岸回 T2。',
+      geometryBoundary:'T6 港湾原 5×5 干台，拟柜 (71,33) 不在 x73 中线，不占 (72,36) 原封签牌，亦不占 T5/T7 原页、拨盘和水槽；不等潮、不增渡运或 T10 通行。实际寄存身份、真原柜、受理脚及权限待选。',
+    }),
+  }),
+  proposedRelation:'若两部不同来源、保管、原单和拒件的实际原簿均按本拟文选择并真实读回，且确核同一登记日号、具体回件格案、晨格号、已选中央原令版与实际回示限制，方能说明：这个行政回件格事件使夜窑的地方已完成回条未入中央总册，也使岛塔不能发出这次回应。它们仍是两种本地结果，不等于同一物理事故、同一时刻、灯损成因或某人过失。',
+  choiceBoundary:'两份新文是建议的独立原页对，不是两条既有回执、历史罪名或允许扩建的物件。可以保留原硬要求另选新关系原源；若要改成只比较地方独立事实和现代工作，须另作明确作者裁决，不由本提案改原章。',
+});
+
+const R2_CLOCKWORK_INCIDENT_MODERN_READ_PLAN=Object.freeze({
+  status:'author-plan-only',
+  title:'本人在同一案内取得并对读两份独立原页',
+  sharedCase:Object.freeze({
+    scope:'同一真实 worldSaveId/saveEpoch/actorId/caseId；案号、当前连接、实房实例、源图版、实际访次与实际刚体由真正受信读者核定，非字段自报。现有分立私档不凭同人或同名合成正式案；跨区同根实际来访与读取权限仍须另选。',
+    readProof:'每份原页是一个实际原件实例和独立源/保管链、原册版、本人合法查看的原请求号与确认读据；当前访次/页面授权、原柜实例、站脚、干地、碰撞与 LOS、核原现岗和独立历史签发分别验。两次读取不得共用一张原回执。',
+    chronology:'先有本人的确证开案，可跨各自真正批准访次读件，先后可分，不强制同时。以先前真正完成的本人原读事实核附同一当前案；不能靠他人读据、教学页、坐标、旧回忆或他房在场拼出新记录。',
+  }),
+  sequence:Object.freeze([
+    Object.freeze({
+      action:'open-and-select-own-case',
+      site:'回页原前庭公示 (17,19) 与公厅 (16,20)；只有真正许可的前庭来路。',
+      verify:'自己实际开案，先选北簿或南退信；不要求已结全部地方章。原台角色、本人案号与合法去回仍须真实 native 接线。',
+    }),
+    Object.freeze({
+      action:'hold-existing-independent-originals',
+      site:'本人原夜窑 K6 手册/签副、潮盐 T5/T7 两原联、回页原北簿和南条，按各自真实现版和原站核。',
+      verify:'各分栏保原本人已做事实；夜窑本地规则、潮盐同地方轮次、两个回页旧页各有其来源。地方原工作与历史事实分开，这些本身不能证明新案同日同因。',
+    }),
+    Object.freeze({
+      action:'read-actually-selected-central-rule',
+      site:'回页另拟北廊中央柜，候选格 (31,9)／读脚 (31,10) 当前未装，另选实际布置和现代核原席。',
+      verify:'中央页获批且真正实例、实际原柜/册版与合法本人原读俱齐才对照实际前条与改条；同页签联不算第三原来源，中央规则不代两地方同事件。',
+    }),
+    Object.freeze({
+      action:'read-new-night-local-original',
+      site:'前述夜窑新拟东站原簿及候选脚；房、柜、合法当值和本人独立权限各须另选。',
+      verify:'本人读实际原页和实际独立保管证、版本、事件/日号/原单/原退件及旧本地签副关联，提交本人同案一条真正读据；原 K6 签副不是这份新页。可沿当前真退路先回。',
+    }),
+    Object.freeze({
+      action:'read-new-salt-local-original',
+      site:'前述潮盐新拟港湾寄存原簿及候选脚；不以 T6 原交接牌或 T7 巡哨联冒充，不开潮窗。',
+      verify:'本人读实际独立岛塔申请/拒签原件、相同事件及日号证、原版/申请/拒件并核自己原 T7 巡哨原联；另一真正独立读据归同案，不改原拨盘、货运或两沿回哨。',
+    }),
+    Object.freeze({
+      action:'compare-originals-at-own-case',
+      site:'真正经原许可返回本人同案受理席，亲自核对两新实际原件、已核中央原页及本人的独立旧案源。',
+      verify:'核两部原件分别来源、保管和读据、原单/拒件均不同，共同具体回件格案与登记日号、窗口、改令版及两独立原回示均确证；不是只对照日期字面，不用作者拟文直接产出读回签或案证。',
+    }),
+  ] as const),
+  proposedComparison:Object.freeze({
+    prompt:'这两份原报告各做了什么，怎样才认得出是同一回件格案？',
+    choices:Object.freeze([
+      Object.freeze({id:'same-dated-window-case-by-independent-originals',label:'两部原页各自真实拒件、同总报案号/登记日号与窗口版；后果仍分开。'}),
+      Object.freeze({id:'same-festival-words-alone',label:'两份记着节庆最后一轮，所以一定是同一事件。'}),
+      Object.freeze({id:'same-physical-accident-or-person-to-blame',label:'夜窑与岛塔必同时坏了，肯定是同一个人做的。'}),
+    ] as const),
+    proposedAccept:'same-dated-window-case-by-independent-originals',
+    authorityBoundary:'这是候选本人作答案式，不是目前真实任务或选择 API。即使手选正确标签，仍须真实同案全部来源和权威核案独立收据；两处源选择尚未完成不能签第三关系。',
+  }),
+  whileMissing:'缺源、版次不合、同日或具体关系不明、拒绝查阅或提交未知，只保已确证本人原案和前条原证，不补签；查实际原请求，沿当前真可撤干脚退出。不因另一人的案源、公用设施或当前灯亮而改历史；不开门、造柜、补工、发奖或代别人写。',
+  afterRelation:'即使将来本关系真实得到确认，也仅给三因果线的历史 leg；必须另外核本人实际同原批供给与异相真实回信、真实合法现代联调/地方控制及本人真归镇。用拟原页不代任何实际作业或首奖。',
+});
+
 // These are exact author citations from the existing local scenes, not an
 // inventory, credential, copied receipt, or an assertion that anyone read them.
 const records = Object.freeze({
@@ -109,7 +265,7 @@ const R2_CLOCKWORK_TERMINAL_WORK = Object.freeze({
     'own-supply-handoff','own-split-shift-reply','independent-incident-link','own-safe-relay-work',
   ],[
     '先逐条核本人真运抵供给、风廊到云缆的异相真回信、两地独立同事件档。再选确有受理的安全闸校验、长亮岗交班、备用邮寄回之一，亲自复核两端实况。',
-    '供给认同一原批实收，维护批须首批确败且已处置并有新批全链；异相认 W4/W5 各自有效班签、W8 和同号 A/B/A 各实发接；事故认两独立原版的真实关系，不以中央规则页或同名日期补齐。一次真工况、同号回执、当前资格与安全退路另核。',
+    '供给认同一原批实收，维护批须首批确败且已处置并有新批全链；异相认 W4/W5 各自有效班签、W8 和同号 A/B/A 各实发接；事故须两独立原版实际同日、同具体回件格案及规则限定；《'+R2_CLOCKWORK_INCIDENT_RELATION_PROPOSAL.night.title+'》和《'+R2_CLOCKWORK_INCIDENT_RELATION_PROPOSAL.salt.title+'》仍是独立新拟原页，须作者明确选定后真装、本人亲读并核案。不以中央规则页、同名日期或本拟文补齐。一次真工况、同号回执、当前资格与安全退路另核。',
     '每端能自己接、拒或等待。只有实际局部操作一致才进入本人的下步；公钟不由私人练习或此案自动改。',
     '嘀嗒：『我们不把针拨到一起。让另一端自己答，晚一点也行。』',
     '未答、明确拒收和不明分开留原号。可以停下或走真退路；不改签、不补发、不学样页开设备。',
@@ -238,6 +394,8 @@ function reviewR2ClockworkTerminal(
 export const R2_CLOCKWORK_TERMINAL_AUTHOR_REVIEW = Object.freeze({
   status:'author-only' as const,
   centralProposal:R2_CLOCKWORK_CENTRAL_AMENDMENT_PROPOSAL,
+  incidentProposal:R2_CLOCKWORK_INCIDENT_RELATION_PROPOSAL,
+  incidentReadPlan:R2_CLOCKWORK_INCIDENT_MODERN_READ_PLAN,
   requirements,
   steps:R2_CLOCKWORK_TERMINAL_STEPS,
   review:reviewR2ClockworkTerminal,
