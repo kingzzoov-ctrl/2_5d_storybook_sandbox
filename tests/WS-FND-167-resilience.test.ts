@@ -326,6 +326,82 @@ async function backoffCases(): Promise<void> {
     eq(s.retryCount, 1, '★ 重新从第 1 次算起');
     s.close();
   });
+
+  test('FND167-18 断线或被拒回调内立即重连，旧线不能再排重拨或盖掉新欢迎', () => {
+    for (const trigger of ['close', 'error', 'reject'] as const) {
+      const socks: FakeSock[] = [], attempts: number[] = [];
+      let replaced = false;
+      let s: ReturnType<typeof createSession>;
+      const replace = () => {
+        if (replaced) return;
+        replaced = true;
+        s.reconnect();
+        socks[1]!.fire('open');
+        socks[1]!.fire('message', { data: welcomeText('new') });
+      };
+      s = createSession({
+        url: 'ws://replace/ws', store: new ClientStateStore(),
+        makeSocket: () => { const socket = fakeSocket(); socks.push(socket); return socket as never; },
+        autoReconnectMs: 5000, connectTimeoutMs: 0, handshakeTimeoutMs: 0,
+        events: {
+          onFrame: () => {},
+          onRetryScheduled: ({ attempt }) => attempts.push(attempt),
+          onState: state => {
+            if ((trigger === 'close' && state === 'closed') || (trigger === 'error' && state === 'failed')) replace();
+          },
+          onReject: () => { if (trigger === 'reject') replace(); },
+        },
+      });
+      try {
+        const old = socks[0]!;
+        old.fire('open');
+        if (trigger === 'reject') old.fire('message', { data: JSON.stringify({ t: 'reject', reason: 'old admission' }) });
+        else old.fire(trigger);
+        old.fire('close');
+        eq(socks.length, 2, trigger);
+        eq(s.epoch, 2);
+        eq(s.state, 'live');
+        eq(s.store.localPlayerId, 'new');
+        eq(s.retryDelayMs, null);
+        eq(s.nextRetryAtMs, null);
+        eq(attempts, []);
+        socks[1]!.fire('error');
+        socks[1]!.fire('close');
+        eq(attempts, [1], '当前线失败仍只重拨一次');
+      } finally { s.close(); }
+    }
+  });
+
+  test('FND167-19 取消重拨就清空倒计时，关闭回调可在建连前停止拨号', () => {
+    const socks: FakeSock[] = [];
+    let stop = false;
+    const s = createSession({
+      url: 'ws://cancel/ws', store: new ClientStateStore(),
+      makeSocket: () => { const socket = fakeSocket(); socks.push(socket); return socket as never; },
+      autoReconnectMs: 5000, connectTimeoutMs: 0, handshakeTimeoutMs: 0,
+      events: {
+        onFrame: () => {},
+        onState: state => { if (state === 'connecting' && stop) s.close(); },
+      },
+    });
+    try {
+      socks[0]!.fire('close');
+      eq(s.retryDelayMs, 5000);
+      ok(s.nextRetryAtMs !== null);
+      s.reconnect();
+      eq(s.retryDelayMs, null);
+      eq(s.nextRetryAtMs, null);
+      eq(socks.length, 2);
+      socks[1]!.fire('error');
+      ok(s.nextRetryAtMs !== null);
+      stop = true;
+      s.reconnect();
+      eq(socks.length, 2);
+      eq(s.state, 'closed');
+      eq(s.retryDelayMs, null);
+      eq(s.nextRetryAtMs, null);
+    } finally { s.close(); }
+  });
 }
 
 /* ═══════════════════ 3 启动兜底(index.html)═══════════════════ */
