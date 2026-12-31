@@ -414,20 +414,22 @@ test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧�
   const step = () => trail(owner, me, me, terrain, display);
   const town = { ...SPAWN_POINT, z: 0 };
   ok(trail(owner, town, town, terrain, display) !== null, '先搜近处');
-  ok(step() !== null, '同一连接走远后可接着搜索到原炉');
+  // Both windows together fit in two expansion budgets, including a cold start.
+  const finish = () => step() ?? step();
+  ok(finish() !== null, '同一连接走远后可接着搜索到原炉');
   ok(reads.size <= 46, '只读镇子与糖屋重叠的两段');
   missing = true;
-  eq(step(), null, '南路中段仍在画面上，但本连接没收到');
+  eq(finish(), null, '南路中段仍在画面上，但本连接没收到');
   missing = false;
   dirty = true;
-  eq(step(), null, '补齐后尚未绘制，不能跨过缺口');
+  eq(finish(), null, '补齐后尚未绘制，不能跨过缺口');
   dirty = false;
   const visited = new Set<string>();
   for (let i = 0; i < 400 && Math.hypot(me.x - court.x, me.y - court.y) > ALTAR_USE_RANGE; ++i) {
     const key = me.x + ',' + me.y;
     ok(!visited.has(key), '南路进入旧寻路区后不回头');
     visited.add(key);
-    const leg = step();
+    const leg = finish();
     ok(leg !== null && Math.abs(leg.dx) + Math.abs(leg.dy) === 1 && leg.steps >= 1 && leg.steps <= 6,
       '从格心沿已核实的一轴走一步');
     me.x += leg!.dx;
@@ -437,6 +439,36 @@ test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧�
   ok(me.z === court.deckZ && Math.hypot(me.x - court.x, me.y - court.y) <= ALTAR_USE_RANGE,
     '从实炉旁走到同层献祭范围');
   eq(step(), null, '范围内停箭头，仍需玩家点原卡');
+});
+
+test('FND844-14 大片通地分次搜索，南路同版换块或换线均不能继承先前的搜索进度', () => {
+  const court = ORDINARY_MEADOW_BOBO_P1, trail = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const me = { x: 281.5, y: 388.5, z: court.deckZ };
+  const word = (obj: number) => packTile({ obj, elev: court.deckZ + 1, base: BaseFluid.GRASS,
+    floor: floorSlotOfId(302), wire: 0, meta: 0 });
+  const blocks = new Map<string, StoredChunk>();
+  for (let cy = 15; cy <= 24; cy++) for (let cx = 12; cx <= 17; cx++) {
+    const key = terrainChunkKey(cx, cy), tiles = new Uint32Array(S * S).fill(word(0));
+    if (cx === Math.floor(court.x / S) && cy === Math.floor(court.y / S)) {
+      tiles[(court.y % S) * S + court.x % S] = word(Landmark.ALTAR);
+    }
+    blocks.set(key, { key, cx, cy, version: 1, tiles });
+  }
+  const painted = new Map(blocks);
+  const display = { get: (key: string) => painted.get(key), dirty: () => [] };
+  let owner = {};
+  const read = () => trail(owner, me, me, blocks, display);
+  eq(read(), null, '远端超过原镇区一次扩展上限，不能预支箭头');
+  owner = {};
+  eq(read(), null, '换线后即使块相同也要重查');
+  ok(read() !== null, '下一次沿队列续查到远端');
+  const key = terrainChunkKey(17, 24), original = blocks.get(key)!;
+  const replacement = { ...original, tiles: original.tiles.slice() };
+  blocks.set(key, replacement);
+  eq(read(), null, '原炉本块换了但画面未换，立即收箭头');
+  painted.set(key, replacement);
+  eq(read(), null, '换块重建后只查第一段队列');
+  ok(read() !== null, '重查完成后恢复');
 });
 
 report('WS-FND-844-screen-relative-move');

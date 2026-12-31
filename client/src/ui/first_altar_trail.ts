@@ -21,6 +21,8 @@ export type AltarLeg = Readonly<{ dx: number; dy: number; steps: number }>;
 // changing windows at a junction must not send the player back and forth.
 const town = { left: 199, top: 248, right: 269, bottom: 327 };
 const south = { left: 240, top: 272, right: 288, bottom: 400 };
+// Never expand more nodes per HUD update than the old town window held.
+const expansionLimit = (town.right - town.left) * (town.bottom - town.top);
 const { left, top } = town, width = south.right - left, height = south.bottom - top;
 const index = (x: number, y: number) => (y - top) * width + x - left;
 const inside = (x: number, y: number) =>
@@ -90,7 +92,8 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
   // Finish each expanded cell so that a later, farther request can resume.
   let cursor = 0;
   function reach(start: number) {
-    while (next[start] === -1 && cursor < queue.length) {
+    const stop = cursor + expansionLimit;
+    while (next[start] === -1 && cursor < queue.length && cursor < stop) {
       const i = queue[cursor++]!, here = cells[i]!;
       for (const j of [i - 1, i + 1, i - width, i + width]) {
         if (next[j] !== -1 || Math.abs(i % width - j % width) > 1) continue;
@@ -108,10 +111,12 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
   const verified = new Uint8Array(next.length);
   const leg = (me: Foot): AltarLeg | null => {
     const x = Math.floor(me.x), y = Math.floor(me.y);
+    const standing = read(x, y);
+    if (!dry(standing) || groundZOf(standing) !== me.z) return null;
     const start = index(x, y);
     reach(start);
     const first = next[start]!;
-    if (first < 0 || groundZOf(cells[start]!) !== me.z) return null;
+    if (first < 0) return null;
     for (let i = start; next[i] !== i; i = next[i]!) {
       if (verified[i]) continue;
       if (!bothWays(center(i), center(next[i]!), read)) return null;
