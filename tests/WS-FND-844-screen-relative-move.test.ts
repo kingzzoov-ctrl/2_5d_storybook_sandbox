@@ -14,6 +14,7 @@ import { mapToStick } from '../client/src/stage/assembly_math.ts';
 import { ClientChunkStore, type StoredChunk } from '../client/src/net/chunk_store.ts';
 import { originalBoboPrepGoal } from '../client/src/ui/original_bobo_prep.ts';
 import { createFirstAltarTrail } from '../client/src/ui/first_altar_trail.ts';
+import { ORIGINAL_TOAST_OVEN } from '../shared/net/original_toast_oven.ts';
 import { terrainChunkKey } from '../shared/net/terrain.ts';
 import { CHUNK_SIZE as S, BaseFluid, packTile } from '../shared/types/tile.ts';
 import { Landmark } from '../shared/world/landmarks.ts';
@@ -383,6 +384,59 @@ test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙�
   ok(read(owner, aligned, aligned, terrain, display)!.dx < 0, '偏移已消除才向西');
   painted.set(west, replace(westBlock, 212, word(0, 2)));
   eq(step(), null, '拆掉原坛后旧路线立即失效');
+});
+
+test('FND844-13 从原炉携布丁走南路，晚到或未绘的中段不借旧图，恢复后可走到原坛', () => {
+  const world = overworld(), store = new ClientChunkStore();
+  for (let cy = 15; cy <= 24; cy++) for (let cx = 12; cx <= 17; cx++) {
+    const tiles = new Uint32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const start = (cy * S + y) * world.size + cx * S;
+      tiles.set(world.tiles.subarray(start, start + S), y * S);
+    }
+    store.applyFrame({wireVersion: 1, bytesConsumed: 0, chunks: [{ cx, cy, version: 1, tiles }]});
+  }
+  store.clearDirty();
+  const oven = ORIGINAL_TOAST_OVEN, court = ORDINARY_MEADOW_BOBO_P1;
+  const owner = {}, trail = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const site = overworldCell(world, oven.x, oven.y)!;
+  eq(site.obj, oven.id, '原 #508');
+  const me = { x: oven.x - .5, y: oven.y + .5, z: groundZOf(site) };
+  eq(groundZOf(overworldCell(world, oven.x - 1, oven.y)!), me.z, '西侧相邻同层');
+  const band = new Set([15, 16, 17].map(cx => terrainChunkKey(cx, 21)));
+  let missing = false, dirty = false;
+  const reads = new Set<string>();
+  const terrain = { get(key: string) {
+    reads.add(key);
+    return missing && band.has(key) ? undefined : store.get(key);
+  } };
+  const display = { get: (key: string) => store.get(key), dirty: () => dirty ? [...band] : [] };
+  const step = () => trail(owner, me, me, terrain, display);
+  const town = { ...SPAWN_POINT, z: 0 };
+  ok(trail(owner, town, town, terrain, display) !== null, '先搜近处');
+  ok(step() !== null, '同一连接走远后可接着搜索到原炉');
+  ok(reads.size <= 46, '只读镇子与糖屋重叠的两段');
+  missing = true;
+  eq(step(), null, '南路中段仍在画面上，但本连接没收到');
+  missing = false;
+  dirty = true;
+  eq(step(), null, '补齐后尚未绘制，不能跨过缺口');
+  dirty = false;
+  const visited = new Set<string>();
+  for (let i = 0; i < 400 && Math.hypot(me.x - court.x, me.y - court.y) > ALTAR_USE_RANGE; ++i) {
+    const key = me.x + ',' + me.y;
+    ok(!visited.has(key), '南路进入旧寻路区后不回头');
+    visited.add(key);
+    const leg = step();
+    ok(leg !== null && Math.abs(leg.dx) + Math.abs(leg.dy) === 1 && leg.steps >= 1 && leg.steps <= 6,
+      '从格心沿已核实的一轴走一步');
+    me.x += leg!.dx;
+    me.y += leg!.dy;
+    me.z = groundZOf(overworldCell(world, Math.floor(me.x), Math.floor(me.y))!);
+  }
+  ok(me.z === court.deckZ && Math.hypot(me.x - court.x, me.y - court.y) <= ALTAR_USE_RANGE,
+    '从实炉旁走到同层献祭范围');
+  eq(step(), null, '范围内停箭头，仍需玩家点原卡');
 });
 
 report('WS-FND-844-screen-relative-move');
