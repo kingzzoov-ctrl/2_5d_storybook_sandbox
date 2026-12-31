@@ -141,7 +141,11 @@ test('FND923-4 安装缺绳时撤销暂扣且不换水场，原件齐全才可�
     const { grid, fluid } = g.room.world;
     g.setParts(g.parts.filter(p => p.item !== 160));
     const before = g.snapshot();
+    // SQLite counts even the UPDATE undone by the outer rollback.
+    const changes = () => Number(g.db.get('SELECT total_changes() AS n', [])!.n);
+    const attempts = changes();
     const refused = g.install();
+    eq(changes() - attempts, 1, '已暂记 used，不能用写前拒绝冒充回滚');
     if (refused.status !== 'denied') throw Error('damaged order escaped');
     eq(refused.reason, 'durable-water-transaction-refused');
     eq(g.snapshot(), before);
