@@ -148,7 +148,7 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope,
     for(const p of used)take(actor,p,active);
     return {status:'crafted-work-material' as const,...add(actor,request,kind,out,yieldCount,used[0]!.event,used,active)};
   }
-  /** Only the genuine formal path checks this additional existing native
+  /** The formal writer and D1 material checks verify this existing native
    * revision table. No schema or item is created by a material action. */
   function revisionSchema(){
     const table='r2_creek_supply_revision',pk='sqlite_autoindex_'+table+'_1',names=[table,pk],
@@ -327,6 +327,53 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope,
         db.run("INSERT INTO r2_creek_supply_handoff VALUES(?,?,?,?,?,?,?,'held')",[...key,actor,request,purpose,JSON.stringify(out),stockRevision]);
         return {status:'held' as const,hold:stored(actor,' AND id=?',[request])!};
       });
+    },
+    /** D1 explicit return/install only. Check the original reserved revision
+     * against the order, not against the latest stock: gathering may continue.
+     * Each whole output is either in stock or belongs to one held/used batch.
+     * The two pine draws cap these batches at two. Never replay released jobs. */
+    matchesGuideBoard(order:Readonly<{actorId:string;id:string;tie:'stone'|'rope';stockRevision:number;
+      boardCraftEventId:string;harvestEventId:string}>,state:Hold['state']):boolean {
+      const {actorId:actor,id:token}=order;
+      if(db.isTransactionActive?.()!==true||!id(actor)||!id(token)||!nonnegative(order.stockRevision)||
+         !id(order.boardCraftEventId)||!id(order.harvestEventId))return false;
+      const stock=nativeImage(actor);
+      if(!stock||stock.revision>=Number.MAX_SAFE_INTEGER)return false;
+      const rows=db.all("SELECT id,purpose,stockRevision,parts,state FROM main.r2_creek_supply_handoff "+
+        "WHERE save=? AND epoch=? AND actor=? AND (state!='released' OR id=?) LIMIT 3",[...key,actor,token]);
+      const own=rows.find(r=>r.id===token);
+      if(!own||own.state!==state||own.purpose!==(order.tie==='rope'?'d1-rope':'d1-stone')||
+          own.stockRevision!==order.stockRevision+1||rows.length>2)return false;
+      const unavailable=new Set<string>();
+      for(const row of rows){
+        const revision=row.stockRevision;
+        if(!nonnegative(revision)||revision>stock.revision||typeof row.parts!=='string'||
+           typeof row.purpose!=='string'||!Object.hasOwn(CREEK_SUPPLY_KINDS,row.purpose)||
+           (row!==own&&row.state!=='used'))return false;
+        const need:Parts=CREEK_SUPPLY_KINDS[row.purpose as CreekWorkKind];
+        const parts:unknown=JSON.parse(row.parts);
+        if(!Array.isArray(parts)||parts.length!==(need[106]?3:2)||JSON.stringify(parts)!==row.parts)return false;
+        const seen=new Set<string>();
+        let boards=0;
+        for(const p of parts){
+          if(!p||!id(p.event)||seen.has(p.event)||Object.keys(p).length!==3)return false;
+          const lot=stock.lots.find(l=>l.event===p.event);
+          if(!lot||lot.rev>=revision||lot.item!==p.item||p.count!==(lot.item===151?2:1)||
+              (lot.item!==151&&lot.item!==(need[106]?106:160)))return false;
+          if(lot.item===151){
+            ++boards;
+            if(row===own&&(lot.event!==order.boardCraftEventId||lot.source!==order.harvestEventId))return false;
+          }
+          if(row.state!=='released'){
+            if(unavailable.has(lot.event))return false;
+            unavailable.add(lot.event);
+          }else if(lot.remaining!==p.count)return false;
+          seen.add(lot.event);
+        }
+        if(boards!==1)return false;
+      }
+      return stock.lots.every(lot=>lot.item===101||lot.item===118||
+        lot.remaining===(unavailable.has(lot.event)?0:lot.item===151?2:1));
     },
     release(actor:string,request:string){
       return db.transaction(()=>{
