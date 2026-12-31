@@ -35,6 +35,8 @@ export interface AttackReportWire {
   ownTargetMissing?: true;
   /** 本人这次普攻没有找到波波，不代表击败、脱战或领奖。 */
   ownBoboTargetMissing?: true;
+  /** 本人这次普攻未找到另一只原首领；只供本次反馈，不确认现状或退场。 */
+  ownOtherOriginalBossTargetMissing?: true;
   /** 本人本次普攻得到正计算伤害，但对已支持目标实际没有扣血。 */
   ownZeroHpLoss?: true;
 }
@@ -52,6 +54,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function isOrdinaryMobInstance(id: string): boolean {
   const m = /^([^#]+)#([1-9]\d*)$/.exec(id);
   return m !== null && m[0] === id && MOB_BY_ID.has(m[1]!) && Number.isSafeInteger(Number(m[2]));
+}
+
+// Only the original remaining seven known boss targets in the existing
+// selected-target format. Preserve the separate Bobo receipt and refresh path.
+function isOtherOriginalBossTarget(id: string): boolean {
+  if (id === BOBO_TARGET || !id.startsWith(BOSS_TARGET_PREFIX)) return false;
+  const def = BOSS_BY_ID.get(id.slice(BOSS_TARGET_PREFIX.length));
+  return def !== undefined && def.summonItem >= 735 && def.summonItem <= 741;
 }
 
 /**
@@ -92,6 +102,8 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
   const ownBoboTargetMissing = mobId === BOBO_TARGET && ownOrdinary
     && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
     && !hit && !outOfReach && hpLoss === 0 && rep.finalDamage === 0;
+  const ownOtherOriginalBossTargetMissing = ownAttackTick && isOtherOriginalBossTarget(mobId)
+    && !hit && !outOfReach && hpLoss === 0 && rep.finalDamage === 0;
   const finalDamage = rep.finalDamage;
   const ownZeroHpLoss = (ownOrdinaryInstance || (ownAttackTick && mobId === CHRONOS_TARGET))
     && hit && !outOfReach && hpLoss === 0
@@ -103,6 +115,7 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
       ...(ownHpLoss === undefined ? {} : { ownHpLoss }),
       ...(ownTargetMissing ? { ownTargetMissing: true as const } : {}),
       ...(ownBoboTargetMissing ? { ownBoboTargetMissing: true as const } : {}),
+      ...(ownOtherOriginalBossTargetMissing ? { ownOtherOriginalBossTargetMissing: true as const } : {}),
       ...(ownZeroHpLoss ? { ownZeroHpLoss: true as const } : {}),
     },
   };
@@ -145,6 +158,9 @@ export function describeAttackFeedback(r: AttackResultWire): string {
   const miss = describeAttackMiss(r);
   if (miss !== '') return miss;
   if (r.mobId === BOBO_TARGET && r.report?.ownBoboTargetMissing === true) {
+    return `这一击没找到「${targetName(r.mobId)}」`;
+  }
+  if (isOtherOriginalBossTarget(r.mobId) && r.report?.ownOtherOriginalBossTargetMissing === true) {
     return `这一击没找到「${targetName(r.mobId)}」`;
   }
   if (r.report?.ownTargetMissing === true) return `这次没找到「${targetName(r.mobId)}」`;
