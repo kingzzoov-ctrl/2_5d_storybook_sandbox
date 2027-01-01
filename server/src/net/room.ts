@@ -203,6 +203,11 @@ import { ownsOriginalNightOwnRackShiftWorldRoot,readOriginalNightOwnRackShiftFil
 import { ownsOriginalNightOwnRackShiftArrival,pinOriginalNightOwnRackShiftActor,readOriginalNightOwnRackShiftNativeFull,type OriginalNightOwnRackShiftArrival,
   type OriginalNightOwnRackShiftHandle } from './r2_original_night_rack_shift_private_actor.ts';
 import { NIGHT_OWN_RACK_SHIFT_LANDING } from '../world/r2_night_own_rack_shift_layout.ts';
+import { isOriginalWindShiftOrderPrivateNativeRaw } from '../db/driver.sqlite.ts';
+import { readOriginalWindShiftOrderFile,readOriginalWindShiftOrderActorRoot,readOriginalWindShiftOrderActorImage,
+  type OriginalWindShiftOrderFile,type OriginalWindShiftOrderRoot } from '../db/r2_original_wind_shift_order_private_file.ts';
+import { pinOriginalWindShiftOrderActor,readOriginalWindShiftOrderNativeFull,type OriginalWindShiftOrderHandle }
+  from './r2_original_wind_shift_order_private_actor.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, isNativeWorld, hasExactNativeWorldPrototype,
@@ -2909,6 +2914,10 @@ export class RoomRuntime {
     file:OriginalNightOwnRackShiftFile;world:NativeWorld}>|null=null;
   private originalNightRackShiftStepping=false;
   private originalNightRackShiftMoving=false;
+  #windShiftOrderJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:OriginalWindShiftOrderRoot;
+    file:OriginalWindShiftOrderFile;world:NativeWorld;op:'admit'|'resume'}>|null=null;
+  #windShiftOrderMoving=false;
+  #windShiftOrderStepping=false;
   // Only the real selected fresh no-starter admission records this actual
   // original empty local bag pair. Never infer it from a missing Map/total.
   private readonly own711InitialEmptySeats=new WeakMap<MemberSession,Readonly<{
@@ -3295,7 +3304,7 @@ export class RoomRuntime {
     this.lastPlayerSnapshotAtMs = this.lastActivityMs;
     /* ★ WS-FND-450:短周期落库轨的水位,建房即「刚存过」(理由同上:否则首帧就会写一次库)。 */
     this.lastLedgerTrackAtMs = this.lastActivityMs;
-    if(!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom()&&!this.isDawnTwoWaterlinesRoom()&&!this.isOriginalArchiveCaseRelayRoom())this.restoreRoomSystems();
+    if(!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom()&&!this.isDawnTwoWaterlinesRoom()&&!this.isOriginalArchiveCaseRelayRoom()&&!this.isOriginalWindShiftOrderRoom())this.restoreRoomSystems();
   }
 
   /* ══════════════ ★ WS-FND-155:起始背包(只与入场段有关)══════════════
@@ -4220,6 +4229,84 @@ export class RoomRuntime {
     finally{this.originalNightRackShiftStepping=false;}
   }
 
+
+  private isOriginalWindShiftOrderRoom():boolean{
+    return this.db instanceof SqliteDb&&isOriginalWindShiftOrderPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
+  }
+
+  /** Above ordinary join, require the true selected Windpass driver/root and
+   * exact third-place-free landing or previous native V6 profile blob. */
+  joinOriginalWindShiftOrderSelected(file:OriginalWindShiftOrderFile,world:NativeWorld,landing:TrustedVisitLanding,
+      root:OriginalWindShiftOrderRoot,op:'admit'|'resume'):JoinResult{
+    const denied=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'原绯樱本人原生入席待核'});
+    const f=readOriginalWindShiftOrderFile(file),db=this.db,actor=this.ownerId;
+    if(!f||!isNativeWorld(world)||!(db instanceof SqliteDb)||!this.isOriginalWindShiftOrderRoom()||
+       !f.ownsRoom(this,world)||f.raw!==SqliteDb.prototype.connection.call(db)||
+       !readOriginalWindShiftOrderActorRoot(root,op,this,world,f.raw,'active')||this.#windShiftOrderJoin!==null||
+       this.status!==RoomStatus.OPEN||this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||
+       this.state.players.length!==0||world.playerCount!==0||world.physics.bodies.has(actor)||this.state.meta.tick!==0||
+       actor!==f.ownerId||landing.actorId!==actor)return denied();
+    let prior:Uint8Array|null=null;
+    try{
+      if(op==='resume'){
+        if(landing.profileRoom!==this.id)return denied();
+        const canonical=readOriginalWindShiftOrderActorImage(root),saved=loadReconnectSnapshot(db,this.id,actor);
+        if(!canonical||!saved||canonical.tick!==world.frame||canonical.frame!==world.frame||
+           !Number.isSafeInteger(canonical.tick)||canonical.tick<0||canonical.tick>0xffffffff||
+           canonical.full.length!==saved.length||!saved.every((x,i)=>x===canonical.full[i])||
+           db.get('room_players',{room_id:this.id,user_id:actor})?.role!==RoomRole.OWNER)return denied();
+        const packet=readOriginalWindShiftOrderNativeFull(saved,this.id,actor,canonical.tick);
+        if(!packet||packet.player.x!==dequantizePos(quantizePos(landing.x))||
+           packet.player.y!==dequantizePos(quantizePos(landing.y))||packet.player.z!==0)return denied();
+        prior=saved;
+      }else if(landing.profileRoom!==null||landing.x!==18.5||landing.y!==55.5||world.frame!==0||
+                db.get('room_players',{room_id:this.id,user_id:actor})!==undefined)return denied();
+      const ledger=observePlayerLedger(db,actor);
+      if(ledger.kind!=='canonical-empty'||ledger.ledger.total!==0||ledger.ledger.counts.size!==0)return denied();
+      if(prior)this.state.meta.tick=world.frame;
+      this.#windShiftOrderJoin=Object.freeze({landing,previous:prior,root,file,world,op});
+      return RoomRuntime.prototype.join.call(this,{userId:actor},landing);
+    }catch{return denied();}finally{this.#windShiftOrderJoin=null;}
+  }
+
+  pinOriginalWindShiftOrderActor(file:OriginalWindShiftOrderFile,world:NativeWorld,actorId:string):(()=>boolean)|null{
+    const f=readOriginalWindShiftOrderFile(file);
+    if(!f||!isNativeWorld(world)||this.ownerId!==actorId||f.ownerId!==actorId||this.db!==f.db||
+       !this.isOriginalWindShiftOrderRoom()||!f.ownsRoom(this,world)||this.members.size!==1||
+       this.members.get(actorId)?.role!==RoomRole.OWNER||world.playerCount!==1)return null;
+    const born=this.pinOriginalNativeStoryActor(f.db,world,actorId);
+    const current=()=>f.ownsRoom(this,world)&&this.members.size===1&&world.playerCount===1&&
+      this.members.get(actorId)?.role===RoomRole.OWNER&&born?.()===true;
+    return current()?current:null;
+  }
+
+  moveOriginalWindShiftOrderSelected(file:OriginalWindShiftOrderFile,world:NativeWorld,root:OriginalWindShiftOrderRoot,
+      handle:OriginalWindShiftOrderHandle,intent:Omit<MoveIntent,'playerId'>):Verdict{
+    const f=readOriginalWindShiftOrderFile(file),actor=pinOriginalWindShiftOrderActor(handle,file,this,world);
+    if(!f||!actor?.current('idle')||!f.ownsRoom(this,world)||!this.isOriginalWindShiftOrderRoom()||
+       !readOriginalWindShiftOrderActorRoot(root,'move',this,world,f.raw,'idle')||
+       this.#windShiftOrderMoving||intent.tick!==actor.roomTick||intent.z!==0||intent.speedMul!==1)
+      return {allowed:false,worldRejected:true};
+    this.#windShiftOrderMoving=true;
+    try{return RoomRuntime.prototype.applyMove.call(this,f.ownerId,intent);}
+    finally{this.#windShiftOrderMoving=false;}
+  }
+
+  advanceOriginalWindShiftOrderSelected(file:OriginalWindShiftOrderFile,world:NativeWorld,root:OriginalWindShiftOrderRoot,
+      handle:OriginalWindShiftOrderHandle,canStep:()=>boolean):boolean{
+    const f=readOriginalWindShiftOrderFile(file),member=this.pinOriginalWindShiftOrderActor(file,world,this.ownerId);
+    if(!f||!member?.()||!pinOriginalWindShiftOrderActor(handle,file,this,world)?.current('idle')||
+       !readOriginalWindShiftOrderActorRoot(root,'move',this,world,f.raw,'idle')||
+       this.#windShiftOrderStepping||this.state.meta.tick>=0xffffffff||!canStep())return false;
+    const frame=world.frame,tick=this.state.meta.tick;
+    this.#windShiftOrderStepping=true;
+    try{
+      RoomRuntime.prototype.step.call(this,null);
+      return member()&&canStep()&&world.frame===frame+1&&this.state.meta.tick===tick+1&&
+        pinOriginalWindShiftOrderActor(handle,file,this,world)?.current('idle')===true;
+    }catch{return false;}finally{this.#windShiftOrderStepping=false;}
+  }
+
   /* ── 4.1 加入 / 重连 ── */
 
   /**
@@ -4282,6 +4369,14 @@ export class RoomRuntime {
     if(this.isOriginalOwnNightRackShiftRoom()&&(privateNightRackShift===null||landing===undefined||
        privateNightRackShift.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
       return {ok:false,code:'JOIN_FAILED',reason:'原夜窑只支持已核本人新私档进场'};
+    const privateWindShift=this.#windShiftOrderJoin;
+    if(this.isOriginalWindShiftOrderRoom()){
+      const f=privateWindShift&&readOriginalWindShiftOrderFile(privateWindShift.file);
+      if(!privateWindShift||!f||landing===undefined||privateWindShift.landing!==landing||
+         input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined||
+         !readOriginalWindShiftOrderActorRoot(privateWindShift.root,privateWindShift.op,this,privateWindShift.world,f.raw,'active'))
+        return {ok:false,code:'JOIN_FAILED',reason:'原绯樱只接已核本人原生入席'};
+    }
     if(this.isOriginalOwnOrchardRoom()&&(privateOrchard===null||landing===undefined||
        privateOrchard.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
       return {ok:false,code:'JOIN_FAILED',reason:'原河原只支持已核本人专档进场'};
@@ -4569,8 +4664,18 @@ export class RoomRuntime {
       /* 玩家实体进场:同位置已有玩家则做最小偏移,避免叠在一起。 */
       if (!this.state.players.some((p) => p.id === input.userId)) {
         const spawn = landing ?? this.spawnPoint();
+        // The private V6 actor carries the positively read native profile's
+        // display label. That label is never principal or join authority.
+        let label=input.userId;
+        if(privateWindShift){
+          const selectedLabel=this.db?.get('users',{id:starterUserId})?.display_name;
+          if(typeof selectedLabel!=='string'||selectedLabel.length===0||selectedLabel.length>120||
+             selectedLabel.trim()!==selectedLabel||/[\u0000-\u001f\u007f]/u.test(selectedLabel))
+            throw Error('原绯樱本人原档显示名未核');
+          label=selectedLabel;
+        }
         this.state.players.push(createPlayerState(input.userId, {
-          name: input.userId,
+          name: label,
           x: spawn.x, y: spawn.y, z: 0,
         }));
       }
@@ -4781,8 +4886,8 @@ export class RoomRuntime {
         // The first stored snapshot itself must contain the admitted foot. A
         // later movement or second save cannot correct a false first receipt.
         const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
-        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
-        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
+        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
+        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
         if (own.length !== 1 || own[0]!.fields.x !== savedX || own[0]!.fields.y !== savedY ||
             own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
         if(privateOrchard?.previous&&privateOrchard.root){
@@ -4844,6 +4949,14 @@ export class RoomRuntime {
              !ownsOriginalNightOwnRackShiftWorldRoot(privateNightRackShift.root,'resume',privateNightRackShift.world,selected.raw)||
              !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==privateNightRackShift.previous.length||
              !old.every((v,i)=>v===privateNightRackShift.previous?.[i]))throw Error('原夜窑冷席原生快照没有确认');
+          requireLanding('written');
+        }else if(privateWindShift?.previous){
+          const selected=readOriginalWindShiftOrderFile(privateWindShift.file);
+          const old=loadReconnectSnapshot(db,this.id,starterUserId);
+          if(!selected||privateWindShift.op!=='resume'||!selected.ownsRoom(this,privateWindShift.world)||
+             !readOriginalWindShiftOrderActorRoot(privateWindShift.root,'resume',this,privateWindShift.world,selected.raw,'active')||
+             !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==privateWindShift.previous.length||
+             !old.every((v,i)=>v===privateWindShift.previous?.[i]))throw Error('原绯樱原生冷席快照未确认');
           requireLanding('written');
         }else db.transaction(() => {
           requireLanding('saving');
@@ -5003,6 +5116,12 @@ export class RoomRuntime {
         ...(sameSeat ? { freshJoinAudit: { ...latestAudit } } : {}),
       };
     } catch (e) {
+      if(privateWindShift){
+        // The dedicated outer native root rolls back its own SQLite writes.
+        // A failed/uncertain real selected actor must not enter the ordinary
+        // grant, purge, rejoin, or snapshot rollback paths.
+        return {ok:false,code:'JOIN_FAILED',reason:'原绯樱本人原生入席结果待核，未发布'};
+      }
       if(own711){
         // This selected actual first native row may already have been
         // attempted. Never run legacy grant rollback, purge or re-admit.
@@ -5170,6 +5289,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return record({...base,verdict:'FAILED',reason:'回页本人私档不接普通操作'});
     if(this.isOriginalOwnCloudEmptyKitRoom())return record({...base,verdict:'FAILED',reason:'云缆本人私档不发起始物'});
     if(this.isOriginalOwnNightRackShiftRoom())return record({...base,verdict:'FAILED',reason:'夜窑本人私档不发起始物'});
+    if(this.isOriginalWindShiftOrderRoom())return record({...base,verdict:'FAILED',reason:'绯樱本人私档不发起始物'});
     if(this.isDawnTwoWaterlinesRoom())return record({...base,verdict:'FAILED',reason:'晨曦双水线不发起始物'});
     /* 闸 0(★ WS-FND-156):**库里的发放台账** —— 跨进程唯一的真值。
        顺序:先把表确保在(`migrateStartingInventory` 幂等 + 漂移判定),再读这一行。
@@ -6107,6 +6227,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     if (this.status !== RoomStatus.SLEEPING) return false;
     this.status = RoomStatus.OPEN;
@@ -6121,6 +6242,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     if (this.status !== RoomStatus.OPEN) return false;
     this.status = RoomStatus.SLEEPING;
@@ -6140,6 +6262,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if (this.status === RoomStatus.CLOSED) return false;
     if(this.isOriginalOwn711Room()||originalOrdinaryPlayWriterRoom(this)){
       // The optional authenticated transport is not installed by this
@@ -6182,6 +6305,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if(originalOrdinaryPlayWriterRoom(this))return false;
     if (db !== this.db || this.members.size || this.visitLedgers.size || this.pendingWorldRemovals.size ||
         this.autosaveInFlight || this.lastSaveReason !== 'dispose' || this.lastSaveError !== null ||
@@ -6425,6 +6549,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     return this.leaveMember(userId);
   }
 
@@ -6433,6 +6558,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     return this.leaveMember(userId, rawSeatUse);
   }
 
@@ -7214,6 +7340,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     const s = this.members.get(userId);
     if (!s || !s.connected) return false;
@@ -7303,6 +7430,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通角色变更'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通角色变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通角色变更'};
+    if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有普通角色变更'};
     const gate = this.authorize(actorId, RoomAction.SET_MEMBER_ROLE);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
     const target = this.members.get(targetId);
@@ -7337,6 +7465,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通入席权限变更'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通入席权限变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通入席权限变更'};
+    if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有普通入席权限变更'};
     const gate = this.authorize(actorId, RoomAction.SET_ROOM_ACCESS);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
     if (mode === AccessMode.PASSWORD && !passwordHash) {
@@ -7356,6 +7485,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有派对模式'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有派对模式'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有派对模式'};
+    if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有派对模式'};
     const gate = this.authorize(actorId, RoomAction.SET_PARTY_MODE);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
     /* ★ 单一存储:只写线快照的枚举下标(值表顺序 = `Object.values(PartyMode)`,
@@ -7478,6 +7608,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人空检具不接普通用料与交易'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通用料与交易'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人空箱交班不接普通用料与交易'};
+    if(this.isOriginalWindShiftOrderRoom())return {ok:false,kind:'INVALID',reason:'绯樱本人原班单不接普通用料与交易'};
     if(this.isOriginalOwn711Room())return {ok:false,kind:'INVALID',reason:'原本人木剑私档未授权商店'};
     const db = this.db, host = this.worldSaveHost, member = this.members.get(actorId);
     const player = this.state.players.find(p => p.id === actorId);
@@ -7557,6 +7688,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人私档不接普通玩法动作'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通玩法动作'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人私档不接普通玩法动作'};
+    if(this.isOriginalWindShiftOrderRoom())return {ok:false,kind:'INVALID',reason:'绯樱本人私档不接普通玩法动作'};
     if(this.isOriginalOwn711Room())return {ok:false,kind:'INVALID',reason:'原本人 #711 当前未开放其它普通动作'};
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INVALID',reason:'当前存档结果待核，不要重做'};
     if(this.nativeBountyOwnColdHeld(actorId))return {ok:false,kind:'INVALID',reason:'本人悬赏付款结果待核，不要重做'};
@@ -8249,6 +8381,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom()&&!this.#archiveCaseRelayMoving)return {allowed:false,worldRejected:true};
     if(this.isDawnTwoWaterlinesRoom()&&!this.#dawnTwoWaterlinesMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnNightRackShiftRoom()&&!this.originalNightRackShiftMoving)return {allowed:false,worldRejected:true};
+    if(this.isOriginalWindShiftOrderRoom()&&!this.#windShiftOrderMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711MoveInvocation(this,userId,intent,rawSeatUse))
       return {allowed:false,worldRejected:true};
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
@@ -8593,6 +8726,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return {allowed:false,worldRejected:true};
     if(this.isDawnTwoWaterlinesRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,worldRejected:true};
+    if(this.isOriginalWindShiftOrderRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711RoomBasicInvocation(this,userId,mobId,claimedBonus,useSkill)||
         !originalOrdinaryPlayFrameMayAdvance(this)||this.nativeBountyOwnColdHeld(userId)||
         this.nativeTownStorageHeld(userId)){
@@ -8835,6 +8969,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isDawnTwoWaterlinesRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
+    if(this.isOriginalWindShiftOrderRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.nativeTownStorageHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     const craft = this.craftInventoryInputs.get(input);
@@ -11496,7 +11631,7 @@ export class RoomRuntime {
    *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
-    if(this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom()||this.isOriginalOwnNightRackShiftRoom()||this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom()||this.isOriginalOwnNightRackShiftRoom()||this.isDawnTwoWaterlinesRoom()||this.isOriginalWindShiftOrderRoom())return false;
     return this.attemptWorldSave(reason) === 'saved';
   }
 
@@ -11845,6 +11980,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if (this.isOriginalOwn711Room()||this.status === RoomStatus.CLOSED||!originalOrdinaryPlayFrameMayAdvance(this)) return false;
     const db = this.db;
     const host = this.worldSaveHost;
@@ -12089,6 +12225,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     if (this.status === RoomStatus.CLOSED) return false;
     this.pendingNativeIntervalLedger = null;
     const db = this.db;
@@ -12407,11 +12544,13 @@ export class RoomRuntime {
   step(prevSnapshot: RoomState | null = null,
     valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array {
     const ownOrchard=this.isOriginalOwnOrchardRoom(),own711=this.isOriginalOwn711Room(),ownSaltBeacon=this.isOriginalOwnSaltBeaconRoom(),ownCloudEmptyKit=this.isOriginalOwnCloudEmptyKitRoom(),ownNightRackShift=this.isOriginalOwnNightRackShiftRoom();
+    const ownWindShift=this.isOriginalWindShiftOrderRoom();
     const twoWaterlines=this.isDawnTwoWaterlinesRoom();
     const archiveCaseRelay=this.isOriginalArchiveCaseRelayRoom();
-    const selectedCut=archiveCaseRelay||twoWaterlines||ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift;
+    const selectedCut=archiveCaseRelay||twoWaterlines||ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift||ownWindShift;
     if(archiveCaseRelay&&!this.#archiveCaseRelayStepping||twoWaterlines&&!this.#dawnTwoWaterlinesStepping||ownOrchard&&!this.originalOrchardStepping||own711&&!isActualOriginalOwn711FrameInvocation(this)||
-        ownSaltBeacon&&!this.originalSaltBeaconStepping||ownCloudEmptyKit&&!this.originalCloudEmptyKitStepping||ownNightRackShift&&!this.originalNightRackShiftStepping||!this.privateRegionalFrameKnown())return new Uint8Array(0);
+        ownSaltBeacon&&!this.originalSaltBeaconStepping||ownCloudEmptyKit&&!this.originalCloudEmptyKitStepping||ownNightRackShift&&!this.originalNightRackShiftStepping||
+        ownWindShift&&!this.#windShiftOrderStepping||!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
        修前这条早退写在 `reapExpiredDisconnects()` **之前** ⇒ 全员断线 → 房间
        SLEEPING ⇒ 到期席位与世界刚体一直挂着(step 根本走不到回收那一行);
@@ -13346,6 +13485,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalWindShiftOrderRoom())return false;
     const m = this.members.get(userId);
     if (!m || !m.connected) return false;
     m.afkSinceMs = afk ? this.clock.nowMs() : null;
