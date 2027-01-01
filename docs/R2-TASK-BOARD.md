@@ -158,6 +158,8 @@ INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix
 
 INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 静审通过 · Codex / `fix/int02-long-save-skipped` · [长短保存的跳过数](WS-07-net-persist.md#长短保存的跳过数)，session_review 静审 `12126a5e` 通过，163 注入说明已修，已合 [#1327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1327) `4357dfae`，未执行测试 · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
 
+INT-02 / QUE-06 · 01-01 14:51（UTC+8） · 静审通过 · Codex / `fix/dawn1340-view-scope` · [晨曦三版待核回执](WS-07-net-persist.md#晨曦三版待核回执)，cold_review、cross_review 发现首版别名重名，复核 `7bbcf545` 通过，未执行测试 · 基线 `914f866a`。仅复核并修复截至 #1340 的 @1–3 晨曦 `view` 重名、原生驱动与选档及水线登记的局部引用，保留 WEST 的新 @4 事务与组装。
+
 ## 增量交付看板
 
 **增量里程碑（源合而非验收）**：晨曦开篇三个本地玩法段源码 **3/3**（双水线和公所 [#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330)、原邮班和实收 [#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334)、归灯和西门本地书签 [#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337)）。九区中 **6/9** 有至少一条显式原本人本地任务/实操链及同档原生回执源码合入（冷续能力按各原选版独立记录，不作统一验收）：晨曦、溪湾 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233)、河原 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)、夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)、潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)、云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310)。绯樱（已有 W0/W1 去返/观察子步）、糖汐、回页尚无上述同等级完整地方实操链。不是六区完成，也不是正式九章完成；普通入口 **0/9**，真机/联机验收待以后。下一完整块优先收敛第三版本人首 WEST 实到溪湾/原路返镇和既有账号私有入口源码，而非只继续增加孤立小演练；真实跨区、真实入口、运行和其他组所有权仍须各自前置/授权。
