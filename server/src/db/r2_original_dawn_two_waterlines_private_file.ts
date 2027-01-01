@@ -1718,7 +1718,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     roomForVisit:visit=>visit===1?creekRoom:visit===0||visit===2?room:null,
     worldForVisit:visit=>visit===1?creekWorld:visit===0||visit===2?world:null,
     readTurn:readWestTurn,runCross:runWestCross,
-    lookupRequest(input,confirmedCurrent){
+    lookupRequest(input,confirmedCurrent):DawnWestRoundtripReceipt|null{
       try{
         const a=parseDawnWestRoundtripAction(input),paired=actualPair();
         if(!a||!paired||working||h!==live||!physicalPhase('idle')||!same(live,observed(raw,physical))||
