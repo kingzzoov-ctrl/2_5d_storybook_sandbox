@@ -1,0 +1,105 @@
+/** Exact, read-only selection of existing custody for the new private Dawn
+ * edition. Doesn't provision accounts, roles, rooms, credentials or files. */
+import { createHash } from 'node:crypto';
+import type { LocalAccountAuthenticator, LocalAccountObservation, LocalAccountPrincipal, LocalAuthSession } from './original_local_accounts.ts';
+import type { LocalAccountHttpController } from './original_local_account_http.ts';
+
+export const DAWN_TWO_WATERLINES_EDITION = 'dawn-town-two-waterlines@1' as const;
+export const DAWN_TWO_WATERLINES_ROOM_PREFIX = 'r2:dawn-own-two-waterlines:' as const;
+export const DAWN_TWO_WATERLINES_FILE_BASENAME = 'dawn-own-two-waterlines.sqlite' as const;
+
+const scopePart = (x: unknown): x is string =>
+  typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,87}$/.exec(x)?.[0] === x;
+const actorKey = (x: unknown): x is string =>
+  typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.exec(x)?.[0] === x;
+export const originalDawnTwoWaterlinesRoomId = (x: unknown): x is string =>
+  typeof x === 'string' && x.startsWith(DAWN_TWO_WATERLINES_ROOM_PREFIX) &&
+  scopePart(x.slice(DAWN_TWO_WATERLINES_ROOM_PREFIX.length));
+const ownerBrand: unique symbol = Symbol('original two-waterline selected Dawn owner');
+export type OriginalDawnTwoWaterlinesOwner = Readonly<{[ownerBrand]:true}>;
+export type OriginalDawnTwoWaterlinesOwnerChoice = Readonly<{
+  edition: typeof DAWN_TWO_WATERLINES_EDITION;
+  roomId: string;
+  worldSaveId: string;
+  saveEpoch: string;
+}>;
+function fixedChoice(x: OriginalDawnTwoWaterlinesOwnerChoice) {
+  if (!x || typeof x !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(x))) return null;
+  const descriptors = Object.getOwnPropertyDescriptors(x);
+  const keys = Reflect.ownKeys(descriptors);
+  if (keys.length !== 4 || ['edition','roomId','worldSaveId','saveEpoch'].some(key =>
+    !Object.hasOwn(descriptors, key) || !Object.hasOwn(descriptors[key as keyof typeof descriptors], 'value'))) return null;
+  const {edition,roomId,worldSaveId,saveEpoch} = descriptors;
+  if (edition.value !== DAWN_TWO_WATERLINES_EDITION || !originalDawnTwoWaterlinesRoomId(roomId.value) ||
+      !scopePart(worldSaveId.value) || !scopePart(saveEpoch.value)) return null;
+  return Object.freeze({
+    edition: DAWN_TWO_WATERLINES_EDITION, mapVersion: DAWN_TWO_WATERLINES_EDITION,
+    namespace: 'storybook-r2' as const, revision: 'r2-region-content-set@1' as const,
+    region: 'dawn-town' as const, visit: 0 as const, roomId: roomId.value,
+    worldSaveId: worldSaveId.value, saveEpoch: saveEpoch.value,
+  });
+}
+const digest = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
+type Choice = NonNullable<ReturnType<typeof fixedChoice>>;
+const scopeOf = (c: Choice) => 'r2-own-dawn-two-waterlines-' + digest([
+  c.edition,c.namespace,c.revision,c.region,c.mapVersion,c.roomId,c.worldSaveId,c.saveEpoch,c.visit,
+]);
+export function originalDawnTwoWaterlinesCustodyScope(choice: OriginalDawnTwoWaterlinesOwnerChoice): string|null {
+  try { const c=fixedChoice(choice); return c===null?null:scopeOf(c); } catch { return null; }
+}
+const samePrincipal = (a: LocalAccountPrincipal,b: LocalAccountPrincipal) =>
+  a.issuer===b.issuer && a.audience===b.audience && a.subject===b.subject;
+type View = Choice & Readonly<{
+  ownerId: string; scope: string; bindingDigest: string; origin: string;
+  current(): boolean;
+  observeSameSession(session: LocalAuthSession): LocalAccountObservation|null;
+  uses(auth: LocalAccountAuthenticator,controller: LocalAccountHttpController): boolean;
+}>;
+const selected = new WeakMap<OriginalDawnTwoWaterlinesOwner,View>();
+export function readOriginalDawnTwoWaterlinesOwner(owner: OriginalDawnTwoWaterlinesOwner): View|null {
+  const v=selected.get(owner);
+  return v?.current()===true?v:null;
+}
+export async function selectOriginalDawnTwoWaterlinesOwner(choice: OriginalDawnTwoWaterlinesOwnerChoice,
+    accounts: LocalAccountAuthenticator,controller: LocalAccountHttpController,session: LocalAuthSession
+): Promise<OriginalDawnTwoWaterlinesOwner|null> {
+  try {
+    const c=fixedChoice(choice);
+    if (!c) return null;
+    const scope=scopeOf(c);
+    const [{isOriginalLocalAccountAuthenticator},{isLocalAccountControllerOf}]=await Promise.all([
+      import('./original_local_accounts.ts'), import('./original_local_account_http.ts'),
+    ]);
+    if (!isOriginalLocalAccountAuthenticator(accounts) || !isLocalAccountControllerOf(controller,accounts)) return null;
+    const initial=accounts.inspectSession(session);
+    if (!initial || initial.session!=='authenticated' || initial.principal.issuer!==accounts.issuer ||
+        initial.principal.audience!==accounts.audience) return null;
+    const cap=accounts.readCharacterCustody(scope,initial.principal);
+    if (!cap || cap.scope!==scope || cap.role!=='owner' || cap.entitled!==true ||
+        !actorKey(cap.actorId) || !samePrincipal(cap.principal,initial.principal)) return null;
+    const bindingDigest=digest([
+      c.edition,scope,cap.principal.issuer,cap.principal.audience,cap.principal.subject,cap.binding,cap.actorId,
+    ]);
+    const observeSameSession = (s: LocalAuthSession): LocalAccountObservation|null => {
+      if (s!==session || !isOriginalLocalAccountAuthenticator(accounts) ||
+          !isLocalAccountControllerOf(controller,accounts)) return null;
+      try {
+        const a=accounts.inspectSession(s);
+        if (!a || a.session!=='authenticated' || a.loginGeneration!==initial.loginGeneration ||
+            a.entitlementRevision!==initial.entitlementRevision || !samePrincipal(a.principal,initial.principal)) return null;
+        const b=accounts.readCharacterCustody(scope,a.principal), end=accounts.inspectSession(s);
+        return b?.scope===scope && b.actorId===cap.actorId && b.binding===cap.binding && b.role==='owner' &&
+          b.entitled===true && samePrincipal(b.principal,initial.principal) && end?.session==='authenticated' &&
+          end.loginGeneration===a.loginGeneration && end.entitlementRevision===a.entitlementRevision &&
+          samePrincipal(end.principal,a.principal) ? end : null;
+      } catch { return null; }
+    };
+    const current=()=>observeSameSession(session)!==null;
+    if (!current()) return null;
+    const owner=Object.freeze({[ownerBrand]:true as const});
+    selected.set(owner,Object.freeze({...c,ownerId:cap.actorId,scope,bindingDigest,origin:accounts.origin,current,observeSameSession,
+      uses:(a:LocalAccountAuthenticator,b:LocalAccountHttpController)=>a===accounts && b===controller && current(),
+    }));
+    return readOriginalDawnTwoWaterlinesOwner(owner)?owner:null;
+  } catch { return null; }
+}
