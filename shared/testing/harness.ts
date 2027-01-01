@@ -22,7 +22,7 @@ const unsettled = '异步用例尚未落定，请用 await reportAsync(...) 汇�
 
 function failureMessage(error: unknown): string {
   try {
-    return error instanceof Error ? error.message : String(error);
+    return String(error instanceof Error ? error.message : error);
   } catch {
     return '无法读取异常信息';
   }
@@ -30,6 +30,8 @@ function failureMessage(error: unknown): string {
 
 export function test(name: string, fn: () => void | PromiseLike<void>): void {
   try {
+    // async 回调在首个 await 前就能登记子用例。先记住入口,保留同步脚本的写入时机。
+    const index = results.length;
     const value = fn();
     const then = value == null ? undefined : value.then;
     if (typeof then !== 'function') {
@@ -37,9 +39,9 @@ export function test(name: string, fn: () => void | PromiseLike<void>): void {
       return;
     }
     const slot: TestResult = { name, ok: false, msg: unsettled };
-    results.push(slot);
+    results.splice(index, 0, slot);
     // 只取一次 then,兼容带访问器的对象。抛错、重复回调均由 Promise 的首次落定规则处理。
-    const completion = new Promise<void>((resolve, reject) => { then.call(value, resolve, reject); });
+    const completion = new Promise<void>((resolve, reject) => { Reflect.apply(then, value, [resolve, reject]); });
     const tracked = completion.then(
       () => { slot.ok = true; delete slot.msg; },
       (err) => { slot.msg = failureMessage(err); },

@@ -13,7 +13,7 @@ function run(body: string, sync = false) {
     console.log(JSON.stringify({ failed, results }));
   `;
   const child = spawnSync(process.execPath,
-    ['--unhandled-rejections=strict', '--input-type=module', '--eval', code],
+    ['--disable-warning=ExperimentalWarning', '--unhandled-rejections=strict', '--input-type=module', '--eval', code],
     { encoding: 'utf8', timeout: 10000 });
   if (child.error) throw child.error;
   eq(child.signal, null, '子进程被中断');
@@ -66,10 +66,12 @@ test('FND460-7 乱序结束按声明顺序输出', () => {
 test('FND460-8 等待期间登记的子用例不能漏掉', () => {
   verify(`
     test('parent', async () => {
+      test('before', () => { throw 'before await'; });
       await delay();
       test('child', async () => { await delay(); throw 'child failed'; });
+      throw 'parent failed';
     });
-  `, [pass('parent'), fail('child', 'child failed')]);
+  `, [fail('parent', 'parent failed'), fail('before', 'before await'), fail('child', 'child failed')]);
 });
 test('FND460-9 同步报告遇到待定项明确提示改用异步汇总', () => {
   verify("test('ok', () => {}); test('pending', delay);",
@@ -85,7 +87,10 @@ test('FND460-10 thenable 只读一次 then,首次落定为准', () => {
       }
     }));
     test('again', () => ({ then(resolve) { resolve(); throw 'too late'; } }));
-  `, [fail('once', 'first'), pass('again')]);
+    const then = Object.assign(function(resolve, reject) { reject(this.reason); },
+      { call: (_, resolve) => resolve() });
+    test('shadow', () => ({ then, reason: 'real' }));
+  `, [fail('once', 'first'), pass('again'), fail('shadow', 'real')]);
 });
 test('FND460-11 悬空的顶层等待不会打印成功或正常退出', () => {
   const child = run("test('stuck', () => new Promise(() => {}));");
