@@ -219,7 +219,8 @@ test('FND239-4 session.ts / main.ts 真的接上了(注入验证):删掉 / 改�
     /let lastNotice = '';\s*let noticeSeq = 0;/,
     /const toastSeen = \{ talk: '', action: '', hit: '', notice: 0 \};/,
     /const cur = \{ talk: lastNpcTalk, action: actionEntry\.status, hit: lastHit, notice: noticeSeq \};/,
-    /\} else if \(cur\.notice !== toastSeen\.notice\) toastText = lastNotice;/,
+    /\} else if \(cur\.notice !== toastSeen\.notice\) \{\s*toastText = lastNotice;\s*toastRevision \+= 1;\s*\}/,
+    /toast: toastText, toastRevision,/,
     /toastSeen\.notice = cur\.notice;/,
   ];
   const detector = (musts: readonly RegExp[]) => (c: string): boolean => musts.every((r) => r.test(c));

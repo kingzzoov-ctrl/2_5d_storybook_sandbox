@@ -8,7 +8,7 @@
  *
  * ## 玩家屏幕上多了什么(阶段 A 的可测口径,真浏览器留给阶段 C)
  * 帧序列 `[第 4 步, 断线(视图被清成 null)×2, 重连后第 1 步]` ⇒ `toastText` 变成一句含「第 1 步」「第 4 步」的话,
- * 交给 `game_hud`(新旧判定 `view.toast !== lastToast`)后恰好弹一次;同一回退逐帧重复喂不再弹;
+ * 交给 `game_hud`(新回执序号不变时按文字判定)后恰好弹一次;同一回退逐帧重复喂不再弹;
  * 升级 / 同名次 / 换人 / 刷新(全新记忆)都不弹。
  *
  * ⚠️ 诚实边界:全部读数来自 node 内的源码摘段 + 「`game_hud` 新旧判定」的字面复刻(判据 501-9 钉着真文件里还是那句),
@@ -99,7 +99,7 @@ function withRig(fn: (r: Rig) => void): void {
   fn({ ...built, updates });
 }
 
-/** `game_hud` 的新旧判定(`if (view.toast !== lastToast) {`,501-9 钉着真文件还是这句):文字变了才重新计时弹出,空串收起。 */
+/** `game_hud` 的新旧判定(回退提示不更新回执序号，501-9 另核真实判定):文字变了才重新计时弹出,空串收起。 */
 function hudShows(): { observe(toast: string): void; shown: string[] } {
   let last = '';
   const shown: string[] = [];
@@ -242,17 +242,20 @@ test('FND501-8 main.ts 源码钉:import 恰好一条(不含 mainline);记忆声�
   ok(iUpd < iJudge && iJudge < iWrite && iWrite < iToast && iToast < iA11y,
     `顺序:311 更新句(${iUpd}) < 判定(${iJudge}) < 回写(${iWrite}) < 飘字(${iToast}) < a11y.update(${iA11y})`);
 
-  /* 飘字赋值落在 toast 链之外:链(239 / 249 钉着)原样,且链里没有新分支。 */
+  /* 飘字赋值落在 toast 链之外:维持通知、台词、操作、攻击的优先级，另核同字新回执。 */
   const chainFrom = main.indexOf('if (!toastPrimed) {');
   const chainTo = main.indexOf('gameHud.update({');
   ok(chainFrom >= 0 && chainTo > chainFrom, '找得到 toast 链的起止');
   ok(!/progress/i.test(main.slice(chainFrom, chainTo)), 'toast 链(toastPrimed … gameHud.update 之间)里没有本车道的东西');
   ok(iToast > chainTo, '飘字赋值在 gameHud.update 之后(下一帧才进 HUD;a7 4.4 记过晚一帧)');
   for (const line of [
-    '} else if (cur.notice !== toastSeen.notice) toastText = lastNotice;',
+    '} else if (cur.notice !== toastSeen.notice) {',
+    'toastText = lastNotice;',
     'else if (cur.talk !== toastSeen.talk) toastText = cur.talk;',
     'else if (cur.action !== toastSeen.action) toastText = cur.action;',
-    'else if (cur.hit !== toastSeen.hit) toastText = cur.hit;',
+    'else if (cur.hit !== toastSeen.hit || pendingHit === cur.hit) {',
+    'toastText = cur.hit;',
+    'if (pendingHit === cur.hit) toastRevision += 1;',
     'cur.action = toastActionOf(cur.action, coarsePointer);',
   ]) eq(count(main, line), 1, `钉着的行原样:${line}`);
   eq(count(main, 'toastActionOf('), 1, '去注释后 toastActionOf( 仍恰好 1 处(249 / 271 / 312 钉着)');
@@ -268,11 +271,59 @@ test('FND501-8 main.ts 源码钉:import 恰好一条(不含 mainline);记忆声�
 
 test('FND501-9 钉住夹具复刻的两个外部事实:game_hud 的新旧判定还是那句;progress_regress.ts 与 mainline_feedback.ts 都零 import', () => {
   const hudSrc = strip(readRepo('client/src/ui/game_hud.ts'));
-  ok(hudSrc.includes('if (view.toast !== lastToast) {'), 'game_hud 仍用 `view.toast !== lastToast` 判新旧(夹具 hudShows 复刻的就是它)');
+  ok(hudSrc.includes('if (view.toast !== lastToast || revision !== lastToastRevision) {'), '文字或选中回执序号变化才刷新，回退提示仍按文字变化');
   for (const f of ['client/src/net/progress_regress.ts', 'client/src/net/mainline_feedback.ts']) {
     const code = strip(readRepo(f));
     ok(!/\bimport\b/.test(code) && !/\bfrom\s+['"]/.test(code), `${f} 去注释后没有 import`);
   }
+});
+
+test('FND501-11 实际通知与命中选择链只重播新回执，断线或换人撤销未画消息', () => {
+  const part = (begin: string, end: string) => {
+    const a = MAIN.indexOf(begin), b = MAIN.indexOf(end, a);
+    if (a < 0 || b <= a) throw Error('missing feedback wiring: ' + begin);
+    return MAIN.slice(a, b);
+  };
+  const declarations = part("let lastHit = '还没打过';", 'let onAlchemyLinkLost:');
+  const events = part('onAttackResult: (r) => {', 'onState: (s, detail) => {');
+  const choose = part('const cur = { talk: lastNpcTalk', 'gameHud.update({');
+  ok(/onState: \(s, detail\) => \{\s*retireFeedback\(\);/.test(strip(MAIN)));
+  ok(MAIN.indexOf('const retireFeedback =') < MAIN.indexOf('session = createSession('));
+  const body = [
+    declarations,
+    'const describeAttackFeedback = r => r, toastActionOf = s => s, coarsePointer = false;',
+    'const handlers = {', events, '};',
+    "return { ...handlers, retireFeedback, draw(lastNpcTalk = '', status = '') {",
+    'const actionEntry = { status };', choose, 'return [toastText, toastRevision]; } };',
+  ].join('\n');
+  const js = ts.transpileModule('function make() {\n' + body + '\n}', {
+    compilerOptions: { target: ts.ScriptTarget.ESNext },
+  }).outputText;
+  const r = new Function(js + '\nreturn make();')() as {
+    draw(talk?: string, action?: string): [string, number];
+    onAttackResult(text: string): void; onNotice(lines: string[]): void; retireFeedback(): void;
+  };
+  eq(r.draw(), ['', 0]);
+  r.onAttackResult('命中');
+  eq(r.draw(), ['命中', 1]);
+  r.onAttackResult('');
+  eq(r.draw(), ['命中', 1]);
+  r.onAttackResult('命中');
+  eq(r.draw(), ['命中', 2]);
+  r.onNotice(['结算']); r.onAttackResult('击倒');
+  eq(r.draw('台词', '操作'), ['结算', 3]);
+  eq(r.draw('台词', '操作'), ['结算', 3], '同一帧落选的不补弹');
+  r.onNotice(['结算']);
+  eq(r.draw('台词', '操作'), ['结算', 4]);
+  r.onAttackResult('击倒');
+  eq(r.draw('新台词', '新操作'), ['新台词', 4]);
+  r.onAttackResult('击倒');
+  eq(r.draw('新台词', '再操作'), ['再操作', 4]);
+  r.onNotice(['结算']); r.onAttackResult('旧线');
+  r.retireFeedback();
+  eq(r.draw('新台词', '再操作'), ['', 4]);
+  r.onNotice(['结算']);
+  eq(r.draw('新台词', '再操作'), ['结算', 5]);
 });
 
 report('WS-FND-501');

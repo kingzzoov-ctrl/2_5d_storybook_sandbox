@@ -291,7 +291,7 @@ test('FND235-5 session.ts / main.ts 真的接上了(注入验证):删掉任一�
   ];
   const mainMust: readonly RegExp[] = [
     /import \{[^}]*\bdescribeAttackFeedback\b[^}]*\} from '\.\/net\/attack_feedback\.ts'/,
-    /onAttackResult: \(r\) => \{\s*const line = describeAttackFeedback\(r\);\s*if \(line !== ''\) lastHit = line;\s*\}/,
+    /onAttackResult: \(r\) => \{\s*const line = describeAttackFeedback\(r\);\s*if \(line !== ''\) \{\s*lastHit = line;\s*pendingHit = line;\s*\}\s*\}/,
   ];
   const sDet = (c: string): boolean => sessionMust.every((r) => r.test(c));
   const mDet = (c: string): boolean => mainMust.every((r) => r.test(c));
@@ -309,11 +309,11 @@ test('FND235-5 session.ts / main.ts 真的接上了(注入验证):删掉任一�
     ok(session.includes(victim), `前提:session.ts 里有 \`${victim}\``);
     ok(!sDet(session.split(victim).join('XX_removed_XX')), `注入(session.ts 删掉 \`${victim}\`)后判据必须转红`);
   }
-  for (const victim of ["if (line !== '') lastHit = line;", 'describeAttackFeedback(r)', 'onAttackResult:']) {
+  for (const victim of ["if (line !== '') {", 'lastHit = line;', 'pendingHit = line;', 'describeAttackFeedback(r)', 'onAttackResult:']) {
     ok(main.includes(victim), `前提:main.ts 里有 \`${victim}\``);
     ok(!mDet(main.split(victim).join('XX_removed_XX')), `注入(main.ts 删掉 \`${victim}\`)后判据必须转红`);
   }
-  ok(!mDet(main.replace("if (line !== '') lastHit = line;", 'lastHit = line;')), '注入(空话也写进 lastHit ⇒ 冷却期的 null 回执会把上一句冲掉)后判据必须转红');
+  ok(!mDet(main.replace("if (line !== '') {", '{')), '注入(空话也写进 lastHit ⇒ 冷却期的 null 回执会把上一句冲掉)后判据必须转红');
 });
 
 report('WS-FND-235');
