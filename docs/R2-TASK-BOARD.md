@@ -90,7 +90,7 @@
 | 任务号 | 内容 | 状态 | 负责人 / 分支 | 独占路径 | 验收 | 更新时间 |
 | --- | --- | --- | --- | --- | --- | --- |
 | END-01 | 订正过期记录：覆盖台账、D-26 行号、README 哈希、缺口表 G1/G57/G58/G97/G104、G67 过时注释 | 待审 | root-29 / 9ffdeee0 及本次哈希订正 | docs/COVERAGE-MATRIX.md、DECISIONS.md、HANDOVER.md、GAME-VISION.md、WS-02-physics.md；G67 所涉注释（含 server/src/sim/world_sim.ts 里 groundItemsNear 上方一行） | WS-FND-143、175 全绿；103 只剩计数审计那项 | 12-31 18:49 |
-| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 静审通过（面板标题与详情源码） | Codex / fix/end02-short-panel-titles | client/src/three/ui_binding.ts、client/src/ui/panel_layout.ts、client/src/ui/touch_bar.ts、client/index.html 窄屏配方主线卡、943 判据与文档 | 基线 `682f3d6f`，[配方与背包同屏](WS-12-client-net-wiring.md#配方与背包同屏)。bench_review、visit_review 查出裁字，修复后静审通过 `e5606f09`。未运行测试，实拍、对话和首领栏待验 | 01-01 09:34 |
+| END-02 | G105：横屏矮尺寸控件叠压；没查过的面板补查 | 静审通过（面板标题与详情源码） | Codex / fix/end02-short-panel-titles | client/src/three/ui_binding.ts、client/src/ui/panel_layout.ts、client/src/ui/touch_bar.ts、client/index.html 窄屏配方主线卡、943 判据与文档 | 基线 `682f3d6f`，[配方与背包同屏](WS-12-client-net-wiring.md#配方与背包同屏)。bench_review、visit_review 查出裁字，修复后静审通过 `e5606f09`，已合 [#1328](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1328) `216b9051`。未运行测试，实拍、对话和首领栏待验 | 01-01 09:34 |
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
 | END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 源码已合（WS-07 未验） | Dot：`end08_x_0101` / `g65_docs_x_0101` / `end02_x_0101` / #1302 `0f16ab50` | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/db/r2_original_orchard_private_file.ts（原身份类型与恒等证明）；server/src/sim/world_sim.ts（获批 import/类后注册；原物理段不动） | WS-07 全绿，判据不改 | 01-01 01:29 |
@@ -142,6 +142,8 @@ G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` �
 INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix/ts1317-native-guards` · [原生入口的类型与身份复核](WS-07-net-persist.md#原生入口的类型与身份复核)，代码 `12e18818` 经 cold_review 与 cross_review 独立静审，叠加 #1322 后类型错误为零，已合 [#1324](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1324) `20ad354c`，释放本段，未运行测试 · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 原木剑 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
 
 INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 静审通过 · Codex / `fix/int02-long-save-skipped` · [长短保存的跳过数](WS-07-net-persist.md#长短保存的跳过数)，session_review 静审 `12126a5e` 通过，163 注入说明已修，已合 [#1327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1327) `4357dfae`，未执行测试 · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
+
+END-02 / G105 · 01-01 09:36（UTC+8） · 进行中 · Codex / `fix/end02-panel-frame` · 基线 `216b9051`。接两位复审员的 500ms 切换延迟，独占 `client/src/three/boot.ts` 画布面板通知与 `client/src/main.ts` 面板触屏状态更新、943 追加判据。其余 UI、地形和主线规则照旧。
 
 ## 当前六路认领
 
