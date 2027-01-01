@@ -28,12 +28,13 @@ type Pick=Readonly<{kind:'pickup';ref:string;frame:number;drop:GrowthDropIdentit
 type Make=Readonly<{kind:'make-tea';ref:string;frame:number;berries:readonly [string,string]}>;
 type Drink=Readonly<{kind:'drink-tea';ref:string;frame:number;brewRef:string;
   hpBefore:number;hpAfter:number;maxHp:number;healedHp:number}>;
-export type GrowthEconEvent=Pick|Make|Drink;
+type BoboBerries=Readonly<{kind:'bobo-bake-berries';ref:string;frame:number;berries:readonly string[]}>;
+export type GrowthEconEvent=Pick|Make|Drink|BoboBerries;
 export type GrowthTeaDose=Readonly<{ref:string;remainingSec:number}>;
 type ColdTea=Readonly<{frame:number;hp:number;maxHp:number;doses:readonly GrowthTeaDose[]}>;
 export type GrowthEconImage=Readonly<{v:1;events:readonly GrowthEconEvent[];cold:ColdTea|null}>;
 export type GrowthEconReplay=Readonly<{image:GrowthEconImage;picked:ReadonlyMap<string,GrowthDropIdentity>;
-  berries:readonly string[];brews:readonly string[];drinks:readonly Drink[];counts:ReadonlyMap<number,number>}>;
+  berries:readonly string[];brews:readonly string[];drinks:readonly Drink[];counts:ReadonlyMap<number,number>;boboBakes:ReadonlyMap<string,readonly string[]>;bobo:boolean}>;
 export const EMPTY_GROWTH_ECON:GrowthEconImage=Object.freeze({v:1,events:Object.freeze([]),cold:null});
 const frame=(f:unknown):f is number=>growthSafeCount(f)&&f<=0xffffffff;
 const ref=(r:unknown):r is string=>typeof r==='string'&&r.length===69&&ACTION_KEY.test(r);
@@ -74,13 +75,14 @@ export function expectedGrowthTeaDoses(drinks:readonly Drink[],at:number):readon
   }
   return Object.freeze(out);
 }
-export function readGrowthEconWord(raw:unknown):GrowthEconReplay|null{
+export function readGrowthEconWord(raw:unknown,allowBobo=false):GrowthEconReplay|null{
   if(typeof raw!=='string'||raw.length>FIRST_HUNT_ECON_MAX_WORD)return null;
   try{
     const v:unknown=JSON.parse(raw);
     if(!shape(v,['v','events','cold'])||v.v!==1||!Array.isArray(v.events)||v.events.length>MAX_EVENTS)return null;
     const events:GrowthEconEvent[]=[],drinks:Drink[]=[],used=new Set<string>(),picked=new Map<string,GrowthDropIdentity>(),
       lifeGoods=new Set<string>(),berries=new Map<string,GrowthDropIdentity>(),brews=new Set<string>(),counts=new Map<number,number>();
+    const boboBakes=new Map<string,readonly string[]>();
     let priorFrame=0;
     for(const e of v.events as unknown[]){
       if(!word(e)||!ref(e.ref)||used.has(e.ref)||!frame(e.frame)||e.frame<priorFrame)return null;
@@ -105,6 +107,14 @@ export function readGrowthEconWord(raw:unknown):GrowthEconReplay|null{
         if(stock===0)counts.delete(FIRST_HUNT_BERRY);else counts.set(FIRST_HUNT_BERRY,stock);
         counts.set(FIRST_HUNT_TEA,(counts.get(FIRST_HUNT_TEA)??0)+1);
         events.push(Object.freeze({kind:e.kind,ref:e.ref,frame:e.frame,berries:Object.freeze([first,second] as const)}));
+      }else if(allowBobo&&e.kind==='bobo-bake-berries'&&shape(e,['kind','ref','frame','berries'])){
+        const first=[...berries.keys()].slice(0,20);
+        if(first.length!==20||!Array.isArray(e.berries)||e.berries.length!==20||first.some((r,i)=>r!==e.berries[i]))return null;
+        for(const r of first)berries.delete(r);
+        const stock=(counts.get(FIRST_HUNT_BERRY)??0)-20;if(stock<0)return null;
+        if(stock===0)counts.delete(FIRST_HUNT_BERRY);else counts.set(FIRST_HUNT_BERRY,stock);
+        const spent=Object.freeze(first);boboBakes.set(e.ref,spent);
+        events.push(Object.freeze({kind:e.kind,ref:e.ref,frame:e.frame,berries:spent}));
       }else if(e.kind==='drink-tea'&&shape(e,['kind','ref','frame','brewRef','hpBefore','hpAfter','maxHp','healedHp'])){
         const real=growthTeaDefinition();
         if(!real||!ref(e.brewRef)||brews.keys().next().value!==e.brewRef||!hp(e.hpBefore)||!hp(e.hpAfter)||
@@ -130,12 +140,12 @@ export function readGrowthEconWord(raw:unknown):GrowthEconReplay|null{
     const image=Object.freeze({v:1 as const,events:Object.freeze(events),cold});
     if(JSON.stringify(image)!==raw)return null;
     return Object.freeze({image,picked,berries:Object.freeze([...berries.keys()]),brews:Object.freeze([...brews]),
-      drinks:Object.freeze(drinks),counts});
+      drinks:Object.freeze(drinks),counts,boboBakes,bobo:allowBobo});
   }catch{return null;}
 }
 export function appendGrowthEcon(prior:GrowthEconReplay,event:GrowthEconEvent){
   if(prior.image.events.length>=MAX_EVENTS)return null;
-  return readGrowthEconWord(JSON.stringify({v:1,events:[...prior.image.events,event],cold:null}));
+  return readGrowthEconWord(JSON.stringify({v:1,events:[...prior.image.events,event],cold:null}),prior.bobo);
 }
 export function growthEconomyHasCapacity(prior:GrowthEconReplay,actionRef:string){
   return ref(actionRef)&&prior.image.events.length<MAX_EVENTS&&!prior.image.events.some(e=>e.ref===actionRef);

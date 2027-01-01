@@ -6,7 +6,10 @@ import { growthDropIdentity,growthProgressFact,growthStrikeCommand,growthStrikeF
   type GrowthNativePhase,type GrowthProgress,type GrowthStrikeCommand,type GrowthStrikeFact,
   type GrowthWorldPermit,sameOriginalGrowthProgress } from '../combat/original_ordinary_growth_combat.ts';
 import type { GrowthGroundCut } from '../combat/original_ordinary_growth_ground.ts';
-import type { SqlConnection } from './driver.sqlite.ts';
+import { isOriginalMeadowBoboSelectedRaw,type SqlConnection } from './driver.sqlite.ts';
+import { readBoboVictoryProgression } from './original_ordinary_bobo_records.ts';
+import { readBoboEconGear } from '../net/original_ordinary_bobo_economy.ts';
+import { combatantStats } from '../combat/weapons.ts';
 
 export const GROWTH_COMBAT_STATE='ordinary_growth_combat_state' as const;
 export const GROWTH_COMBAT_KILL='ordinary_growth_combat_kill' as const;
@@ -65,12 +68,19 @@ function sameState(s:StateRecord|null,version:number,image:NativeImage):boolean{
   return s?.version===version&&s.frame===image.frame&&s.dropsWord===image.dropsWord&&
     s.projectionJson===JSON.stringify(image.cut)&&s.progressJson===JSON.stringify(image.progress);
 }
+function exactNativeMax(ctx:NativeScope,progress:GrowthProgress):number|null{
+  if(!isOriginalMeadowBoboSelectedRaw(ctx.raw))return progress.maxHp;
+  const gear=readBoboEconGear(ctx.raw,ctx.ownerId,ctx.installation);
+  if(!gear)return null;
+  const max=combatantStats(progress.level,[gear.weapon,gear.armor].filter(n=>n!==0)).maxHp;
+  return int(max)&&max>=progress.maxHp?max:null;
+}
 function physicalImage(ctx:NativeScope,image:NativeImage):boolean{
   const rows=ctx.raw.all('SELECT room_id,drops_json FROM main.room_runtime_state LIMIT 2',[]);
   const owners=ctx.raw.all('SELECT id,level,exp,max_hp FROM main.users LIMIT 2',[]);
   return rows.length===1&&rows[0]?.room_id==='play'&&rows[0].drops_json===image.dropsWord&&
     owners.length===1&&owners[0]?.id===ctx.ownerId&&owners[0].level===image.progress.level&&
-    owners[0].exp===image.progress.exp&&owners[0].max_hp===image.progress.maxHp;
+    owners[0].exp===image.progress.exp&&owners[0].max_hp===exactNativeMax(ctx,image.progress);
 }
 /** The file is a single selected owner: every committed original kill
  * has exactly its original three retained identities, gone or present.
@@ -79,7 +89,8 @@ function legitimateProjection(ctx:NativeScope,image:NativeImage):boolean{
   const rows=ctx.raw.all('SELECT installation,life_ref,action_epoch,action_id,fact_json FROM main.'+
     GROWTH_COMBAT_KILL+' LIMIT 1366',[]);
   if(rows.length>1365||image.cut.length!==rows.length*3)return false;
-  const facts:GrowthStrikeFact[]=[],all=new Map<string,NonNullable<GrowthStrikeFact['settlement']>['drops'][number]>();
+  const facts:Pick<GrowthStrikeFact,'frame'|'progressBefore'|'progressAfter'>[]=[],
+    all=new Map<string,NonNullable<GrowthStrikeFact['settlement']>['drops'][number]>();
   const lifeKeys=new Set<string>(),actKeys=new Set<string>();
   for(const row of rows){
     if(row.installation!==ctx.installation||typeof row.life_ref!=='string'||typeof row.fact_json!=='string')return false;
@@ -100,6 +111,11 @@ function legitimateProjection(ctx:NativeScope,image:NativeImage):boolean{
     all.delete(d.ref);
   }
   if(all.size!==0)return false;
+  if(isOriginalMeadowBoboSelectedRaw(ctx.raw)){
+    const wins=readBoboVictoryProgression(ctx.raw,ctx.ownerId,ctx.installation,image.frame);
+    if(wins===null)return false;
+    for(const awarded of wins)facts.push(awarded);
+  }
   // Existing Room AC permits only one attack within its cooldown window.
   // Real old frames are monotonically restored in this selected same file.
   // The new independent history cannot skip credited growth or import XP
@@ -118,7 +134,7 @@ function readNativeOwnerWord(ctx:NativeScope,image:NativeImage):string|null{
   const rows=ctx.raw.all('SELECT id,level,exp,hp,max_hp,pos_x,pos_y,pos_z,inventory_json,updated_at FROM main.users LIMIT 2',[]);
   const u=rows[0];
   if(rows.length!==1||u?.id!==ctx.ownerId||u.level!==image.progress.level||u.exp!==image.progress.exp||
-    u.max_hp!==image.progress.maxHp||!int(u.hp)||typeof u.max_hp!=='number'||u.hp>u.max_hp||
+    u.max_hp!==exactNativeMax(ctx,image.progress)||!int(u.hp)||typeof u.max_hp!=='number'||u.hp>u.max_hp||
     ![u.pos_x,u.pos_y,u.pos_z].every(v=>typeof v==='number'&&Number.isFinite(v))||
     typeof u.inventory_json!=='string'||!int(u.updated_at))return null;
   return JSON.stringify(u);

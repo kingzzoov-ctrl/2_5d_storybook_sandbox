@@ -65,6 +65,8 @@ import {
   type Violation,
 } from './anticheat.ts';
 import { readGrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { readBoboNativeContext } from './original_ordinary_bobo_context.ts';
+import type { BoboWorldOperation } from '../bosses/original_ordinary_meadow_bobo.ts';
 import { readGrowthEconTerminalHp,readGrowthEconOwn711Core } from './original_ordinary_first_hunt_economy.ts';
 import { originalOrdinaryPlayFrameMayAdvance,originalOrdinaryPlayWriterRoom } from './original_ordinary_play_writer_mount.ts';
 import { isActualOriginalOwn711JoinInvocation,isActualOriginalOwn711MoveInvocation,
@@ -171,14 +173,17 @@ import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { claimOriginalNightWhiteBrickInventory,originalNightWhiteBrickRecipe } from './r2_night_own_white_brick_scope.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
   hasOriginalNodeSqliteAdapter,isOriginalSugarOwnLocalNativeConnection,isOriginalDawnCreekKilnArchivePrivateNativeRaw,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isOriginalDawnTwoWaterlinesPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
-  isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,readOriginalFirstHuntGrowthIdentity,
+  isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,readOriginalFirstHuntGrowthIdentity,readOriginalMeadowBoboGrowthIdentity,
   ownsOriginalOwn711FileRoot,ownsOriginalOwn711FilePlayerSection,ORIGINAL_OWN_711_FILE_EDITION,
   type SqlConnection } from '../db/driver.sqlite.ts';
 import { readOriginalOwn711SlotImage,readOriginalOwn711MainhandView,readOriginalOwn711CanonicalBag,readOriginalOwn711TerminalSlotSection,readOriginalOwn711GrantAbsence,
   readOriginalOwn711SelectedGrantWord,type OriginalOwn711SlotImage } from './original_ordinary_wooden_sword_slot.ts';
 import { stageOriginalOwn711BagChange,type OriginalOwn711BagChangeEvidence } from './original_ordinary_wooden_sword_action.ts';
 import { readGrowthNativeContext as readGrowthEconomyNativeContext,type GrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { readBoboEconGear,readBoboEconOwn711Core,readBoboEconTerminalHp,boboEconMaxHp } from './original_ordinary_bobo_economy.ts';
 import { readGrowthEconBagTurn,type GrowthEconBagTurn,type GrowthEconBagLeg } from './original_ordinary_first_hunt_economy.ts';
+import { readBoboBagTurn,isBoboBagOps,type BoboBagTurn } from './original_ordinary_bobo_economy_permit.ts';
+import { isActualBoboEconRaw as isBoboBagRaw } from './original_ordinary_bobo_context.ts';
 import { readOriginalOwn711AcquisitionBagProof,readOriginalOwn711AcquisitionDraft,type Own711AssetCheckpoint } from './original_ordinary_wooden_sword_inventory.ts';
 import { originalOwn711LogicalWorkStage,type OriginalOwn711WorkBag } from './original_ordinary_wooden_sword_acquisition_rules.ts';
 import type { OriginalOwn711AcquireAct } from '../../../shared/types/v1_original_own_711_acquisition.ts';
@@ -6045,8 +6050,10 @@ export class RoomRuntime {
       if(!current())return null;
       const absent=read('absent'),dropped=read('dropped');
       if(absent===dropped)return null;
+      const bobo=readOriginalMeadowBoboGrowthIdentity(raw,actor,filePhase,inside);
       const growth=readOriginalFirstHuntGrowthIdentity(raw,actor,filePhase,inside);
-      const core=growth?readGrowthEconOwn711Core(raw,actor,growth.installation,bag):bag;
+      const core=bobo?readBoboEconOwn711Core(raw,actor,bobo.installation,bag):
+        growth?readGrowthEconOwn711Core(raw,actor,growth.installation,bag):bag;
       if(!core)return null;
       const stage=originalOwn711LogicalWorkStage(core,dropped?1:0);
       return stage!==null&&current()&&read(dropped?'dropped':'absent')&&!read(dropped?'absent':'dropped')&&
@@ -6054,6 +6061,10 @@ export class RoomRuntime {
     }catch{return null;}
   }
 
+  private readOriginalOwn711BoboGear(raw:SqlConnection,actor:string,active:boolean,terminal=false){
+    const b=readOriginalMeadowBoboGrowthIdentity(raw,actor,terminal?'terminal':'live',active);
+    return b?readBoboEconGear(raw,actor,b.installation):undefined;
+  }
   /** Exact original retained owner seat, not a new login or terminal
    * claim. Warm reattachment/real physical close can preserve an actual
    * downed or fractional-health body, but only its known unchanged native
@@ -6066,10 +6077,11 @@ export class RoomRuntime {
          !isOriginalOwn711SelectedWriter(p.writer,p.raw,'idle'))return null;
       const source=this.ordinaryStarterReads.get(member),physics=p.world.physics,body=physics.bodies.get(actor),
         slot=readOriginalOwn711SlotImage(p.raw,actor),bag=readOriginalOwn711CanonicalBag(this,actor,'idle'),
-        counts=this.itemCounts.get(actor),total=this.inventoryTotals.get(actor),frame=p.world.frame,tick=this.state.meta.tick;
-      if(!source||source.generation!==generation||source.uncertain||!body||body.id!==actor||
+        counts=this.itemCounts.get(actor),total=this.inventoryTotals.get(actor),frame=p.world.frame,tick=this.state.meta.tick,
+        gear=this.readOriginalOwn711BoboGear(p.raw,actor,false);
+      if(gear===null||!source||source.generation!==generation||source.uncertain||!body||body.id!==actor||
          ![body.x,body.y,body.z].every(Number.isFinite)||!slot||!bag||slot.count!==bag.count||
-         !counts||total!==bag.total||player.weaponId!==slot.itemId)return null;
+         !counts||total!==bag.total||player.weaponId!==(gear?.weapon||slot.itemId))return null;
       const stage=this.readOriginalOwn711LifecycleStage(p,actor,bag,'idle');
       if(stage===null)return null;
       const entries=Object.freeze([...counts].map(([id,n])=>Object.freeze([id,n] as const))),x=body.x,y=body.y,z=body.z;
@@ -6077,14 +6089,16 @@ export class RoomRuntime {
          entries.filter(([,n])=>n>0).length!==bag.counts.size||[...bag.counts].some(([id,n])=>counts.get(id)!==n))return null;
       const current=(phase:'idle'|'active',connected:boolean)=>{
         try{
-          const live=readOriginalOwn711CanonicalBag(this,actor,phase),hand=readOriginalOwn711SlotImage(p.raw,actor);
-          return !!live&&!!hand&&live.raw===bag.raw&&live.grant===bag.grant&&hand.word===slot.word&&
+          const live=readOriginalOwn711CanonicalBag(this,actor,phase),hand=readOriginalOwn711SlotImage(p.raw,actor),
+            gearNow=this.readOriginalOwn711BoboGear(p.raw,actor,phase==='active');
+          return gearNow!==null&&gearNow?.weapon===gear?.weapon&&gearNow?.armor===gear?.armor&&
+            !!live&&!!hand&&live.raw===bag.raw&&live.grant===bag.grant&&hand.word===slot.word&&
             this.readOriginalOwn711LifecycleStage(p,actor,live,phase)===stage&&
             isOriginalOwn711SelectedWriter(p.writer,p.raw,phase)&&originalOrdinaryPlayWriterRoom(this)===p&&
             this.status===RoomStatus.OPEN&&this.members.size===1&&this.state.players.length===1&&p.world.playerCount===1&&
             this.members.get(actor)===member&&member.userId===actor&&member.role===RoomRole.OWNER&&member.connected===connected&&
             this.memberGens.get(actor)===generation&&this.ordinaryStarterReads.get(member)===source&&!source.uncertain&&
-            this.playerState(actor)===player&&player.weaponId===slot.itemId&&p.world.physics===physics&&
+            this.playerState(actor)===player&&player.weaponId===(gear?.weapon||slot.itemId)&&p.world.physics===physics&&
             physics.bodies.get(actor)===body&&body.x===x&&body.y===y&&body.z===z&&p.world.frame===frame&&this.state.meta.tick===tick&&
             this.itemCounts.get(actor)===counts&&this.inventoryTotals.get(actor)===total&&counts.size===entries.length&&
             entries.every(([id,n])=>counts.get(id)===n)&&!this.visitLedgers.has(actor)&&!this.pendingWorldRemovals.size&&
@@ -6151,21 +6165,26 @@ export class RoomRuntime {
 
   /** Only the separately selected first-hunt turn may have this warm bag
    * stage. The old CRAFT/PICKUP/USE handlers and ordinary ledgers are unchanged. */
-  prepareOriginalFirstHuntEconBag(ctx:GrowthNativeContext,turn:GrowthEconBagTurn):GrowthEconBagLeg|null{
+  prepareOriginalFirstHuntEconBag(ctx:GrowthNativeContext,turn:GrowthEconBagTurn|BoboBagTurn):GrowthEconBagLeg|null{
     try{
+      const boboTurn=turn.kind.startsWith('bobo-'),bobo=isBoboBagRaw(ctx.raw,ctx.ownerId,ctx.installation),
+        turnCurrent=(phase:'active'|'idle')=>boboTurn?
+          bobo&&readBoboBagTurn(ctx,turn as BoboBagTurn,phase):
+          readGrowthEconBagTurn(ctx,turn as GrowthEconBagTurn,phase);
       const root=originalOrdinaryPlayWriterRoom(this),actor=ctx.ownerId,
         member=this.members.get(actor),generation=this.memberGens.get(actor),player=this.playerState(actor);
       if(!root||root.raw!==ctx.raw||root.db!==ctx.db||root.world!==ctx.world||root.writer.ownerId!==actor||
         ctx.room!==this||this.ownerId!==actor||this.id!=='play'||!member?.connected||member.role!==RoomRole.OWNER||
-        generation===undefined||!player||!readGrowthEconBagTurn(ctx,turn,'active')||
+        generation===undefined||!player||!turnCurrent('active')||
         this.prepareOriginalFirstHuntEconBag!==RoomRuntime.prototype.prepareOriginalFirstHuntEconBag||
         Object.getPrototypeOf(this.ac)!==AntiCheatRoom.prototype||this.ac.inventory!==AntiCheatRoom.prototype.inventory||
         this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf)return null;
       const body=root.world.physics.bodies.get(actor),physics=root.world.physics,capacity=this.carryCapacityOf(actor),
         tick=this.state.meta.tick,held=this.itemCounts.get(actor),old=this.inventoryTotals.get(actor),
-        slot=readOriginalOwn711SlotImage(ctx.raw,actor),starter=this.ordinaryStarterReads.get(member);
+        slot=readOriginalOwn711SlotImage(ctx.raw,actor),starter=this.ordinaryStarterReads.get(member),
+        worn=()=>bobo?root.world.weaponOf(actor):slot?.itemId,initialWeapon=worn();
       if(!body||body.id!==actor||!held||old===undefined||!slot||!starter||starter.uncertain||
-        starter.generation!==generation||player.weaponId!==slot.itemId||!Number.isSafeInteger(capacity)||capacity<1||
+        starter.generation!==generation||initialWeapon===undefined||player.weaponId!==initialWeapon||!Number.isSafeInteger(capacity)||capacity<1||
         !Number.isSafeInteger(tick)||tick<0||old!==turn.before.total||
         slot.count!==(turn.before.counts.get(711)??0)||slot.count!==(turn.after.counts.get(711)??0)||
         ctx.raw.get('SELECT 1 FROM main.ai_item_instances LIMIT 1',[])!==undefined||peekItemTotalOf(root.db,actor)!==0)return null;
@@ -6179,7 +6198,7 @@ export class RoomRuntime {
         make=turn.kind==='make-tea'&&ops.length===2&&ops[0]?.itemId===121&&ops[0].delta===-2&&
         ops[1]?.itemId===601&&ops[1].delta===1,
         drink=turn.kind==='drink-tea'&&ops.length===1&&ops[0]?.itemId===601&&ops[0].delta===-1;
-      if(!pick&&!make&&!drink)return null;
+      if(boboTurn?!isBoboBagOps(turn as BoboBagTurn):!pick&&!make&&!drink)return null;
       const derived=new Map(turn.before.counts);
       let net=0;
       for(const o of ops){
@@ -6197,7 +6216,7 @@ export class RoomRuntime {
             this.status===RoomStatus.OPEN&&this.members.size===1&&this.members.get(actor)===member&&member.connected&&
             this.memberGens.get(actor)===generation&&this.ordinaryStarterReads.get(member)===starter&&!starter.uncertain&&
             !this.visitLedgers.has(actor)&&this.pendingWorldRemovals.size===0&&
-            this.playerState(actor)===player&&player.weaponId===slot.itemId&&this.state.meta.tick===tick&&
+            this.playerState(actor)===player&&player.weaponId===(image==='before'?initialWeapon:worn())&&this.state.meta.tick===tick&&
             root.world.physics===physics&&physics.bodies.get(actor)===body&&body.x===x&&body.y===y&&body.z===z&&
             this.carryCapacityOf(actor)===capacity&&readOriginalOwn711SlotImage(ctx.raw,actor)?.word===slot.word&&
             !!now&&now===expect&&equal(now,image==='before'?beforeAll:turn.after.counts)&&
@@ -6205,27 +6224,32 @@ export class RoomRuntime {
         }catch{return false;}
       };
       if(!current('active','before'))return null;
-      const action=pick?RoomAction.PICKUP_ITEM:make?RoomAction.CRAFT:RoomAction.USE_ITEM;
+      const action=pick||turn.kind==='bobo-pickup'?RoomAction.PICKUP_ITEM:
+        make||turn.kind==='bobo-bake'||turn.kind==='bobo-mill'?RoomAction.CRAFT:
+        turn.kind==='bobo-gather'?RoomAction.GATHER:RoomAction.USE_ITEM;
       // Reject a known full bag before inspecting/moving the retained target.
-      if(turn.after.total>capacity||!this.authorize(actor,action).allowed||
+      if(turn.after.total>capacity&&(!boboTurn||ops.length!==0)||!this.authorize(actor,action).allowed||
         this.consumeActionBudget(actor,action)!==null)return Object.freeze({kind:'denied'});
       const tokens=new Set<NonNullable<InventoryOp['source']>>();
       const paid=ops.map(o=>{
         if(o.delta<0)return o;
         const source=mintItemSourceToken({actorId:actor,itemId:o.itemId,
-          purpose:pick?ItemSourcePurpose.PICKUP:ItemSourcePurpose.CRAFT,tick});
+          purpose:action===RoomAction.PICKUP_ITEM?ItemSourcePurpose.PICKUP:
+            action===RoomAction.GATHER?ItemSourcePurpose.GATHER:ItemSourcePurpose.CRAFT,tick});
         tokens.add(source);
         return Object.freeze({...o,source});
       });
-      const verdict=this.ac.inventory(actor,{tick,ops:Object.freeze(paid),allowedSources:tokens,
-        beforeTotal:old,beforeByItem:new Map(beforePos),capacity});
-      if(verdict.violation)this.pendingViolations.push(verdict.violation);
-      if(!current('active','before')||!readGrowthEconBagTurn(ctx,turn,'active'))return null;
-      if(!verdict.allowed)return Object.freeze({kind:'denied'});
-      if(verdict.afterTotal!==turn.after.total)return null;
+      if(paid.length>0){
+        const verdict=this.ac.inventory(actor,{tick,ops:Object.freeze(paid),allowedSources:tokens,
+          beforeTotal:old,beforeByItem:new Map(beforePos),capacity});
+        if(verdict.violation)this.pendingViolations.push(verdict.violation);
+        if(!current('active','before')||!turnCurrent('active'))return null;
+        if(!verdict.allowed)return Object.freeze({kind:'denied'});
+        if(verdict.afterTotal!==turn.after.total)return null;
+      }else if(!boboTurn||turn.after.total!==old||!turnCurrent('active'))return null;
       const publish=()=>{
         try{
-          if(entered||!readGrowthEconBagTurn(ctx,turn,'idle')||!current('idle','before'))return false;
+          if(entered||!turnCurrent('idle')||!current('idle','before'))return false;
           const row=ctx.raw.get('SELECT id,inventory_json FROM main.users WHERE id=?',[actor]),
             cold=observePlayerLedger(root.db,actor);
           if(row?.id!==actor||row.inventory_json!==turn.after.json||
@@ -6235,7 +6259,7 @@ export class RoomRuntime {
           published=new Map(turn.after.counts);
           this.itemCounts.set(actor,published);this.inventoryTotals.set(actor,turn.after.total);
           this.projectAllPlayers();
-          return current('idle','after')&&readGrowthEconBagTurn(ctx,turn,'idle');
+          return current('idle','after')&&turnCurrent('idle');
         }catch{return false;}
       };
       return Object.freeze({kind:'ready',current,publish});
@@ -6438,9 +6462,9 @@ export class RoomRuntime {
           this.mainlineCompletedFor(actorId)!==0||storyWitnessOf(this.id,actorId,this.state).length!==0)return null;
       const draft=work===undefined?null:readOriginalOwn711AcquisitionDraft(work,this,actorId,phase);
       if(work!==undefined&&(token!==undefined||!draft||readOriginalOwn711NativeAssetMode(p.raw,actorId,'live',false)!=='original-acquisition-v1'))return null;
-      const rows=p.world.exportPlayerSnapshots(),profile=rows[0];
-      if(rows.length!==1||profile?.userId!==actorId||!profile.equipment||profile.equipment.length!==0||
-          !hot.current(phase))return null;
+      const rows=p.world.exportPlayerSnapshots(),profile=rows[0],gear=this.readOriginalOwn711BoboGear(p.raw,actorId,phase==='active');
+      if(gear===null||rows.length!==1||profile?.userId!==actorId||!profile.equipment||
+          JSON.stringify(profile.equipment)!==JSON.stringify(gear?.armor?[gear.armor]:[])||!hot.current(phase))return null;
       const row=Object.freeze({...profile,talent:Object.freeze([...(profile.talent??[])]),
         equipment:Object.freeze([...(profile.equipment??[])]),dir:player.dir,heldItemId:player.heldItemId});
       const snapshotRows=Object.freeze([row]);
@@ -6485,6 +6509,35 @@ export class RoomRuntime {
     if(operation==='ground-read'||operation==='snapshot')return ctx.mode==='turn'||(ctx.mode==='capture'||ctx.mode==='restore')&&phase==='active';
     return false;
   }
+  isActualOriginalBoboWorldPermit(world:object,raw:SqlConnection,permit:object,op:BoboWorldOperation,
+      phase:'active'|'idle'):boolean{
+    const ctx=readBoboNativeContext(permit,phase);
+    if(!ctx||ctx.room!==this||ctx.world!==world||ctx.raw!==raw||ctx.ownerId!==this.ownerId||
+      ctx.world!==this.worldSaveHost||ctx.db!==this.db||
+      RoomRuntime.prototype.isActualOriginalBoboWorldPermit!==this.isActualOriginalBoboWorldPermit)return false;
+    if(op==='install')return (ctx.mode==='install'||ctx.mode==='restore')&&phase==='active';
+    if(op==='state')return ctx.mode==='turn'&&phase==='idle';
+    if(op==='cut')return ctx.mode==='turn'||ctx.mode==='capture'&&phase==='active';
+    if(op==='loot')return ctx.mode==='turn'&&(phase==='idle'||ctx.actionRef!==null);
+    return (op==='summon'||op==='leave'||op==='strike')&&ctx.mode==='turn'&&ctx.actionRef!==null;
+  }
+  prepareOriginalBoboAttack(ctx:GrowthNativeContext){
+    if(RoomRuntime.prototype.prepareOriginalBoboAttack!==this.prepareOriginalBoboAttack||
+      this.ac.attackPreview!==AntiCheatRoom.prototype.attackPreview||
+      this.ac.commitAttackOf!==AntiCheatRoom.prototype.commitAttackOf)return null;
+    const actor=ctx.ownerId,member=this.members.get(actor),tick=this.state.meta.tick,ac=this.ac;
+    let committed=false;
+    const current=(p:'active'|'idle')=>!committed&&member!==undefined&&this.members.get(actor)===member&&
+      this.ac===ac&&this.state.meta.tick===tick&&this.isActualOriginalBoboWorldPermit(ctx.world,ctx.raw,ctx,'strike',p);
+    if(!current('active'))return null;
+    const preview=ac.attackPreview(actor,tick,0);
+    if(preview.violation)this.pendingViolations.push(preview.violation);
+    if(!preview.allowed||!current('active'))return null;
+    return Object.freeze({current,publish:()=>{
+      if(!current('idle')||!ac.commitAttackOf(actor,tick))return false;
+      committed=true;return true;
+    }});
+  }
   hasActualOriginalOwn711RoomConstruction(world:object,db:SqliteDb):boolean{
     return this.#originalOwn711Constructed===true&&isNativeWorld(world)&&hasExactNativeWorldPrototype(world)&&this.worldSaveHost===world&&this.db===db&&this.isOriginalOwn711Room();
   }
@@ -6517,7 +6570,8 @@ export class RoomRuntime {
       if(!p||!seat||seat.writer!==p.writer||!this.pinOriginalOwn711HotBag(actor)||!seat.current('idle'))return false;
       this.projectAllPlayers();
       const slot=readOriginalOwn711SlotImage(p.raw,actor);
-      return !!slot&&this.playerState(actor)?.weaponId===slot.itemId&&seat.current('idle');
+      const gear=this.readOriginalOwn711BoboGear(p.raw,actor,false);
+      return gear!==null&&!!slot&&this.playerState(actor)?.weaponId===(gear?.weapon||slot.itemId)&&seat.current('idle');
     }catch{return false;}
   }
   /** Actual committed own gear projection while the exact accepted ACT is
@@ -6545,8 +6599,9 @@ export class RoomRuntime {
         generation=this.memberGens.get(actor),body=p?.world.physics.bodies.get(actor),v=p?.world.vitalsOf(actor),
         bag=readOriginalOwn711CanonicalBag(this,actor,'idle'),slot=p&&readOriginalOwn711SlotImage(p.raw,actor),
         counts=this.itemCounts.get(actor),player=this.playerState(actor),profiles=p?.world.exportPlayerSnapshots(),profile=profiles?.[0],
-        growth=!!p&&!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',false);
-      if(!p||!member||member.role!==RoomRole.OWNER||!generation||this.ordinaryStarterReads.get(member)?.generation!==generation||
+        gear=p&&this.readOriginalOwn711BoboGear(p.raw,actor,false),
+        growth=!!p&&(!!gear||!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',false));
+      if(!p||gear===null||!member||member.role!==RoomRole.OWNER||!generation||this.ordinaryStarterReads.get(member)?.generation!==generation||
         this.ordinaryStarterReads.get(member)?.uncertain||!body||body.id!==actor||!v||v.downed||
         (growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||
         !Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||
@@ -6555,11 +6610,12 @@ export class RoomRuntime {
         p.world.fluid.amountAt(Math.floor(body.x),Math.floor(body.y))!==0||p.world.physics.groundZAt(body.x,body.y)!==0||
         p.world.physics.isBlockedAt(body.x,body.y,RADIUS_PLAYER)||!bag||!slot||bag.count!==slot.count||!counts||
         this.inventoryTotals.get(actor)!==bag.total||[...counts].filter(([,n])=>n>0).length!==bag.counts.size||
-        [...bag.counts].some(([id,n])=>counts.get(id)!==n)||!player||player.weaponId!==slot.itemId||
+        [...bag.counts].some(([id,n])=>counts.get(id)!==n)||!player||player.weaponId!==(gear?.weapon||slot.itemId)||
         profiles?.length!==1||!profile||profile.userId!==actor||profile.hp!==v.hp||
         !Number.isSafeInteger(profile.exp)||profile.exp<0||!Number.isSafeInteger(profile.level)||profile.level<1||profile.level>MAX_LEVEL||
         JSON.stringify(profile.talent??[])!==JSON.stringify(Object.keys(setLevel(createProgress(actor),profile.level).talentFlags).sort())||
-        profile.equipment?.length!==0||v.maxHp!==statsAtLevel(profile.level).maxHp||this.questUnread.has(actor)||
+        JSON.stringify(profile.equipment)!==JSON.stringify(gear?.armor?[gear.armor]:[])||
+        v.maxHp!==(gear?boboEconMaxHp(profile.level,gear):statsAtLevel(profile.level).maxHp)||this.questUnread.has(actor)||
         this.mainlineCompletedFor(actor)!==0||storyWitnessOf(this.id,actor,this.state).length!==0||
         Object.keys(npcTalkQuestCodesOf(this.id,actor,this.state)).length!==0)return false;
       return this.readOriginalOwn711LifecycleStage(p,actor,bag,'idle')!==null&&
@@ -6577,11 +6633,16 @@ export class RoomRuntime {
       const users=raw.all('SELECT * FROM main.users LIMIT 2',[]),players=raw.all('SELECT * FROM main.room_players LIMIT 2',[]),
         rooms=raw.all('SELECT id,owner_id,status,world_tick FROM main.rooms LIMIT 2',[]),
         gear=raw.all('SELECT * FROM main.player_equipment_state LIMIT 2',[]);
-      const u=users[0],r=players[0],room=rooms[0],e=gear[0],slot=readOriginalOwn711SlotImage(raw,actor);
-      if(users.length!==1||players.length!==1||rooms.length!==1||gear.length!==1||!u||!r||!room||!e||!slot||
+      const u=users[0],r=players[0],room=rooms[0],e=gear[0],slot=readOriginalOwn711SlotImage(raw,actor),
+        active=readOriginalNodeSqliteNativeTransactionActive(raw);
+      if(typeof active!=='boolean')return null;
+      const terminal=isOriginalOwn711TerminalRaw(raw,actor,active),bobo=readOriginalMeadowBoboGrowthIdentity(raw,actor,terminal?'terminal':'live',active),
+        actualGear=bobo?readBoboEconGear(raw,actor,bobo.installation):undefined,
+        equipment=Object.freeze(actualGear?.armor?[actualGear.armor]:[]);
+      if(actualGear===null||users.length!==1||players.length!==1||rooms.length!==1||gear.length!==1||!u||!r||!room||!e||!slot||
          u.id!==actor||r.room_id!=='play'||r.user_id!==actor||r.role!==RoomRole.OWNER||
          room.id!=='play'||room.owner_id!==actor||room.status!==RoomStatus.OPEN||
-         e.user_id!==actor||e.equipment_json!==JSON.stringify({$v:1,data:{equipment:[]}})||
+         e.user_id!==actor||e.equipment_json!==JSON.stringify({$v:1,data:{equipment}})||
          !Number.isSafeInteger(e.saved_at)||Number(e.saved_at)<0||
          !Number.isSafeInteger(r.joined_at)||Number(r.joined_at)<0||
          !Number.isSafeInteger(r.last_seen_at)||Number(r.last_seen_at)<Number(r.joined_at)||
@@ -6591,7 +6652,7 @@ export class RoomRuntime {
          !Number.isSafeInteger(u.exp)||Number(u.exp)<0||!Number.isSafeInteger(u.hp)||Number(u.hp)<=0||
          !Number.isSafeInteger(u.dir)||Number(u.dir)<0||Number(u.dir)>3||
          u.talent_json!==JSON.stringify(Object.keys(setLevel(createProgress(actor),Number(u.level)).talentFlags).sort())||
-         u.max_hp!==statsAtLevel(Number(u.level)).maxHp||Number(u.hp)>Number(u.max_hp)||
+         u.max_hp!==(actualGear?boboEconMaxHp(Number(u.level),actualGear):statsAtLevel(Number(u.level)).maxHp)||Number(u.hp)>Number(u.max_hp)||
          u.weapon_id!==null||u.ai_weapon_recipe_hash!==null||u.carrying_entity_id!==null||u.state_flag!==0||u.home_room_id!==null||
          (u.held_item_id!==null&&u.held_item_id!==0)||
          !(r.snapshot_blob instanceof Uint8Array))return null;
@@ -6599,26 +6660,26 @@ export class RoomRuntime {
       if((ledger.kind!=='canonical-empty'&&ledger.kind!=='canonical-positive')||!ledger.ledger||
          ledger.ledger.counts.size>PLAYER_LEDGER_ITEM_MAX||ledger.ledger.counts.get(711)!==slot.count&&
          (ledger.ledger.counts.has(711)||slot.count!==0))return null;
-      const active=readOriginalNodeSqliteNativeTransactionActive(raw);
-      if(typeof active!=='boolean'||this.readOriginalOwn711LifecycleStage(p,actor,ledger.ledger,
+      if(this.readOriginalOwn711LifecycleStage(p,actor,ledger.ledger,
          active?'active':'idle',true)===null)return null;
       const growth=readOriginalFirstHuntGrowthIdentity(raw,actor,'terminal',active)??
         readOriginalFirstHuntGrowthIdentity(raw,actor,'live',active);
-      const precise=growth?readGrowthEconTerminalHp(raw,actor,growth.installation,p.world.frame):null;
-      if(growth&&(!precise||!Number.isFinite(precise.hp)||precise.hp<1||precise.maxHp!==u.max_hp||
+      const precise=bobo?readBoboEconTerminalHp(raw,actor,bobo.installation,p.world.frame):
+        growth?readGrowthEconTerminalHp(raw,actor,growth.installation,p.world.frame):null;
+      if((growth||bobo)&&(!precise||!Number.isFinite(precise.hp)||precise.hp<1||precise.maxHp!==u.max_hp||
          precise.hp>precise.maxHp||Math.trunc(precise.hp)!==u.hp))return null;
-      const hp=precise?.hp??Number(u.hp);
+      const hp=precise?.hp??Number(u.hp),weapon=actualGear?.weapon||slot.itemId;
       const packet=decodePacket(r.snapshot_blob),own=packet.upserts.filter(v=>v.kind===EntityKind.PLAYER);
       if(packet.op!==PacketOp.FULL||packet.bytesConsumed!==r.snapshot_blob.byteLength||packet.tick!==room.world_tick||
          own.length!==1||own[0]?.id!==actor||own[0].fields.x!==dequantizePos(quantizePos(Number(u.pos_x)))||
          own[0].fields.y!==dequantizePos(quantizePos(Number(u.pos_y)))||own[0].fields.z!==0||
-         own[0].fields.hp!==(growth?Math.round(hp):u.hp)||own[0].fields.maxHp!==u.max_hp||own[0].fields.level!==u.level||own[0].fields.weaponId!==slot.itemId||
+         own[0].fields.hp!==((growth||bobo)?Math.round(hp):u.hp)||own[0].fields.maxHp!==u.max_hp||own[0].fields.level!==u.level||own[0].fields.weaponId!==weapon||
          own[0].fields.heldItemId!==0||
          own[0].fields.dir!==u.dir)return null;
-      const digest=createHash('sha256').update(JSON.stringify([u,room,e,{...r,snapshot_blob:Buffer.from(r.snapshot_blob).toString('hex')},...(growth?[precise!.word]:[])])).digest('hex');
+      const digest=createHash('sha256').update(JSON.stringify([u,room,e,{...r,snapshot_blob:Buffer.from(r.snapshot_blob).toString('hex')},...((growth||bobo)?[precise!.word]:[])])).digest('hex');
       return Object.freeze({digest,tick:Number(room.world_tick),joined:Number(r.joined_at),seen:Number(r.last_seen_at),
         x:Number(u.pos_x),y:Number(u.pos_y),level:Number(u.level),exp:Number(u.exp),hp,maxHp:Number(u.max_hp),
-        dir:Number(u.dir),weapon:slot.itemId,talent:Object.freeze(Object.keys(setLevel(createProgress(actor),Number(u.level)).talentFlags).sort()),
+        dir:Number(u.dir),weapon,equipment,talent:Object.freeze(Object.keys(setLevel(createProgress(actor),Number(u.level)).talentFlags).sort()),
         counts:new Map(ledger.ledger.counts),total:ledger.ledger.total});
     }catch{return null;}
   }
@@ -6644,7 +6705,7 @@ export class RoomRuntime {
          physics.groundZAt(body.x,body.y)!==0||physics.isBlockedAt(body.x,body.y,body.radius)||
          v.hp!==r.hp||v.maxHp!==r.maxHp||pr.length!==1||pr[0]?.userId!==actor||pr[0].level!==r.level||pr[0].exp!==r.exp||
          pr[0].hp!==r.hp||pr[0].x!==r.x||pr[0].y!==r.y||pr[0].z!==0||
-         pr[0].equipment?.length!==0||JSON.stringify(pr[0].talent??[])!==JSON.stringify(r.talent)||
+         JSON.stringify(pr[0].equipment)!==JSON.stringify(r.equipment)||JSON.stringify(pr[0].talent??[])!==JSON.stringify(r.talent)||
          !m||this.inventoryTotals.get(actor)!==r.total||
          [...m].filter(([,n])=>n>0).length!==r.counts.size||
          [...r.counts].some(([id,n])=>m.get(id)!==n))return false;
@@ -6662,10 +6723,11 @@ export class RoomRuntime {
       if(!p||!ownsOriginalOwn711FileRoot(token,p.raw,'capture'))return false;
       const hot=this.pinOriginalOwn711TerminalHotBag(actor,token),v=p.world.vitalsOf(actor),
         profile=p.world.exportPlayerSnapshots()[0],before=p.raw.get('SELECT * FROM main.users WHERE id=?',[actor]),
-        growth=!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
-      if(!hot||!v||v.downed||!profile||profile.userId!==actor||profile.hp!==v.hp||
+        gear=this.readOriginalOwn711BoboGear(p.raw,actor,true),
+        growth=!!gear||!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
+      if(gear===null||!hot||!v||v.downed||!profile||profile.userId!==actor||profile.hp!==v.hp||
          (growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||
-         !Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||v.maxHp!==statsAtLevel(profile.level).maxHp||!before||before.id!==actor||
+         !Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||v.maxHp!==(gear?boboEconMaxHp(profile.level,gear):statsAtLevel(profile.level).maxHp)||!before||before.id!==actor||
          !Number.isSafeInteger(before.max_hp)||Number(before.max_hp)<=0||!hot.current('active'))return false;
       if(before.max_hp!==v.maxHp&&p.raw.run('UPDATE main.users SET max_hp=? WHERE id=? AND max_hp=?',
           [v.maxHp,actor,before.max_hp as number]).changes!==1)return false;
@@ -6683,8 +6745,9 @@ export class RoomRuntime {
       if(!p||!member||member.connected||!Number.isSafeInteger(nowMs)||nowMs<0||
           !ownsOriginalOwn711FileRoot(token,p.raw,'capture')||!this.pinOriginalOwn711TerminalHotBag(actor,token)||
           !Number.isSafeInteger(this.state.meta.tick)||this.state.meta.tick<0||this.state.meta.tick>0xffffffff)return null;
-      const body=p.world.physics.bodies.get(actor),v=p.world.vitalsOf(actor),growth=!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
-      if(!body||body.id!==actor||!v||v.downed||(growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||body.state!=='NORMAL'||body.carriedBy!==null||body.carrying!==null||
+      const body=p.world.physics.bodies.get(actor),v=p.world.vitalsOf(actor),gear=this.readOriginalOwn711BoboGear(p.raw,actor,true),
+        growth=!!gear||!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
+      if(gear===null||!body||body.id!==actor||!v||v.downed||(growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||body.state!=='NORMAL'||body.carriedBy!==null||body.carrying!==null||
           body.z!==0||body.vz!==0||body.radius!==RADIUS_PLAYER||![body.x,body.y].every(Number.isFinite)||
           !p.world.fluid.inBounds(Math.floor(body.x),Math.floor(body.y))||p.world.fluid.amountAt(Math.floor(body.x),Math.floor(body.y))!==0||
           p.world.physics.groundZAt(body.x,body.y)!==0||p.world.physics.isBlockedAt(body.x,body.y,body.radius))return null;
@@ -6692,7 +6755,7 @@ export class RoomRuntime {
       if(!slot||!player||!hot||slot.count!==(hot.counts.get(711)??0)||
           readOriginalOwn711TerminalSlotSection(p.db,p.raw,actor,token,'capture',p.writer)===null)return null;
       this.projectAllPlayers();
-      player.weaponId=slot.itemId; // exact true local native offline projection, not legacy wearing
+      player.weaponId=gear?.weapon||slot.itemId; // selected actual native equipment, not legacy wearing
       const snapshot=this.snapshotFor(actor);
       if(snapshot.byteLength===0||!ownsOriginalOwn711FileRoot(token,p.raw,'capture')||
           p.raw.run('UPDATE main.rooms SET world_tick=? WHERE id=? AND owner_id=?',[this.state.meta.tick,'play',actor]).changes!==1||

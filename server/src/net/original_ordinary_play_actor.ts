@@ -3,7 +3,7 @@
  * derived from any game payload. */
 import { RoomRuntime,type MemberSession,type ActionPayload } from './room.ts';
 import { createHash,randomBytes } from 'node:crypto';
-import { ORIGINAL_OWN_711_FILE_EDITION,matchesOriginalOwn711WriterBinding,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,readOriginalOwn711MechanicsMode,readOriginalFirstHuntGrowthIdentity,type SqlConnection } from '../db/driver.sqlite.ts';
+import { ORIGINAL_OWN_711_FILE_EDITION,matchesOriginalOwn711WriterBinding,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,readOriginalOwn711MechanicsMode,readOriginalFirstHuntGrowthIdentity,readOriginalMeadowBoboGrowthIdentity,type SqlConnection } from '../db/driver.sqlite.ts';
 import { applyOriginalOwn711Mainhand,checkOriginalOwn711Mainhand } from './original_ordinary_wooden_sword_action.ts';
 import { readOriginalOwn711MainhandView,readOriginalOwn711CanonicalBag,readOriginalOwn711SlotImage,pinOriginalOwn711SeatedSlot } from './original_ordinary_wooden_sword_slot.ts';
 import { prepareOriginalOwn711InitialAssetCheckpoint,prepareOriginalOwn711StarterAssetCheckpoint,
@@ -35,6 +35,8 @@ import type { Duplex } from 'node:stream';
 import type { GrowthActorTurn,GrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
 import { readOriginalFirstHuntBridge,type OriginalFirstHuntBridge } from './original_ordinary_first_hunt_actor.ts';
 import { FIRST_HUNT_EDITION } from '../../../shared/types/v1_original_first_hunt_growth.ts';
+import { MEADOW_BOBO_EDITION } from '../../../shared/types/v1_original_meadow_bobo.ts';
+import { readOriginalMeadowBoboBridge,type OriginalMeadowBoboBridge } from './original_ordinary_meadow_bobo_actor.ts';
 
 export const ORIGINAL_ORDINARY_PLAY_PAGE='/play-native';
 export const ORIGINAL_ORDINARY_PLAY_TLS_PATH='/play-native/original';
@@ -104,7 +106,7 @@ export function originalOwn711CustodyDigest(c:LocalCharacterCustody):string{
  * new listener and never a structure supplied to the ordinary actor. */
 export type PreparedOriginalOwn711Transport=Readonly<{edition:typeof ORIGINAL_OWN_711_MAINHAND}>;
 const own711PreparedPorts=new WeakMap<PreparedOriginalOwn711Transport,Readonly<{
-  accounts:LocalAccountAuthenticator;http:LocalAccountHttpController;port:ReturnType<typeof chooseOwnedDirectPlayTransport>;growth?:true;path?:string
+  accounts:LocalAccountAuthenticator;http:LocalAccountHttpController;port:ReturnType<typeof chooseOwnedDirectPlayTransport>;growth?:true;bobo?:true;path?:string
 }>>();
 export function prepareOriginalOwn711Transport(accounts:LocalAccountAuthenticator,http:LocalAccountHttpController):PreparedOriginalOwn711Transport{
   if(!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(http,accounts))
@@ -119,6 +121,14 @@ export function prepareOriginalFirstHuntTransport(accounts:LocalAccountAuthentic
   const port=chooseOwnedDirectPlayTransport({origin:accounts.origin,path},accounts,http);
   const p=Object.freeze({edition:ORIGINAL_OWN_711_MAINHAND});
   own711PreparedPorts.set(p,Object.freeze({accounts,http,port,growth:true,path}));return p;
+}
+export function prepareOriginalMeadowBoboTransport(accounts:LocalAccountAuthenticator,http:LocalAccountHttpController,path:string):PreparedOriginalOwn711Transport{
+  if(!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(http,accounts)||
+    /^\/v1\/meadow-bobo\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}\/socket$/.exec(path)?.[0]!==path)
+    throw Error('Explicit original Meadow Bobo native route required');
+  const port=chooseOwnedDirectPlayTransport({origin:accounts.origin,path},accounts,http);
+  const p=Object.freeze({edition:ORIGINAL_OWN_711_MAINHAND});
+  own711PreparedPorts.set(p,Object.freeze({accounts,http,port,bobo:true,path}));return p;
 }
 type Scoped=Readonly<{room:RoomRuntime;actor:string;action:string;view:ActorRead}>;
 const actionRead=new WeakMap<object,Scoped>(),pendingSeatRead=new WeakMap<RoomRuntime,Readonly<{actor:string;view:ActorRead}>>();
@@ -167,7 +177,7 @@ export function selectAuthenticOriginalOrdinaryPlay(room:RoomRuntime,accounts:Lo
 export function selectAuthenticOriginalOwn711Play(room:RoomRuntime,accounts:LocalAccountAuthenticator,
     http:LocalAccountHttpController,prepared:PreparedOriginalOwn711Transport){
   const p=own711PreparedPorts.get(prepared);
-  if(!p||p.growth||p.accounts!==accounts||p.http!==http)throw Error('Original 711 actual transport preparation unavailable');
+  if(!p||p.growth||p.bobo||p.accounts!==accounts||p.http!==http)throw Error('Original 711 actual transport preparation unavailable');
   own711PreparedPorts.delete(prepared);
   return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port);
 }
@@ -177,11 +187,22 @@ export function selectAuthenticOriginalFirstHuntPlay(room:RoomRuntime,accounts:L
   if(!p?.growth||!p.path||p.accounts!==accounts||p.http!==http||!native)
     throw Error('Actual selected original first-hunt transport required');
   own711PreparedPorts.delete(prepared);
-  return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port,{route:p.path,native});
+  return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port,{route:p.path,native,edition:FIRST_HUNT_EDITION});
 }
+export function selectAuthenticOriginalMeadowBoboPlay(room:RoomRuntime,accounts:LocalAccountAuthenticator,
+    http:LocalAccountHttpController,prepared:PreparedOriginalOwn711Transport,bridge:OriginalMeadowBoboBridge){
+  const p=own711PreparedPorts.get(prepared),native=readOriginalMeadowBoboBridge(bridge,room);
+  if(!p?.bobo||p.growth||!p.path||p.accounts!==accounts||p.http!==http||!native)
+    throw Error('Actual selected original Meadow Bobo transport required');
+  own711PreparedPorts.delete(prepared);
+  return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port,{route:p.path,native,edition:MEADOW_BOBO_EDITION});
+}
+type OrdinaryExtension=
+  Readonly<{route:string;edition:typeof FIRST_HUNT_EDITION;native:NonNullable<ReturnType<typeof readOriginalFirstHuntBridge>>}>|
+  Readonly<{route:string;edition:typeof MEADOW_BOBO_EDITION;native:NonNullable<ReturnType<typeof readOriginalMeadowBoboBridge>>}>;
 function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccountAuthenticator,
     http:LocalAccountHttpController,use?:SelectedOrdinaryGameUse,own711Port?:ReturnType<typeof chooseOwnedDirectPlayTransport>,
-    growth?:Readonly<{route:string;native:NonNullable<ReturnType<typeof readOriginalFirstHuntBridge>>}>){
+    growth?:OrdinaryExtension){
   if(!(room instanceof RoomRuntime)||mountedOwnerAdapters.has(room)||!isOriginalLocalAccountAuthenticator(accounts)||
        !isLocalAccountControllerOf(http,accounts))throw Error('Original ordinary selection requires its real mounted account service');
   const mounted=originalOrdinaryPlayWriterRoom(room),claimed=pinOriginalOrdinaryPlayMountedWriter(room);
@@ -194,9 +215,11 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     throw Error('Original owned ordinary file/room cannot accept selected direct transport');
   const root=mounted,writer=claimed;
   const assetMode=selected711?readOriginalOwn711NativeAssetMode(root.raw,writer.ownerId,'live',false):null;
-  if(selected711&&assetMode===null||(assetMode==='original-first-hunt-growth-v1')!==(growth!==undefined))
+  const bobo=growth?.edition===MEADOW_BOBO_EDITION;
+  if(selected711&&assetMode===null||(assetMode==='original-first-hunt-growth-v1')!==(growth?.edition===FIRST_HUNT_EDITION)||
+     (assetMode==='original-meadow-bobo-v1')!==bobo)
     throw Error('Original 711 native mode and actual transport disagree');
-  const acquisition=assetMode==='original-acquisition-v1'||assetMode==='original-first-hunt-growth-v1';
+  const acquisition=assetMode==='original-acquisition-v1'||assetMode==='original-first-hunt-growth-v1'||assetMode==='original-meadow-bobo-v1';
   const port=own711Port??chooseOwnedDirectPlayTransport({origin:accounts.origin,path:ORIGINAL_ORDINARY_PLAY_TLS_PATH},accounts,http);
   const configured:SelectedOrdinaryGameUse|undefined=use?Object.freeze({...use}):undefined;
   const byPhysical=new WeakMap<TLSSocket,Accepted>();
@@ -445,7 +468,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     const samePhysical=(phase:Phase)=>{
       if(!lane||(!busy&&!readOnly)||r.own711!==o||r.seat!==seat||o.epoch!==epoch||
          !local(r)||!seat.current(phase)||!writer.current(root.raw,phase)||
-         !readOriginalFirstHuntGrowthIdentity(root.raw,r.owner,'live',phase==='active'))return false;
+         !(bobo?readOriginalMeadowBoboGrowthIdentity:readOriginalFirstHuntGrowthIdentity)(root.raw,r.owner,'live',phase==='active'))return false;
       const ob=accounts.inspectSession(r.session),cust=ob?.session==='authenticated'&&accounts.readCharacterCustody(writer.identityScope,ob.principal);
       return !!cust&&!!ob&&ob.session==='authenticated'&&samePrincipal(ob.principal,r.observation.principal)&&
         ob.loginGeneration===r.observation.loginGeneration&&ob.entitlementRevision===r.observation.entitlementRevision&&
@@ -537,7 +560,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
         contentClaim:'v1-unverified',resumed:result.resumed===true,collision:room.terrainCollisionOn()===true,
         ...(r.own711?{own711Mainhand:{edition:ORIGINAL_OWN_711_MAINHAND,epoch:r.own711.epoch}}:{}),
         ...(r.own711?.acquisition?{own711Acquire:{edition:ORIGINAL_OWN_711_MAINHAND,epoch:r.own711.epoch}}:{}),
-        ...(growth&&r.own711?{firstHunt:{edition:FIRST_HUNT_EDITION,epoch:r.own711.epoch}}:{})});
+        ...(growth&&r.own711?{firstHunt:{edition:growth.edition,epoch:r.own711.epoch}}:{})});
       // No sword capability is emitted by this base actor consumer. Do not
       // emit a partial known-unavailable WELCOME for a missing native view.
       if(first.byteLength===0||!inventory||!loadOwnTerrain(r)||r.terrainPending.length===0||
@@ -635,6 +658,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     // Runtime validators above verify this actual JSON-parsed immutable object,
     // never a replacement payload with coordinates, IDs, bonus or a second op.
     if(gear||basic||acq){
+      if(growth?.edition===MEADOW_BOBO_EDITION&&!growth.native.ownsOriginalWoodControls())return;
       const c=Object.freeze(msg) as unknown as Own711Request;
       if(o.pending||o.requests.has(c.ref))return;
       if(o.requests.size>=2048){
