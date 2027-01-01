@@ -124,7 +124,7 @@
 
 ## R2-QUE-02
 
-> 执行中：creek_chapter_x_0101｜原 D2 实操/撤单边界与同件真签收；限 @5｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
+> 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_chapter_x_0101`。原 D2 独立同件取/盖章/签收，U 实际可首供水前确查，未用同件可在原 P 退回；仅 @5，不替旧撤权或双人。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
 > [QUE-02](R2-TASK-BOARD.md#r2-que-02) 的 U 取回之后查[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。区分刚退回、同号已退和结果未明。真实撤权与完整工作记录仍待接入。
 
@@ -154,7 +154,7 @@
 
 ## R2-QUE-03
 
-> 执行中：creek_chapter_x_0101｜本人溪湾三路线择一、实际首水与章末原据；creek_terrain_x_0101｜真现场与工料水务｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
+> 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_chapter_x_0101`、`creek_terrain_x_0101`。本人 F/I、D1/D2/D3 三路线择一、真实首水 V5/FLV1、真实河狸原站逐次持久、原苗圃本人见证及章末；不借旧档或他人原据。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
 原 D1 退料和安装按[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)执行。先用两石走退回、重领与旧号重试，再用绳扎核一次供水。集中联验时须记录订单、库存和水场三处的前后结果。
 
@@ -582,7 +582,7 @@
 
 ## R2-QUE-07
 
-> 执行中：creek_chapter_x_0101｜同本人同访次章账与原据，不替换普通房旧读口｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
+> 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_chapter_x_0101`。@5 同本人同访次章节原据、真实唯一事务及未知回查，未替换普通旧读口。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
 > 执行中：`sol_quest_1223`｜[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 原出工对账、[#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 原 D1/D3 同访实工证据，以及 [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已合。#854 只限显式选用的新专库：两名不同本人分别同意并完成本访原 D1 滤板、D3 岸工，另一名有权玩家先做的原最低供水另核；两笔原工证和既有 C1 合记同根。取消只解工单，不重扣；每人仍按 [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 到原下游水尺签自己的见证。无通行、新奖励或普通组队；未装库、启用或运行。
 >
