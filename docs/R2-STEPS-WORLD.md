@@ -268,7 +268,7 @@
 
 ## R2-WLD-05
 
-> 执行中：wind_native_x_0101｜绯樱原 W8 图与真两岗，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_native_x_0101｜回页原公厅/继电工位，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。[实际六路](R2-TASK-BOARD.md#当前六路认领)；未运行、不启用跨区交通。
+> 已交件：archive_native_x_0101｜回页原公厅/继电工位 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 图、两名原生成年居民五分岗及原步行/休息回路 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`（16:33:18（UTC+8））。各自源码已合、待验；[实际六路](R2-TASK-BOARD.md#当前六路认领)，未运行、不启用跨区交通。
 
 > **12-29 13:08（UTC+8）｜执行中：`sol_world_1229`｜实际基线 `5b7bf681`。** 已合 #1221 原 W0 撤权退回方向保护；K0 旧地图和原脚未发现可明确纠错。转独立复核夜窑 #503 首件的真实原路、脚位与物料。 仅源码，不勾卡。
 
@@ -368,7 +368,7 @@
 
 ## R2-WLD-06
 
-> 执行中：wind_native_x_0101、sugar_native_x_0101｜各自独立原玩法场景，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_native_x_0101｜回页 64² 原生 / 64×40 逻辑图及 16 原页，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地仅地方链，未运行。
+> 本批已交件并合入、待验：archive_native_x_0101｜回页 64²/16 原页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 80²/25 页、原站脚与岩栅 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐两尺、四株麦、原两磨/炉/三处真箱槽及遮雨/干封本地场景 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地仍只地方链，未运行，本批认领释放。
 
 > **01-01 14:07:32（UTC+8）｜[#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337) `c591af66` 实际主干｜源码已合、待验：`bookmark_site_x_0101`｜R2-WLD-06 归灯 #522(26,17) 原脚(25,16)、西门 #516(3,11) 原脚(4,12) 本人真实干脚与现时原地标证明｜14:00 实际认领，基线 `e1df497d`。** 不改原地图，不证明实际亮灯、出门或到达他区，未测试。
 
