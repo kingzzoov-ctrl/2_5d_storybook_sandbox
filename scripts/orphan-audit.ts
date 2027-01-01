@@ -28,7 +28,7 @@
  * ## 判据(只查最危险的一类,避免噪音)
  *
  * **L2 测试专用**:模块有 `export`,但除自身外**只有 `tests/**` 引用**,
- * `server/src` 与 `client/src` 内零引用。
+ * `server/src`、`client/src`、`shared` 与真实 CLI 静态消费源中零引用。
  * ⇒ 实现存在、测试绿、生产永不执行。
  *
  * 不查「导出符号零调用」那一档 —— 假阳性太多(工具函数、未来 API),
@@ -52,7 +52,7 @@ import { join, relative, sep, dirname, resolve } from 'node:path';
  * 起因实测:7 个判据里只有 1 个的跳过列表含 `_probe_sandbox/`,
  * 其余 6 个会走进队友的整仓副本,把 HEAD 的问题报成"本轮新增"(BOM 假红 3 个)。
  * ⇒ 判据:凡**仓库的副本**,对它的结论**不是关于本仓的结论**。 */
-import { shouldSkipDirAtDepth } from './scan-scope.ts';
+import { shouldSkipDirAtDepth, STATIC_CLI_IMPORT_ROOTS } from './scan-scope.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const STRICT = process.argv.includes('--strict');
@@ -196,7 +196,7 @@ export const ORPHAN_KNOWN = new Map<string, string>([
   ['shared/types/events.ts', '契约先行(D-19 第 2 条 / RULINGS-DRAFT EVENT-BUS U6):29 种事件名的命名空间 SSoT。属 gate-only 家族:判据反向扫生产文本防过期(WS-FND-66 第 7 组);生产侧事件名仍是扁平字符串 ⇒ **等编排层接线**,不是缺文件。措辞与 `verify.ts` 的 UNREACHABLE_EXEMPT 同条一致(2026-11-17 登记)。'],
   ['shared/constants/cooking.ts', '契约先行(D-19 第 2 条):FOOD_PARAM_SLOTS 中性值表(刻意不含平衡数字,只留待平衡注记)。属 gate-only 家族:判据真消费(WS-FND-66),生产侧由 `shared/types/cooking.ts` 的合并函数间接消费 ⇒ **不是欠账**。措辞与 `verify.ts` 的 UNREACHABLE_EXEMPT 同条一致(2026-11-17 登记)。'],
   ['server/src/net/room.colyseus.ts', 'colyseus 入口家族:Colyseus 房间,由 server 装配层(`server/src/index.ts` 的 `createHost`/`assemble`)实例化,**不靠相对 import 引用** ⇒ 本扫描器按构造判它孤儿。同一文件在可达性侧是 `verify.ts` 的 `PROD_ENTRIES` 第 3 项(口径:从入口做 import 闭包)⇒ 两侧结论都对但含义不同,见上方跨门禁注释。接入条件:**不接** —— 给它加一个相对 importer 才是缺陷(把入口塞进闭包 = 假可达)。'],
-  ['server/src/gm/gm_server.ts', '死文件(无任何生产 importer):GM 配置页的本机 HTTP 服务(`startGmServer`),只被 `scripts/play.ts` 的第 66 行 import、第 283 行调用(试玩脚本用它起 GM 页),`server/src/**` 与 `client/src/**` 都不引用。**用户未裁决删留**,本轮只登记不删。接入条件:服务端装配层(`server/src/index.ts`)要把它挂进正式启动流程时才算「接线」;删除条件:**需要用户点头**,且删之前必须同步改 `scripts/play.ts`(否则试玩脚本直接崩),并连带处理只服务于它的 `server/src/gm/gm_page.ts`。'],
+  // 2027-01-01:GM 服务由真实 play CLI 静态引用，故摘原零引用登记；保留文件、调用与权限原样。
   // 2026-12-25 如实登记:以下 34 条没有生产 importer,是欠账,不是放行结论;接还是删未裁决。另有 2 个 `alchemy/` 文件故意不登记(`WS-FND-08` 不许它们进不可达白名单),继续按未登记报红。
   ['client/src/three/r2_creek_journal_traveller_controls.ts', '溪湾手记面板与署名台的本机挂载。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-840;12-16 aac8f96 引入。尚未接默认入口,接还是删未裁决。'],
   ['client/src/three/r2_dawn_creek_layered_scene.ts', '晨溪分层场景拼装。生产侧没有 importer,测试或脚本引用 3 处,含 WS-FND-787;12-16 b10a452 引入。尚未接默认入口,接还是删未裁决。'],
@@ -379,6 +379,35 @@ function resolvedImports(r: string): Set<string> {
   }
   return found;
 }
+
+/* 只沿两个真实 CLI 的相对导入取 scripts 消费源；目标仍是原生产目录。
+ * 既有生产文件文本已载入，新增只读实际可达的脚本。合成审计树不必含 CLI；完整仓库缺入口由 verify 拒绝。
+ * 不 import/执行任何 CLI，也不把 scripts 目录全扫进去。 */
+const cliImporters: string[] = [];
+const prodPaths = new Set(prodFiles);
+const cliSeen = new Set<string>();
+const cliScopeErrors = new Set<string>();
+const cliStack = STATIC_CLI_IMPORT_ROOTS.map((rel) => resolve(ROOT, rel));
+while (cliStack.length > 0) {
+  const abs = cliStack.pop()!;
+  if (cliSeen.has(abs)) continue;
+  cliSeen.add(abs);
+  const rel = relOf(abs);
+  const script = rel.startsWith('scripts/') && rel.endsWith('.ts')
+    && rel.split('/').slice(0, -1).every((part, depth) => !shouldSkipDirAtDepth(part, depth));
+  if (!existsSync(abs) || !statSync(abs).isFile()) continue;
+  if (!prodPaths.has(abs) && !script) {
+    cliScopeErrors.add(rel);
+    continue;
+  }
+  if (script) {
+    cliImporters.push(abs);
+    text.set(rel, readFileSync(abs, 'utf8'));
+  }
+  for (const dep of resolvedImports(rel)) if (!cliSeen.has(dep)) cliStack.push(dep);
+}
+cliImporters.sort();
+const prodImporters = [...prodFiles, ...cliImporters];
 
 function referencedBy(target: string, froms: string[], self: string): string[] {
   const tAbs = resolve(ROOT, target);
@@ -566,11 +595,18 @@ function referencedBy(target: string, froms: string[], self: string): string[] {
  */
 const found: { file: string; tests: string[]; lines: number }[] = [];
 const dead: { file: string; lines: number }[] = [];
+/* 从真实代码引用计算额外消费证据，绝不把登记或入口名单本身当引用。 */
+const cliOnlyRefs: { file: string; consumers: string[] }[] = [];
 for (const f of prodFiles) {
   const r = relOf(f);
   const src = text.get(r) ?? '';
   if (!/^export /m.test(src)) continue;
   if (referencedBy(f, prodFiles, r).length > 0) continue;
+  const byCli = referencedBy(f, cliImporters, r);
+  if (byCli.length > 0) {
+    cliOnlyRefs.push({ file: r, consumers: byCli.sort() });
+    continue;
+  }
   const byTest = referencedBy(f, testFiles, r);
   if (byTest.length === 0) {
     dead.push({ file: r, lines: src.split('\n').length });
@@ -580,6 +616,7 @@ for (const f of prodFiles) {
 }
 found.sort((a, b) => b.lines - a.lines);
 dead.sort((a, b) => b.lines - a.lines);
+cliOnlyRefs.sort((a, b) => a.file.localeCompare(b.file));
 
 if (REBASE) {
   console.log('已登记的 orphan 清单(复制进 ORPHAN_KNOWN):');
@@ -594,7 +631,7 @@ for (const [rel, reason] of ORPHAN_KNOWN) {
   if (!existsSync(join(ROOT, rel))) { stale.push(`${rel}(文件不存在)`); unreachableRegistered.push(rel); continue; }
   if (!reason || reason.trim().length < 8) { stale.push(`${rel}(未写明理由)`); unreachableRegistered.push(rel); continue; }
   const abs = join(ROOT, rel);
-  if (referencedBy(abs, prodFiles, rel).length > 0) { stale.push(`${rel}(已可达,应移出)`); unreachableRegistered.push(rel); }
+  if (referencedBy(abs, prodImporters, rel).length > 0) { stale.push(`${rel}(已可达,应移出)`); unreachableRegistered.push(rel); }
 }
 
 const unlisted = found.filter((x) => !ORPHAN_KNOWN.has(x.file));
@@ -614,8 +651,9 @@ const registeredNotMeasured = [...ORPHAN_KNOWN.keys()].filter(
   (rel) => !measuredFiles.has(rel) && !unreachableRegistered.includes(rel),
 );
 
-console.log('\n══ 生产零引用审计(扫描生产与测试目录，不含脚本目录)══\n');
+console.log('\n══ 生产零引用审计(生产与测试目录，另计真实 CLI 静态消费源)══\n');
 console.log(`  生产文件 ${prodFiles.length} / 测试文件 ${testFiles.length}`);
+console.log(`  CLI 静态消费源 ${cliImporters.length} 个:${cliImporters.map(relOf).join(', ') || '(无)'}（不计生产目标）`);
 console.log(`  实测 orphan:${found.length} 个 / ${totalLines} 行`);
 console.log(`  真死文件(生产 0 **且** 测试 0):${dead.length} 个`);
 console.log(`  已登记:${ORPHAN_KNOWN.size} 条`);
@@ -639,13 +677,17 @@ if (dead.length > 0) {
   for (const x of dead) {
     const reg = ORPHAN_KNOWN.has(x.file);
     console.log(`  ${reg ? '登记' : ' !  '} ${x.file.padEnd(48)} ${String(x.lines).padStart(4)} 行`
-      + `${reg ? '  生产与测试目录均未引用，脚本入口另核' : '  未登记'}`);
+      + `${reg ? '  生产与测试目录、真实 CLI 消费源均未引用' : '  未登记'}`);
   }
   console.log('\n  → 处置:接线,或从内容里删除,或(若确属门禁专属)另立 gate-only 类别;');
   console.log('    绝不能把「没人用」记成「测试专用」。');
 }
 
 let failed = false;
+if (cliScopeErrors.size > 0) {
+  console.log(`\n  ✗ CLI 静态导入超出审计范围:${[...cliScopeErrors].sort().join(', ')}`);
+  failed = true;
+}
 if (stale.length > 0) {
   console.log(`\n  ✗ 登记清单失真(${stale.length} 处,应修正):`);
   for (const s of stale) console.log(`      ${s}`);
@@ -690,6 +732,7 @@ console.log(`__ORPHAN_AUDIT_JSON__${JSON.stringify({
   measuredLines: totalLines,
   dead: dead.length,
   deadFiles: dead.map((x) => x.file),
+  cliOnlyRefs,
   registered: ORPHAN_KNOWN.size,
   unlisted: unlisted.length,
   unlistedDead: unlistedDead.length,

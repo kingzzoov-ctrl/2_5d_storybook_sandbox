@@ -28,7 +28,7 @@ type Section=typeof cuts[number];
 export type OriginalOrchardOwnClosedCut=Readonly<{frame:number;sections:Readonly<Record<Section,string>>}>;
 type Header=Readonly<{installation:string;state:State;boot:string;frame:number|null;capsule:string|null;checksum:string|null}>;
 type FileView=Readonly<Identity&{raw:SqlConnection;installation:string;current(phase:Phase):boolean;terminalConfirmed():boolean;
-  ownsWorld(world:WorldSim):boolean;ownsRoom(room:RoomRuntime,world:WorldSim):boolean;createWorld():WorldSim|null;
+  ownsWorld(world:object):boolean;ownsRoom(room:RoomRuntime,world:object):boolean;createWorld():WorldSim|null;
   installingRoomCurrent(room:RoomRuntime,world:WorldSim,phase:Phase):boolean}>;
 const selected=new WeakMap<OriginalOrchardPrivateFile,FileView>();
 const issuedWorlds=new WeakMap<WorldSim,OriginalOrchardPrivateFile>();
@@ -39,7 +39,7 @@ const activeWorldRoots=new WeakMap<object,Readonly<{world:WorldSim;raw:SqlConnec
   ownerBody():Readonly<{body:object;native():boolean}>|null;ownerBag():string|null}>>();
 /** Observes one selected active native cut only. It cannot mint a cut or
  * turn a restored world into an active seat. */
-export function ownsOriginalOrchardPrivateWorldRoot(token:object,operation:Act,world:WorldSim,raw?:SqlConnection):boolean {
+export function ownsOriginalOrchardPrivateWorldRoot(token:object,operation:Act,world:object,raw?:SqlConnection):boolean {
   const r=activeWorldRoots.get(token);
   return r?.world===world&&(raw===undefined||r.raw===raw)&&r.operation===operation&&r.current();
 }
@@ -203,9 +203,12 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
        ownWorld!==null&&ownWorld!==w||issuedWorlds.has(w)&&issuedWorlds.get(w)!==file)return false;
     ownWorld=w;ownRoom=room;issuedWorlds.set(w,file);return true;
   }
-  function ownsWorld(w:WorldSim){return ownWorld===w&&issuedWorlds.get(w)===file&&worldMatches(w)&&
-    ownRoom!==null&&roomMatches(ownRoom,w);}
-  function ownsRoom(room:RoomRuntime,w:WorldSim){return ownRoom===room&&ownsWorld(w);}
+  function ownsWorld(w:object){
+    const actual=ownWorld;
+    return actual!==null&&actual===w&&issuedWorlds.get(actual)===file&&worldMatches(actual)&&
+      ownRoom!==null&&roomMatches(ownRoom,actual);
+  }
+  function ownsRoom(room:RoomRuntime,w:object){return ownRoom===room&&ownsWorld(w);}
   function ownerBody(w:WorldSim){
     const room=ownRoom;
     if(!room||!ownsRoom(room,w)||room.members.size!==1||!room.db)return null;

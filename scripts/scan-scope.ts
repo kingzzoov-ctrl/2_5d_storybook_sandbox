@@ -54,6 +54,12 @@
 import { join, relative } from 'node:path';
 import { readdirSync, statSync } from 'node:fs';
 
+/** 已有真实 CLI 的静态导入根；不用于入口加载探针，不执行 CLI，也不扫描整个 scripts。 */
+export const STATIC_CLI_IMPORT_ROOTS = Object.freeze([
+  'scripts/play.ts',
+  'scripts/play-accounts.ts',
+] as const);
+
 /**
  * 遍历时要**整棵跳过**的目录名 —— 但**作用域不同**,故分两类。
  *

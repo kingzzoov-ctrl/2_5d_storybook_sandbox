@@ -51,6 +51,8 @@
 2. 对实际依赖，沿已有宿主接口只暴露本次必需的能力，由[装配入口](../server/src/index.ts)注入。保留旧房间缺能力时的处理。对文案只修确实不需要暴露的实现名，不用拆字符串、别名或动态导入躲避检查。
 3. 原 WS-07 判据保持不动。交实际依赖前后差异、正常和缺宿主的结果，并在 [END-08](#end-08) 复核是否引入新边。仅房间单文件达标不能说明全目录达标。
 
+**01-01 01:29（UTC+8）｜实际源码 [#1302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1302) `0f16ab50`：** 房间改依赖[原生能力端口](../server/src/net/native_world_port.ts)，真实提供者经用户窄批只在[World 源](../server/src/sim/world_sim.ts)引入注册器并于类结束后完成注册，实际直接构造入口同源；index/play 未改。保留真实实例、严格原型、读取当下原方法且拒缺失提供者的原校验，保留原生生命私品牌与[Orchard](../server/src/db/r2_original_orchard_private_file.ts)原恒等/真实归属读证；不使形状匹配成为写权。仅四源码文件合入；原 WS-07、244 及装配测试未修改或运行，未称全项验收。END-04 物理段、END-01/03 外组独占不变，四包及 #502 仍待新基线逐包重锚、联审及真实写者条件。
+
 ## END-06
 
 1. 待主线代码合齐后，按[启动说明](../PLAY.md)准备隔离存档和一个新角色。脚本与截图放仓外。写明提交、世界、视口、触屏方式、登录方式和起始背包。登录失败单列，不能以换身份、改库存、传送或直接喂任务事件绕开。
@@ -69,16 +71,24 @@
 
 ## END-07
 
-1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。基线 `a74f5f35`，静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。脚本目录不在该扫描范围。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
+1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。历史基线 `a74f5f35`，变更 CLI 分类前静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。当时脚本目录不在该扫描范围；本轮窄批见下。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
 2. 逐项核对下表的运行入口与测试引用。区分生产目录扫描、命令行装配、仅有判据三种情况。保留定义者、真实调用者、需要的权限及未具备的前提。
 
-| 模块 | 当前证据 | 待决定 |
+| 模块 | 原调用证据与缺口（历史基线 `4b96acc9`，仅源码） | 处置方向（原选项及当前状态） |
 | --- | --- | --- |
-| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts)和[账号工具](../scripts/play-accounts.ts)直接引用，另见 [920](../tests/WS-FND-920-play-accounts.test.ts) | 区分真实命令入口和测试专用脚本。先明确扫描范围，再决定怎样归类。 |
-| [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts) 验证纯结算决策。生产接入还依赖本人、预约、库存与回执同事务 | 是否保留为候选或另立生产接线任务。不能只接付款。 |
-| [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts) 验证只读展示。还需可信订单和当前查看者 | 明确上线范围，不能直接展示外部原始输出。 |
+| [账号](../server/src/auth/play_accounts.ts) | [开服入口](../scripts/play.ts#L257-L282)打开账号库并给 WebSocket 验证传入账号服务；[账号工具](../scripts/play-accounts.ts#L24-L60)用于邀请码、封禁与重置口令；[920](../tests/WS-FND-920-play-accounts.test.ts)是另一个测试引用。两个真实命令入口此前都在生产目录扫描之外。 | 原建议已按下述窄批落实：真实 CLI 单列为静态消费入口，让直接引用和传递可达性共用同一名单。不把整个 `scripts/` 算成生产，也不将 CLI 加入会实际导入模块的探针。 |
+| [炼金领取](../server/src/alchemy/forge_collect_plan.ts) | [727](../tests/WS-FND-727-r2-forge-collect-receipt.test.ts)引用纯结算决策；普通炉仍走[既有取回](../server/src/net/actions/use_alchemy_furnace.ts#L998-L1032)，从[内存邮箱](../server/src/alchemy/forge_jobs.ts#L161-L166)取走结果后结算，不是新方案的同档订单及可回读凭据。 | 保留为未接入候选。若另批接线，先绑定同档同世代本人、订单及实包版本，用原生写者一次提交订单、扣发及收据。超时不当作已付或未付，不只接付款。 |
+| [炼金展示](../server/src/alchemy/discovery_offer.ts) | [733](../tests/WS-FND-733-alchemy-discovery-offer.test.ts)引用只读分类；[现有面板](../client/src/ui/alchemy_panel.ts)读取旧炉回执，未接真实订单与持久状态来证明未付候选、付款、释放预约或退款。 | 保留为未接入候选。若另批展示，先验证当前查看者并读取同一真实订单的已审候选和持久收据。旧模板及已知配方不改，不展示原始供应商输出。 |
 
-3. 口径确定后才按所选方案调整。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
+上述是静态证据和分开的处置方向，不是审计通过、炼金接入或运行验证。三项不要合并处理：账号的扫描口径差异已源码纠正，炼金两项是真实的生产接线缺口。
+
+3. 已按下述窄批调整，验收仍须按原规则。用原 [90](../tests/WS-FND-90-gate-truth.test.ts)、[103](../tests/WS-FND-103-gate-selfproof.test.ts)、[117](../tests/WS-FND-117-judgement-hardening.test.ts)、[522](../tests/WS-FND-522-npc-panel-reachable.test.ts) 核对。保留严格模式结果与登记理由，禁止添加虚假引用或把未接入项统称为验证脚本。[WG-08-14](../tests/WS-FND-08.test.ts#L310-L313) 还明确要求炼金模块不进入不可达白名单。
+
+**01-01 01:37:53（UTC+8）｜[#1304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1304) `c7098f10`：** 用户仅批准「CLI 静态分类与过时断言」。[唯一 CLI 根字面表](../scripts/scan-scope.ts)仅列 `scripts/play.ts` 与 `scripts/play-accounts.ts`；[可达验证](../scripts/verify.ts)、[直接零引用审计](../scripts/orphan-audit.ts)、独立[自校镜像](../scripts/gate-selfcheck.ts)分别只读实际相对导入，不全扫 scripts、不加载或执行 CLI，保持原五应用根加载探针、严格模式与可达白名单44条。静态可达317/505→321/505；184不可达内44已列、140未登记（源推算非门禁实测）。GM 服务原真实 CLI 调用使零引用登记44→43，与可达白名单不同；文件、调用和权限不删，[522-5](../tests/WS-FND-522-npc-panel-reachable.test.ts)仅纠正过期死文件断言，要求文件仍在且审计给实际 `scripts/play.ts` → `gm_server.ts` 消费边。两个炼金纯模块仍未接真实订单/持久收据，不登记、不放宽原规则，普通炉仍旧。实际六文件经 `end02_x_0101` 与 `g65_docs_x_0101` 独立源码静审；未执行 CLI、原门禁、测试或构建，不称全部通过。
+
+**01-01（UTC+8）｜实际源码 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312) `dffd5493` 最新静态清点：** [#1304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1304) 的 CLI 静态分类和老 GM 断言窄批仍保持原样；317/505→321/505 是当时的历史读数。#711、潮盐、云缆、夜窑四批私域源码串行合入后，按现行两个扫描器口径（含 `server/src/build` 五个生产文件）读树及实际变动源码，生产561个，五应用根可达374个，联合两个明确 CLI 静态根可达378个（新增4个，实际脚本消费源仍只有 play/play-accounts/soak）；不可达183＝有效在册43＋未列140。可达登记仍有44条：仅原 `original_ordinary_play_actor.ts` 一条旧零引用理由已失实，现在由 Room 的实际 JOIN、MOVE、frame、acquisition 等值调用、Driver 字面动态导入及原木剑动作消费；仍待用户单独裁定，未摘任何登记。旧字面构成包含此一失真项（等裁决34中有效33，债桶37中有效36，非债7不变），不将43个有效在册冒充现行字面名单。
+
+另按直接导入口径，生产零引用且含顶层导出45个（38有测试引用、7无测试引用）；`ORPHAN_KNOWN` 字面43条中42有效，`CROSS_ANNOTATION` 字面42条中41有效，过期均仅同一 actor；未列3个仍为 [forge_collect_plan](../server/src/alchemy/forge_collect_plan.ts)、[discovery_offer](../server/src/alchemy/discovery_offer.ts)（真实测试消费）与 [#711 composer](../server/src/net/original_ordinary_own_711_composer.ts)（真实零引用导出），不可把前两项列进白名单。[云缆 phone](../client/src/r2_original_cloud_empty_kit_private_phone.ts)／[夜窑 phone](../client/src/r2_original_night_rack_shift_private_phone.ts) 是独立自挂载且无实际生产/CLI 相对导入的未列源（无顶层导出，不属于这45个）；[云缆 composer](../server/src/net/r2_original_cloud_empty_kit_private_composer.ts)／[夜窑 composer](../server/src/net/r2_original_night_rack_shift_private_composer.ts) 经各自 composition-read 的字面动态导入进入静态闭包，但原自选装配 API 仍没有外部装配者、监听或手机正式入口，不能据此宣称运行接入。当前 verify 源内计数自称仍为44/44，而两张表实际字面44/43；旧自称、actor 摘除与其他门禁变更均待单独裁定。本次两个扫描器、加载探针、白名单、严格判据、自校、测试均不改；622个测试源码 SHA 与前次逐源清点完全相同，未执行 CLI、门禁、测试、构建或运行。本快照并非 actor 摘除授权，也非欠账销项。
 
 ## END-08
 
@@ -94,6 +104,8 @@
 
 2. 优先解释互相回引与跨层依赖。先追 db、net、sim，再核 world 与 npc、quests 的回边。为每条提出抽离最小读口、移动装配或保留依赖的理由及影响范围。类型导入也要计入。
 3. 方向确认后小步提交，每轮给出变动前后的边和环。架构允许的新依赖按项目规则同步文档与判据，原本禁止的依赖优先拆解。不能扩大允许列表来覆盖未查明的环。
+
+**01-01（UTC+8）｜实际源 [#1315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1315) `6f70629b`：** 只把[夜窑原空箱归架几何](../server/src/world/r2_night_own_rack_shift_geometry.ts) 与[夜窑原场景布局](../server/src/world/r2_night_own_rack_shift_layout.ts) 两个 `import type` 从任务层原导出别名直接改为同一既存[共享十成员 `NightOwnOperation` 类型](../shared/types/r2_original_night_rack_shift_private_play.ts)，原别名、结构和运行语义不变。按现行 244 静态相对导入目录图（含类型边），`server/src/world` → `server/src/quests` 恰好去一条，实际目录边 83→82、未登记边 18→17；原 17 目录强连通分量仍在。本轮不改变 `MODULES.md` 的允许层级、244 判据或任何授权，不称解决大环；独立源码静审通过，未运行 244、其他测试或构建，END-08 保持未验。上列 11 条为历史基线候选，不与这次的当前实读数混用。
 
 ## END-09
 
