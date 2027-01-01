@@ -13,10 +13,14 @@ import type { RoomRuntime } from './room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { OwnedDirectPlayPeer,OwnedDirectPlayTransport } from './original_owned_direct_ws.ts';
 import {
-  DAWN_OWN_POSTAL_FORMAT,DAWN_OWN_POSTAL_OUTPUT,DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_OUTPUT,DAWN_OWN_WATER_VISIT,
-  dawnOwnPostalResultMatches,dawnOwnWaterReceiptMatches,equalDawnOwnSelectedCommand,isDawnOwnPostalCommand,
-  readDawnOwnPostalInput,readDawnOwnPostalOutput,readDawnOwnWaterInput,readDawnOwnWaterOutput,
-  type DawnOwnPostalCommand,type DawnOwnPostalReceipt,type DawnOwnPostalView,
+  DAWN_OWN_BOOKMARK_FORMAT,DAWN_OWN_BOOKMARK_OUTPUT,DAWN_OWN_POSTAL_FORMAT,DAWN_OWN_POSTAL_OUTPUT,
+  DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_OUTPUT,DAWN_OWN_WATER_VISIT,
+  dawnOwnBookmarkResultMatches,dawnOwnPostalResultMatches,dawnOwnWaterReceiptMatches,equalDawnOwnSelectedCommand,
+  isDawnOwnBookmarkCommand,isDawnOwnPostalCommand,
+  readDawnOwnBookmarkInput,readDawnOwnBookmarkOutput,readDawnOwnPostalInput,readDawnOwnPostalOutput,
+  readDawnOwnWaterInput,readDawnOwnWaterOutput,
+  type DawnOwnBookmarkCommand,type DawnOwnBookmarkReceipt,type DawnOwnBookmarkView,
+  type DawnOwnPostalCommand,type DawnOwnPostalReceipt,type DawnOwnPostalSupportedOp,type DawnOwnPostalView,
   type DawnOwnSelectedAttempt,type DawnOwnSelectedCommand,type DawnOwnSelectedOffer,type DawnOwnSelectedOp,
   type DawnOwnWaterDirection,type DawnOwnWaterOp,type DawnOwnWaterView,type DawnOwnWaterOfficeWait,
 } from '../../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
@@ -45,7 +49,8 @@ export function readDawnTwoWaterlinesAttempt(file:DawnTwoWaterlinesFile,h:H,t:Da
 type Outcome='committed'|'historical'|'not-run'|'unconfirmed';
 export type DawnTwoWaterlinesNativeProjection=
   Readonly<Omit<DawnOwnWaterView,'offers'>&{operations:readonly DawnOwnWaterOp[]}>|
-  Readonly<Omit<DawnOwnPostalView,'offers'>&{operations:readonly DawnOwnSelectedOp[]}>;
+  Readonly<Omit<DawnOwnPostalView,'offers'>&{operations:readonly DawnOwnPostalSupportedOp[]}>|
+  Readonly<Omit<DawnOwnBookmarkView,'offers'>&{operations:readonly DawnOwnSelectedOp[]}>;
 /** Structural types document the contract only; the actual selected native
  * module's nominal owns... check below is mandatory before use. */
 export type DawnTwoWaterlinesNativeApplication=Readonly<{
@@ -64,9 +69,10 @@ export type DawnTwoWaterlinesNativeApplication=Readonly<{
   act(h:H,t:DawnTwoWaterlinesAttempt):'committed'|'not-run'|'unconfirmed';
   /** Exact durable read only. No writes, using the old action, or replay. */
   check(h:H,c:DawnOwnSelectedCommand,attemptEpoch:string):'historical'|'not-run'|'unconfirmed';
-  /** Only the explicit postal app exposes this exact durable read, even
-   * when the requested receipt is not the latest displayed event. */
+  /** Explicit extended selections only. Exact durable reads, not the
+   * latest UI state, offers, or substitute evidence for native authority. */
   postalReceipt?(h:H,c:DawnOwnPostalCommand,attemptEpoch:string):DawnOwnPostalReceipt|null;
+  bookmarkReceipt?(h:H,c:DawnOwnBookmarkCommand,attemptEpoch:string):DawnOwnBookmarkReceipt|null;
   /** Clear one exact transient native hold only after positive CHECK proof. */
   releaseVerifiedRetained(h:H,hold:DawnOwnSelectedAttempt):boolean;
   captureAfterDrain():boolean;
@@ -82,12 +88,12 @@ const prepBrand:unique symbol=Symbol('selected Dawn actual direct noServer prepa
 export type PreparedOriginalDawnTwoWaterlinesPhone=Readonly<{[prepBrand]:true}>;
 export type OriginalDawnTwoWaterlinesPhoneChoice=Readonly<{
   edition:typeof DAWN_OWN_WATER_MAP;pagePath:string;browserModule:Uint8Array;browserModuleSha256:string;
-  /** Absence is the original @1 choice, never an automatic @2 fallback. */
-  format?:typeof DAWN_OWN_POSTAL_FORMAT;
+  /** Absence is the original @1 choice. No automatic cross-format fallback. */
+  format?:typeof DAWN_OWN_POSTAL_FORMAT|typeof DAWN_OWN_BOOKMARK_FORMAT;
 }>;
 type Preparation=Readonly<{
   accounts:LocalAccountAuthenticator;controller:LocalAccountHttpController;
-  format:'two-waterlines-v1'|typeof DAWN_OWN_POSTAL_FORMAT;
+  format:'two-waterlines-v1'|typeof DAWN_OWN_POSTAL_FORMAT|typeof DAWN_OWN_BOOKMARK_FORMAT;
   origin:URL;pagePath:string;socketPath:string;modulePath:string;script:Buffer;transport:OwnedDirectPlayTransport;
   getFile:typeof import('../db/r2_original_dawn_two_waterlines_private_file.ts').readDawnTwoWaterlinesFile;
   getOwner:typeof import('../auth/r2_original_dawn_two_waterlines_owner.ts').readOriginalDawnTwoWaterlinesOwner;
@@ -102,6 +108,9 @@ const hex=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/.exec(v)
 const header=(r:IncomingMessage,key:string)=>{const x=r.headersDistinct[key];return x?.length===1?x[0]??null:null;};
 const sameHold=(a:DawnOwnSelectedAttempt,b:DawnOwnSelectedAttempt)=>
   a.attemptEpoch===b.attemptEpoch&&equalDawnOwnSelectedCommand(a.command,b.command);
+const extendedReceipt=(c:DawnOwnSelectedCommand):c is DawnOwnPostalCommand|DawnOwnBookmarkCommand=>
+  isDawnOwnPostalCommand(c)||isDawnOwnBookmarkCommand(c);
+type ExtendedProof=Readonly<{postal:DawnOwnPostalReceipt;bookmark:null}|{postal:null;bookmark:DawnOwnBookmarkReceipt}>;
 
 export async function prepareOriginalDawnTwoWaterlinesPhone(choice:OriginalDawnTwoWaterlinesPhoneChoice,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController):Promise<PreparedOriginalDawnTwoWaterlinesPhone>{
@@ -114,7 +123,7 @@ export async function prepareOriginalDawnTwoWaterlinesPhone(choice:OriginalDawnT
       import('./r2_original_dawn_two_waterlines_native_application.ts'),
     ]);
   const {edition,pagePath,browserModule,browserModuleSha256,format}=choice;
-  if((format!==undefined&&format!==DAWN_OWN_POSTAL_FORMAT)||edition!==DAWN_OWN_WATER_MAP||
+  if((format!==undefined&&format!==DAWN_OWN_POSTAL_FORMAT&&format!==DAWN_OWN_BOOKMARK_FORMAT)||edition!==DAWN_OWN_WATER_MAP||
       !exactPath(pagePath)||!isLocalAccountControllerOf(controller,accounts)||
      !(browserModule instanceof Uint8Array)||browserModule.byteLength===0||browserModule.byteLength>256*1024||
      !hex(browserModuleSha256))throw Error('Actual selected private Dawn phone preparation required');
@@ -137,15 +146,16 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
   const actual=p.getFile(app.file),room=app.room,world=app.world,owing=actual===null?null:p.getOwner(actual.owner);
   if(!actual||!owing||!owing.uses(accounts,controller)||actual.mapVersion!==DAWN_OWN_WATER_MAP||
      actual.edition!==DAWN_OWN_WATER_MAP||actual.visit!==DAWN_OWN_WATER_VISIT||actual.format!==p.format||
-     (p.format===DAWN_OWN_POSTAL_FORMAT)!==(typeof app.postalReceipt==='function')||
+     (p.format!=='two-waterlines-v1')!==(typeof app.postalReceipt==='function')||
+     (p.format===DAWN_OWN_BOOKMARK_FORMAT)!==(typeof app.bookmarkReceipt==='function')||
      !actual.ownsRoom(room,world)||!actual.current('idle')||!owing.current())throw Error('Actual Dawn owner/file/room/format required');
-  const prep=p,f=actual,owner=owing,postal=prep.format===DAWN_OWN_POSTAL_FORMAT;
+  const prep=p,f=actual,owner=owing,postal=prep.format!=='two-waterlines-v1',bookmark=prep.format===DAWN_OWN_BOOKMARK_FORMAT;
   prepared.delete(selected);
   const {origin,pagePath,socketPath,modulePath,script,transport}=prep;
   // Stable by-value correlation for the genuine selected file/owner/save epoch.
   // The original correlation remains unchanged. The extension cannot reuse it.
   const scope=digest(JSON.stringify([DAWN_OWN_WATER_MAP,f.installation,f.worldSaveId,f.saveEpoch,f.roomId,f.ownerId,f.visit,
-    ...(postal?[DAWN_OWN_POSTAL_FORMAT]:[])]));
+    ...(postal?[prep.format]:[])]));
   let link:Link|null=null,stopped=false,finishing=false,terminal:'pending'|'confirmed'|'unknown'='pending';
   const knownNotRun=new Map<string,DawnOwnSelectedAttempt>();
   const nativeCurrent=(phase:Phase)=>{
@@ -164,9 +174,12 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
   function bound(l:Link,p:OwnedDirectPlayPeer){
     return l.handle!==null&&l.binding!==null&&samePeer(l,p,'idle')&&app.confirms(l.handle,l.binding)&&samePeer(l,p,'idle');
   }
-  const envelope=(l:Link)=>({type:postal?DAWN_OWN_POSTAL_OUTPUT:DAWN_OWN_WATER_OUTPUT,scope,actor:f.ownerId,epoch:l.epoch,seq:l.seq} as const);
-  const decodeOutput=postal?readDawnOwnPostalOutput:readDawnOwnWaterOutput;
-  const decodeInput=postal?readDawnOwnPostalInput:readDawnOwnWaterInput;
+  const envelope=(l:Link)=>({type:bookmark?DAWN_OWN_BOOKMARK_OUTPUT:postal?DAWN_OWN_POSTAL_OUTPUT:DAWN_OWN_WATER_OUTPUT,
+    scope,actor:f.ownerId,epoch:l.epoch,seq:l.seq} as const);
+  const decodeOutput=bookmark?readDawnOwnBookmarkOutput:postal?readDawnOwnPostalOutput:readDawnOwnWaterOutput;
+  const decodeInput=bookmark?readDawnOwnBookmarkInput:postal?readDawnOwnPostalInput:readDawnOwnWaterInput;
+  const projectionFormat=(v:DawnTwoWaterlinesNativeProjection)=>
+    ('postal' in v)===postal&&('returnBookmark' in v)===bookmark;
   function emit(l:Link,p:OwnedDirectPlayPeer,m:unknown,admitted=true){
     if(admitted?!bound(l,p):!samePeer(l,p,'idle'))return false;
     const raw=JSON.stringify(m);
@@ -175,7 +188,7 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
   function projection(l:Link,p:OwnedDirectPlayPeer,ignorePending=false){
     if(!bound(l,p)||!l.handle||!l.binding)return null;
     const v=app.view(l.handle);
-    if(!v||('postal' in v)!==postal||!bound(l,p)||app.frameOf(l.handle,l.binding,'idle')!==v.frame||
+    if(!v||!projectionFormat(v)||!bound(l,p)||app.frameOf(l.handle,l.binding,'idle')!==v.frame||
        !bound(l,p))return null;
     if(l.pending&&v.held&&!sameHold(l.pending,v.held))return null;
     const held=ignorePending?v.held:l.pending??v.held;
@@ -219,24 +232,29 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
     if(current('idle'))return t;
     attempts.delete(t);return null;
   }
-  function proofOf(l:Link,p:OwnedDirectPlayPeer,h:H,c:DawnOwnPostalCommand,attemptEpoch:string,
-      outcome:'committed'|'historical'):DawnOwnPostalReceipt|null{
-    const b=l.binding;
-    if(!postal||!b||l.handle!==h||!bound(l,p))return null;
-    const r=app.postalReceipt?.(h,c,attemptEpoch)??null,v=app.view(h);
+  function proofOf(l:Link,p:OwnedDirectPlayPeer,h:H,c:DawnOwnPostalCommand|DawnOwnBookmarkCommand,attemptEpoch:string,
+      outcome:'committed'|'historical'):ExtendedProof|null{
+    const b=l.binding,mark=isDawnOwnBookmarkCommand(c);
+    if(!(mark?bookmark:postal)||!b||l.handle!==h||!bound(l,p))return null;
     // The native read must remain on this same actual C and file. Validate
     // before releasing a matching retained hold, never as a fallback.
-    if(!v||!('postal' in v)||!bound(l,p)||app.frameOf(h,b,'idle')!==v.frame||!bound(l,p))return null;
-    const {operations,...shown}=v;
-    if(!Array.isArray(operations))return null;
-    return r&&dawnOwnPostalResultMatches({...shown,offers:[]},r,c,attemptEpoch,outcome)?r:null;
+    if(mark){
+      const r=app.bookmarkReceipt?.(h,c,attemptEpoch)??null,v=app.view(h);
+      return r&&v&&'returnBookmark' in v&&projectionFormat(v)&&Array.isArray(v.operations)&&bound(l,p)&&
+        app.frameOf(h,b,'idle')===v.frame&&bound(l,p)&&dawnOwnBookmarkResultMatches(v,r,c,attemptEpoch,outcome)?
+        Object.freeze({postal:null,bookmark:r}):null;
+    }
+    const r=app.postalReceipt?.(h,c,attemptEpoch)??null,v=app.view(h);
+    return r&&v&&'postal' in v&&projectionFormat(v)&&Array.isArray(v.operations)&&bound(l,p)&&
+      app.frameOf(h,b,'idle')===v.frame&&bound(l,p)&&dawnOwnPostalResultMatches(v,r,c,attemptEpoch,outcome)?
+      Object.freeze({postal:r,bookmark:null}):null;
   }
   function result(l:Link,p:OwnedDirectPlayPeer,h:DawnOwnSelectedAttempt,outcome:Outcome,
-      proof:DawnOwnPostalReceipt|null=null){
+      proof:ExtendedProof|null=null){
     if(!bound(l,p))return false;
     l.offers.clear();l.shownMotion=false;l.shownOfficeWait='unavailable';
     let x=outcome==='unconfirmed'?null:projection(l,p,true);
-    if(outcome!=='unconfirmed'&&(!x||x.view.held||(!isDawnOwnPostalCommand(h.command)&&
+    if(outcome!=='unconfirmed'&&(!x||x.view.held||(!extendedReceipt(h.command)&&
        dawnOwnWaterReceiptMatches(x.view,h.command,h.attemptEpoch)!==(outcome!=='not-run'))||
        (l.pending!==null&&!sameHold(l.pending,h)))){
       outcome='unconfirmed';x=null;
@@ -246,8 +264,9 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
       x=v?.view.held&&sameHold(v.view.held,h)?v:null;
     }
     type ProjectedView=NonNullable<ReturnType<typeof projection>>['view'];
-    const message=(status:Outcome,view:ProjectedView|null,payload:DawnOwnPostalReceipt|null)=>
-      ({...envelope(l),kind:'result',...h,outcome:status,view,...(postal?{postalReceipt:payload}:{})});
+    const message=(status:Outcome,view:ProjectedView|null,payload:ExtendedProof|null)=>
+      ({...envelope(l),kind:'result',...h,outcome:status,view,
+        ...(postal?{postalReceipt:payload?.postal??null}:{}),...(bookmark?{bookmarkReceipt:payload?.bookmark??null}:{})});
     let m=message(outcome,x?.view??null,outcome==='unconfirmed'?null:proof);
     if(decodeOutput(JSON.stringify(m))===null){
       m=message('unconfirmed',null,null);x=null;
@@ -291,8 +310,8 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
       const checked=app.check(h,command,m.attemptEpoch),no=knownNotRun.get(command.ref);
       let o:Outcome=checked==='historical'||checked==='not-run'?checked:
         no&&sameHold(no,wanted)?'not-run':'unconfirmed';
-      const proof=o==='historical'&&isDawnOwnPostalCommand(command)?proofOf(l,p,h,command,m.attemptEpoch,o):null;
-      if(o==='historical'&&isDawnOwnPostalCommand(command)&&!proof)o='unconfirmed';
+      const proof=o==='historical'&&extendedReceipt(command)?proofOf(l,p,h,command,m.attemptEpoch,o):null;
+      if(o==='historical'&&extendedReceipt(command)&&!proof)o='unconfirmed';
       if(o!=='unconfirmed'&&held&&app.releaseVerifiedRetained(h,held)!==true)o='unconfirmed';
       return result(l,p,wanted,o,proof);
     }
@@ -320,8 +339,8 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
       knownNotRun.set(command.ref,attempted);
       l.pending=null;
     }
-    const proof=o==='committed'&&isDawnOwnPostalCommand(command)?proofOf(l,p,h,command,l.epoch,o):null;
-    if(o==='committed'&&isDawnOwnPostalCommand(command)&&!proof)o='unconfirmed';
+    const proof=o==='committed'&&extendedReceipt(command)?proofOf(l,p,h,command,l.epoch,o):null;
+    if(o==='committed'&&extendedReceipt(command)&&!proof)o='unconfirmed';
     return result(l,p,attempted,o,proof);
   }
   if(!transport.bindConsumer({
@@ -358,10 +377,10 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
 
   const html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>晨曦镇 · 两条水线'+
-    (postal?'与原邮班':'')+'</title>'+
+    (bookmark?'、原邮班与西门书签':postal?'与原邮班':'')+'</title>'+
     '<script type="module" src="'+modulePath+'"></script></head><body>'+
     '<main id="original-dawn-two-waterlines-root" data-socket="'+socketPath+'"'+
-    (postal?' data-format="'+DAWN_OWN_POSTAL_FORMAT+'"':'')+'><p>尚未连接本人选档。</p></main></body></html>';
+    (postal?' data-format="'+prep.format+'"':'')+'><p>尚未连接本人选档。</p></main></body></html>';
   const headers={'cache-control':'private, no-store','referrer-policy':'no-referrer',
     'cross-origin-resource-policy':'same-origin','x-content-type-options':'nosniff',
     'content-security-policy':"default-src 'none'; script-src 'self'; connect-src wss://"+origin.host+

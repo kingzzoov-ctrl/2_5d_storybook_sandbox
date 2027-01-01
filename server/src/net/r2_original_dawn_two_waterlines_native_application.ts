@@ -1,6 +1,7 @@
 /** Sole first-party composition of the selected Dawn two-waterline file,
- * body, role, journal and private phone. The explicitly selected postal file
- * adds the same-file original postal shift; the separate v1 does not.
+ * body, role, journals and private phone. The explicit postal file adds the
+ * original postal shift, and only the third format adds the return landmark
+ * and owner's local bookmark. Neither step is a crossing or a light state.
  * No ordinary startup, public ingress, deploy, or account provisioning. */
 import { Buffer } from 'node:buffer';
 import { setTimeout,clearTimeout } from 'node:timers';
@@ -10,9 +11,10 @@ import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
 import { EntityKind,StateFlagIndex } from '../../../shared/types/wire.ts';
 import { decodePacket,dequantizePos,quantizePos,PacketOp } from '../../../shared/net/delta.ts';
 import { DAWN_OWN_WATER_FIXED,DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_VISIT,
-  dawnOwnPostalOp,equalDawnOwnSelectedCommand,isDawnOwnPostalCommand,
-  type DawnOwnSelectedAttempt,type DawnOwnSelectedCommand,type DawnOwnSelectedOp,
-  type DawnOwnWaterDirection,type DawnOwnWaterOp,type DawnOwnPostalCommand,type DawnOwnPostalOp }
+  dawnOwnPostalOp,dawnOwnBookmarkOp,equalDawnOwnSelectedCommand,isDawnOwnPostalCommand,isDawnOwnBookmarkCommand,
+  type DawnOwnSelectedAttempt,type DawnOwnSelectedCommand,
+  type DawnOwnWaterDirection,type DawnOwnWaterOp,type DawnOwnPostalCommand,type DawnOwnPostalOp,
+  type DawnOwnBookmarkCommand,type DawnOwnBookmarkOp }
   from '../../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
 import { readOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesOwner,
   type OriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwnerChoice }
@@ -20,14 +22,15 @@ import { readOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesOwner
 import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/original_local_accounts.ts';
 import type { LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import { selectOriginalDawnTwoWaterlinesFile,readDawnTwoWaterlinesFile,readDawnTwoWaterlinesRoot,
-  DAWN_TWO_WATERLINES_POSTAL_FORMAT,
-  type DawnTwoWaterlinesFile,type DawnTwoWaterlinesRoot,type DawnTwoWaterlinesPhase }
+  DAWN_TWO_WATERLINES_POSTAL_FORMAT,DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,
+  type DawnTwoWaterlinesFile,type DawnTwoWaterlinesRoot,type DawnTwoWaterlinesPhase,type DawnTwoWaterlinesTurnAction }
   from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { RoomRole,RoomStatus,observePlayerLedger,loadPlayerEquipmentState,
   PLAYER_LEDGER_VERSION,PLAYER_LEDGER_VERSION_KEY,PLAYER_LEDGER_TOTAL_KEY }
   from '../db/repo.ts';
 import type { DawnTwoWaterlineAction } from '../db/r2_dawn_two_waterline_journal.ts';
 import type { DawnPostalAction } from '../db/r2_dawn_postal_shift_journal.ts';
+import type { DawnBookmarkAction } from '../db/r2_dawn_return_bookmark_journal.ts';
 import { DAWN_TOWN_TWO_WATERLINES,DAWN_TOWN_TWO_WATERLINES_OFFICE } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
 import { installDawnTwoWaterlinesTerrain,resumeDawnTwoWaterlinesTerrain,hasCurrentDawnTwoWaterlineSources,
   captureDawnTwoWaterlinesWater } from '../sim/r2_dawn_two_waterlines_native.ts';
@@ -37,6 +40,7 @@ import { WorldSim } from '../sim/world_sim.ts';
 import { RoomRuntime,type TrustedVisitLanding } from './room.ts';
 import { bindDawnTwoWaterlineJournalOwner } from './r2_dawn_two_waterline_journal_owner.ts';
 import { bindDawnPostalShiftJournalOwner } from './r2_dawn_postal_shift_journal_owner.ts';
+import { bindDawnReturnBookmarkJournalOwner } from './r2_dawn_return_bookmark_journal_owner.ts';
 import { prepareOriginalDawnTwoWaterlinesPhone,chooseOriginalDawnTwoWaterlinesPhoneService,
   ownsDawnTwoWaterlinesPhoneBinding,readDawnTwoWaterlinesAttempt,
   type OriginalDawnTwoWaterlinesPhoneChoice,type DawnTwoWaterlinesPhoneBinding,
@@ -66,7 +70,8 @@ export function ownsDawnTwoWaterlinesNativeApplication(app:DawnTwoWaterlinesNati
 }
 
 type Selected=Awaited<ReturnType<typeof selectOriginalDawnTwoWaterlinesFile>>;
-type Choice=OriginalDawnTwoWaterlinesOwnerChoice&Readonly<{path:string;format?:typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT}&(
+type Choice=OriginalDawnTwoWaterlinesOwnerChoice&Readonly<{path:string;
+  format?:typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT|typeof DAWN_TWO_WATERLINES_BOOKMARK_FORMAT}&(
   {mode:'create';displayName:string}|{mode:'reopen';installation:string}
 )>;
 type Phase=DawnTwoWaterlinesPhase;
@@ -85,11 +90,14 @@ const waterActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnTwoWaterl
     c.op==='read-a'||c.op==='read-b'?{ref:c.ref,attemptEpoch,action:c.op}:null;
 const postalActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnPostalAction|null=>
   dawnOwnPostalOp(c.op)?{ref:c.ref,attemptEpoch,action:c.op}:null;
+const bookmarkActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnBookmarkAction|null=>
+  dawnOwnBookmarkOp(c.op)?{ref:c.ref,attemptEpoch,action:c.op}:null;
 
 function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   const {file,db,raw,world}=selected,f=readDawnTwoWaterlinesFile(file);
   if(!f)throw Error('Cannot compose an unknown private Dawn file');
-  const withPostal=f.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
+  const withBookmark=f.format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,
+    withPostal=withBookmark||f.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
   const {ownerId,roomId}=f;
   function actualRoom():RoomRuntime {
     const room=selected.room();
@@ -190,7 +198,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   const room=actualRoom();
   let link:DawnTwoWaterlinesPhoneBinding|null=null,handle:object|null=null;
   let journal:ReturnType<typeof bindDawnTwoWaterlineJournalOwner>=null,
-    postal:ReturnType<typeof bindDawnPostalShiftJournalOwner>=null;
+    postal:ReturnType<typeof bindDawnPostalShiftJournalOwner>=null,
+    bookmark:ReturnType<typeof bindDawnReturnBookmarkJournalOwner>=null;
   let motionHold=false,transportRetained:DawnOwnSelectedAttempt|null=null,verified:DawnOwnSelectedAttempt|null=null;
   let seenPhysicalClose=false,lastMotionAt:number|null=f.mode==='reopen'?readProfile()?.seenAt??null:null;
   const no=Object.freeze({status:'not-admitted'} as const),unknown=Object.freeze({status:'unconfirmed'} as const);
@@ -204,9 +213,10 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     const b=link;
     return b&&native(h,b,'idle')?selected.readTurn(b,()=>native(h,b,'idle'),fn):null;
   }
-  const asHold=(a:DawnTwoWaterlineAction|DawnPostalAction):DawnOwnSelectedAttempt=>{
+  const asHold=(a:DawnTwoWaterlinesTurnAction):DawnOwnSelectedAttempt=>{
     const command:DawnOwnSelectedCommand=a.action==='report-at-office'?{op:a.action,ref:a.ref,aWet:a.aWet,bWet:a.bWet}:
-      a.action==='read-a'||a.action==='read-b'?{op:a.action,ref:a.ref}:{op:a.action,ref:a.ref};
+      dawnOwnBookmarkOp(a.action)?{op:a.action,ref:a.ref}:
+      dawnOwnPostalOp(a.action)?{op:a.action,ref:a.ref}:{op:a.action,ref:a.ref};
     return Object.freeze({attemptEpoch:a.attemptEpoch,command});
   };
   const unresolved=():DawnOwnSelectedAttempt|null=>{
@@ -214,12 +224,21 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     return transportRetained??(kept?asHold(kept):null);
   };
   const proofView=(h:object)=>read(h,r=>{
-    const curtain=journal?.readOwnProgress(r),post=withPostal?postal?.readOwnProgress(r)??null:null;
-    // One current exact selected root. The original office row is not
-    // replaced or written by the postal continuation.
-    if(!curtain||withPostal&&!post||
+    const curtain=journal?.readOwnProgress(r),post=withPostal?postal?.readOwnProgress(r)??null:null,
+      back=withBookmark?bookmark?.readOwnProgress(r)??null:null;
+    // One current exact selected root. The independent newer row never
+    // replaces the original office or postal relay acknowledgement.
+    if(!curtain||withPostal&&!post||withBookmark&&!back||
        post&&!curtain.firstShiftEligible&&(post.chosen||post.letterRef!==null||post.last!==null))return null;
-    return Object.freeze({...curtain,postal:post});
+    if(back&&(back.lamp!==null||back.bookmark!==null||back.awaitingExactReadback)){
+      const delivery=post?.last;
+      if(!curtain.office||!post?.firstShiftComplete||post.custody!=='relay'||delivery?.action!=='deliver-postal')return null;
+      for(const e of [back.lamp,back.bookmark]){
+        if(e&&(e.officeReceiptRef!==curtain.office.ref||e.deliveryReceiptRef!==delivery.ref||
+               e.letterRef!==delivery.letterRef||e.relayStationRef!==delivery.stationRef))return null;
+      }
+    }
+    return Object.freeze({...curtain,postal:post,returnBookmark:back});
   });
   function exactReadback(c:DawnOwnSelectedCommand,attemptEpoch:string):boolean{
     if(!withPostal)return true;
@@ -231,6 +250,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   }
   function checkOwn(h:object,c:DawnOwnSelectedCommand,attemptEpoch:string){
     if(!exactReadback(c,attemptEpoch))return null;
+    const back=bookmarkActionOf(c,attemptEpoch);
+    if(back)return withBookmark?read(h,r=>bookmark?.checkOwn(r,back)??null):null;
     const post=postalActionOf(c,attemptEpoch);
     if(post)return withPostal?read(h,r=>postal?.checkOwn(r,post)??null):null;
     const water=waterActionOf(c,attemptEpoch);
@@ -255,7 +276,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     const b=link;
     if(!b||!native(h,b,'idle')||locked()||unresolved()!==null)return null;
     const p=proofView(h),one=carrier(room);
-    if(!one||!p?.a||!p.b||p.office||p.awaitingExactReadback||p.postal?.awaitingExactReadback||!officeFoot(one))return null;
+    if(!one||!p?.a||!p.b||p.office||p.awaitingExactReadback||p.postal?.awaitingExactReadback||
+       p.returnBookmark?.awaitingExactReadback||!officeFoot(one))return null;
     return readOffice(h);
   }
   const canTickOffice=(w:Wait,status:ReturnType<typeof officeCandidate>):boolean=>
@@ -292,7 +314,7 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   }
   type Progress=NonNullable<ReturnType<typeof proofView>>;
   const actionsOpen=(p:Progress)=>!locked()&&!unresolved()&&!p.awaitingExactReadback&&
-    !p.postal?.awaitingExactReadback&&waiting===null;
+    !p.postal?.awaitingExactReadback&&!p.returnBookmark?.awaitingExactReadback&&waiting===null;
   function postalOffer(h:object,op:DawnOwnPostalOp,p:Progress):'offered'|'not-offered'|'unknown'{
     if(!withPostal||!p.postal||!actionsOpen(p))return 'unknown';
     if(!p.a||!p.b||!p.office||!p.firstShiftEligible)return 'not-offered';
@@ -317,16 +339,28 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     // The two possible owner-custody actions use one current proof root.
     return read(h,r=>proposed.filter(op=>postal?.offerOwn(r,op)==='offered'))??[];
   }
+  function bookmarkOffer(h:object,op:DawnOwnBookmarkOp,p:Progress):'offered'|'not-offered'|'unknown'{
+    if(!withBookmark||!p.returnBookmark||!actionsOpen(p))return 'unknown';
+    if(!p.office||!p.postal?.firstShiftComplete||p.postal.custody!=='relay')return 'not-offered';
+    return read(h,r=>bookmark?.offerOwn(r,op)??null)??'unknown';
+  }
+  function bookmarkOffers(h:object,p:Progress):readonly DawnOwnBookmarkOp[]{
+    const back=p.returnBookmark;
+    if(!back||back.bookmark)return [];
+    const op=back.lamp?'keep-bookmark':'read-lamp';
+    return bookmarkOffer(h,op,p)==='offered'?[op]:[];
+  }
   function offer(h:object,c:DawnOwnSelectedCommand):'offered'|'not-offered'|'used'|'unknown' {
     const p=proofView(h),one=carrier(room);
     if(!p||!one)return 'unknown';
     if(withPostal){
-      // A reconnect must not reclassify any durable original ref (including
-      // an older postal receipt) as a new action under a different epoch/op.
-      const used=read(h,r=>postal?.ownsUsedRef(r,c.ref)??null);
+      // Check durable originals across all journals present in this format.
+      // A third-format read must not fall back to only the older ref space.
+      const used=read(h,r=>(withBookmark?bookmark:postal)?.ownsUsedRef(r,c.ref)??null);
       if(used===null)return 'unknown';
       if(used)return 'used';
     }
+    if(dawnOwnBookmarkOp(c.op))return withBookmark?bookmarkOffer(h,c.op,p):'not-offered';
     if(dawnOwnPostalOp(c.op))return postalOffer(h,c.op,p);
     if(c.op!=='read-a'&&c.op!=='read-b'&&c.op!=='report-at-office')return 'unknown';
     if(!waterOffers(h,one,p).includes(c.op))return 'not-offered';
@@ -382,7 +416,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       const bound=read(h,r=>{
         journal??=bindDawnTwoWaterlineJournalOwner(r,world,raw);
         if(withPostal)postal??=bindDawnPostalShiftJournalOwner(r,world,raw);
-        return journal!==null&&(!withPostal||postal!==null);
+        if(withBookmark)bookmark??=bindDawnReturnBookmarkJournalOwner(r,world,raw);
+        return journal!==null&&(!withPostal||postal!==null)&&(!withBookmark||bookmark!==null);
       });
       return bound===true&&native(h,b,'idle')?Object.freeze({status:'bound' as const,handle:h}):unknown;
     },
@@ -401,7 +436,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       const p=proofView(h),one=carrier(room);
       if(!p||!one)return null;
       const held=unresolved(),shown=held&&reported&&sameHold(held,reported)?null:held;
-      if(held&&!exactReadback(held.command,held.attemptEpoch)||p.postal?.awaitingExactReadback&&!held)return null;
+      if(held&&!exactReadback(held.command,held.attemptEpoch)||
+         (p.postal?.awaitingExactReadback||p.returnBookmark?.awaitingExactReadback)&&!held)return null;
       const office=officeCandidate(h);
       if(waiting!==null&&(waiting.h!==h||!canTickOffice(waiting,office)))cancelWait();
       const officeWait=waiting!==null?(office==='priming'?'priming' as const:'waiting' as const):
@@ -409,22 +445,33 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       const head=Object.freeze({
         map:DAWN_OWN_WATER_MAP,fixed:DAWN_OWN_WATER_FIXED,visit:DAWN_OWN_WATER_VISIT,
         frame:one.frame,x:one.body.x,y:one.body.y,move:!locked()&&shown===null&&
-          !p.awaitingExactReadback&&!p.postal?.awaitingExactReadback&&waiting===null,
+          !p.awaitingExactReadback&&!p.postal?.awaitingExactReadback&&
+          !p.returnBookmark?.awaitingExactReadback&&waiting===null,
       });
       const oldOffice=p.office&&p.firstShiftEligible?Object.freeze({...p.office,firstShiftEligible:true as const}):null;
       const water=waterOffers(h,one,p);
       if(!p.postal){
         // This type guard cannot downgrade an actual v2 file: proofView
         // above refused it without legitimate postal state.
-        const held=shown&&!isDawnOwnPostalCommand(shown.command)?
-          Object.freeze({command:shown.command,attemptEpoch:shown.attemptEpoch}):null;
+        const c=shown?.command;
+        const held=shown&&c&&!isDawnOwnPostalCommand(c)&&!isDawnOwnBookmarkCommand(c)?
+          Object.freeze({command:c,attemptEpoch:shown.attemptEpoch}):null;
         if(shown&&!held)return null;
         return Object.freeze({...head,operations:water,held,a:p.a,b:p.b,officeWait,office:oldOffice});
       }
       const {chosen,letterRef,custody,firstShiftComplete,last}=p.postal;
-      const operations:readonly DawnOwnSelectedOp[]=Object.freeze([...water,...postalOffers(h,p)]);
-      return Object.freeze({...head,operations,held:shown,a:p.a,b:p.b,officeWait,office:oldOffice,
-        postal:Object.freeze({chosen,letterRef,custody,firstShiftComplete,last})});
+      const post=Object.freeze({chosen,letterRef,custody,firstShiftComplete,last});
+      const operations=Object.freeze([...water,...postalOffers(h,p)]);
+      if(p.returnBookmark){
+        const {lamp,bookmark:localBookmark}=p.returnBookmark;
+        return Object.freeze({...head,operations:Object.freeze([...operations,...bookmarkOffers(h,p)]),
+          held:shown,a:p.a,b:p.b,officeWait,office:oldOffice,postal:post,
+          returnBookmark:Object.freeze({lamp,bookmark:localBookmark})});
+      }
+      const c=shown?.command;
+      const held=shown&&c&&!isDawnOwnBookmarkCommand(c)?Object.freeze({command:c,attemptEpoch:shown.attemptEpoch}):null;
+      if(shown&&!held)return null;
+      return Object.freeze({...head,operations,held,a:p.a,b:p.b,officeWait,office:oldOffice,postal:post});
     },
     requestOfficeWait(h){
       const b=link;
@@ -461,19 +508,21 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     },
     offered:offer,
     act(h,attempt){
-      const b=link,j=journal,q=postal;
-      if(!b||!j||withPostal&&!q||!native(h,b,'idle')||locked()||unresolved())return 'unconfirmed';
+      const b=link,j=journal,q=postal,l=bookmark;
+      if(!b||!j||withPostal&&!q||withBookmark&&!l||!native(h,b,'idle')||locked()||unresolved())return 'unconfirmed';
       const d=readDawnTwoWaterlinesAttempt(file,h,attempt,'idle');
       if(!d||d.attemptEpoch!==b.epoch)return 'unconfirmed';
-      const p=postalActionOf(d.command,d.attemptEpoch),w=waterActionOf(d.command,d.attemptEpoch);
-      if(p&&(!withPostal||!q)||!p&&!w)return 'unconfirmed';
+      const back=bookmarkActionOf(d.command,d.attemptEpoch),p=postalActionOf(d.command,d.attemptEpoch),
+        w=waterActionOf(d.command,d.attemptEpoch);
+      if(back&&(!withBookmark||!l)||p&&(!withPostal||!q)||!back&&!p&&!w)return 'unconfirmed';
       const verdict=offer(h,d.command);
       if(verdict!=='offered'){
         if(!withPostal||verdict==='not-offered')return 'not-run';
         transportRetained=Object.freeze({command:d.command,attemptEpoch:d.attemptEpoch});
         return 'unconfirmed';
       }
-      const result=p&&q?runJournal(h,attempt,b,q,p):w?runJournal(h,attempt,b,j,w):null;
+      const result=back&&l?runJournal(h,attempt,b,l,back):p&&q?runJournal(h,attempt,b,q,p):
+        w?runJournal(h,attempt,b,j,w):null;
       if(!result||result.status==='unconfirmed')
         transportRetained=Object.freeze({command:d.command,attemptEpoch:d.attemptEpoch});
       return result?.status??'unconfirmed';
@@ -493,6 +542,17 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
         const action=postalActionOf(c,attemptEpoch);
         if(!action)return null;
         const found=read(h,r=>postal?.checkOwn(r,action)??null);
+        return found?.status==='confirmed'?found.receipt:null;
+      },
+    }:{}),
+    ...(withBookmark?{
+      bookmarkReceipt(h:object,c:DawnOwnBookmarkCommand,attemptEpoch:string){
+        // Historical returns are exact readback, not a current offer, a
+        // replay, or an observation of a lamp's illumination.
+        if(!exactReadback(c,attemptEpoch))return null;
+        const action=bookmarkActionOf(c,attemptEpoch);
+        if(!action)return null;
+        const found=read(h,r=>bookmark?.checkOwn(r,action)??null);
         return found?.status==='confirmed'?found.receipt:null;
       },
     }:{}),
@@ -519,7 +579,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
 export async function selectOriginalDawnTwoWaterlinesPrivatePlay(choice:Choice,phone:OriginalDawnTwoWaterlinesPhoneChoice,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,session:LocalAuthSession){
   const fixed=Object.freeze({...choice});
-  if((fixed.format!==undefined&&fixed.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)||phone.format!==fixed.format)
+  if((fixed.format!==undefined&&fixed.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT&&
+      fixed.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT)||phone.format!==fixed.format)
     throw Error('The private Dawn file and phone formats must match the explicit selection');
   const selectedOwner=await selectOriginalDawnTwoWaterlinesOwner({
     edition:fixed.edition,roomId:fixed.roomId,worldSaveId:fixed.worldSaveId,saveEpoch:fixed.saveEpoch,

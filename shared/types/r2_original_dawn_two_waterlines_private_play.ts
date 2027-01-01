@@ -231,8 +231,12 @@ const custodyStates=['none','dispatch','owner','relay'] as const;
 export type DawnOwnPostalOp=typeof postalOps[number];
 export type DawnOwnWaterlineCommand=DawnOwnWaterCommand;
 export type DawnOwnPostalCommand=Readonly<{op:DawnOwnPostalOp;ref:string}>;
-export type DawnOwnSelectedOp=DawnOwnWaterOp|DawnOwnPostalOp;
-export type DawnOwnSelectedCommand=DawnOwnWaterCommand|DawnOwnPostalCommand;
+export type DawnOwnPostalSupportedOp=DawnOwnWaterOp|DawnOwnPostalOp;
+export type DawnOwnPostalSupportedCommand=DawnOwnWaterCommand|DawnOwnPostalCommand;
+export type DawnOwnPostalAttempt=Readonly<{command:DawnOwnPostalSupportedCommand;attemptEpoch:string}>;
+export type DawnOwnPostalOffer=Readonly<{op:DawnOwnPostalSupportedOp;offer:string}>;
+export type DawnOwnSelectedOp=DawnOwnPostalSupportedOp|DawnOwnBookmarkOp;
+export type DawnOwnSelectedCommand=DawnOwnPostalSupportedCommand|DawnOwnBookmarkCommand;
 export type DawnOwnSelectedAttempt=Readonly<{command:DawnOwnSelectedCommand;attemptEpoch:string}>;
 export type DawnOwnSelectedOffer=Readonly<{op:DawnOwnSelectedOp;offer:string}>;
 type PostalReceiptHead=Receipt&Readonly<{officeReceiptRef:string;stationRef:string}>;
@@ -246,35 +250,36 @@ export type DawnOwnPostalProgress=Readonly<{
   firstShiftComplete:boolean;last:DawnOwnPostalReceipt|null;
 }>;
 export type DawnOwnPostalView=Readonly<Omit<DawnOwnWaterView,'offers'|'held'>&{
-  offers:readonly DawnOwnSelectedOffer[];held:DawnOwnSelectedAttempt|null;postal:DawnOwnPostalProgress;
+  offers:readonly DawnOwnPostalOffer[];held:DawnOwnPostalAttempt|null;postal:DawnOwnPostalProgress;
 }>;
-export type DawnOwnSelectedView=DawnOwnWaterView|DawnOwnPostalView;
+export type DawnOwnSelectedView=DawnOwnWaterView|DawnOwnPostalView|DawnOwnBookmarkView;
 type PostalInputHead=Readonly<{type:typeof DAWN_OWN_POSTAL_INPUT;epoch:string;seq:number}>;
 export type DawnOwnPostalInput=Readonly<
   {type:typeof DAWN_OWN_POSTAL_INPUT;kind:'hello'}|PostalInputHead&(
     {kind:'view'}|{kind:'wait-office'}|{kind:'cancel-office-wait'}|{kind:'move';direction:DawnOwnWaterDirection}|
-    {kind:'act';command:DawnOwnSelectedCommand;offer:string}|
-    {kind:'check';command:DawnOwnSelectedCommand;attemptEpoch:string}
+    {kind:'act';command:DawnOwnPostalSupportedCommand;offer:string}|
+    {kind:'check';command:DawnOwnPostalSupportedCommand;attemptEpoch:string}
   )
 >;
 type PostalOutputHead=Readonly<{type:typeof DAWN_OWN_POSTAL_OUTPUT;scope:string;actor:string;epoch:string;seq:number}>;
 export type DawnOwnPostalOutput=Readonly<PostalOutputHead&(
   {kind:'welcome';seq:0;view:DawnOwnPostalView}|{kind:'view';view:DawnOwnPostalView}|{kind:'wait'}|
-  {kind:'result';command:DawnOwnSelectedCommand;attemptEpoch:string;outcome:typeof outcomes[number];
+  {kind:'result';command:DawnOwnPostalSupportedCommand;attemptEpoch:string;outcome:typeof outcomes[number];
    view:DawnOwnPostalView|null;postalReceipt:DawnOwnPostalReceipt|null}
 )>;
-export type DawnOwnSelectedInput=DawnOwnWaterInput|DawnOwnPostalInput;
-export type DawnOwnSelectedOutput=DawnOwnWaterOutput|DawnOwnPostalOutput;
+export type DawnOwnSelectedInput=DawnOwnWaterInput|DawnOwnPostalInput|DawnOwnBookmarkInput;
+export type DawnOwnSelectedOutput=DawnOwnWaterOutput|DawnOwnPostalOutput|DawnOwnBookmarkOutput;
 
 export const dawnOwnPostalOp=(x:unknown):x is DawnOwnPostalOp=>oneOf(x,postalOps);
 export const isDawnOwnPostalCommand=(c:DawnOwnSelectedCommand):c is DawnOwnPostalCommand=>dawnOwnPostalOp(c.op);
-export function readDawnOwnSelectedCommand(v:unknown):DawnOwnSelectedCommand|null{
+export function readDawnOwnSelectedCommand(v:unknown):DawnOwnPostalSupportedCommand|null{
   if(plain(v)&&keys(v,['op','ref'])&&dawnOwnPostalOp(v.op)&&dawnOwnWaterRef(v.ref))
     return Object.freeze({op:v.op,ref:v.ref});
   return readDawnOwnWaterCommand(v);
 }
 export function equalDawnOwnSelectedCommand(a:DawnOwnSelectedCommand,b:DawnOwnSelectedCommand):boolean{
-  if(isDawnOwnPostalCommand(a)||isDawnOwnPostalCommand(b))return a.op===b.op&&a.ref===b.ref;
+  if(isDawnOwnPostalCommand(a)||isDawnOwnPostalCommand(b)||isDawnOwnBookmarkCommand(a)||isDawnOwnBookmarkCommand(b))
+    return a.op===b.op&&a.ref===b.ref;
   return equalDawnOwnWaterCommand(a,b);
 }
 export function readDawnOwnPostalInput(raw:unknown):DawnOwnPostalInput|null{
@@ -362,7 +367,7 @@ function readPostalView(v:unknown):DawnOwnPostalView|null{
   if(!plain(v)||!keys(v,['map','fixed','visit','frame','x','y','move','officeWait','offers','held','a','b','office','postal'])||
      !Array.isArray(v.offers)||v.offers.length>7)return null;
   const {postal,offers,held,...water}=v;
-  let actualHeld:DawnOwnSelectedAttempt|null=null,waterHeld:unknown=held;
+  let actualHeld:DawnOwnPostalAttempt|null=null,waterHeld:unknown=held;
   if(plain(held)&&keys(held,['command','attemptEpoch'])&&dawnOwnWaterRef(held.attemptEpoch)){
     const cmd=readDawnOwnSelectedCommand(held.command);
     if(cmd&&isDawnOwnPostalCommand(cmd)){
@@ -374,7 +379,7 @@ function readPostalView(v:unknown):DawnOwnPostalView|null{
   if(!base||actualHeld&&!base.office)return null;
   const status=postalProgress(postal,base);
   if(!status)return null;
-  const shown:DawnOwnSelectedOffer[]=[],seen=new Set<DawnOwnSelectedOp>(),offerRefs=new Set<string>();
+  const shown:DawnOwnPostalOffer[]=[],seen=new Set<DawnOwnPostalSupportedOp>(),offerRefs=new Set<string>();
   for(const x of offers){
     if(!plain(x)||!keys(x,['op','offer'])||!dawnOwnWaterRef(x.offer)||
        (!oneOf(x.op,ops)&&!dawnOwnPostalOp(x.op))||seen.has(x.op)||offerRefs.has(x.offer)||
@@ -396,6 +401,9 @@ export function equalDawnOwnPostalProgress(a:DawnOwnPostalProgress,b:DawnOwnPost
 }
 export function equalDawnOwnSelectedProgress(a:DawnOwnSelectedView,b:DawnOwnSelectedView):boolean{
   if(!equalDawnOwnWaterProgress(a,b))return false;
+  if('returnBookmark' in a?
+     !('returnBookmark' in b)||!equalDawnOwnBookmarkProgress(a.returnBookmark,b.returnBookmark):'returnBookmark' in b)
+    return false;
   return 'postal' in a?'postal' in b&&equalDawnOwnPostalProgress(a.postal,b.postal):!('postal' in b);
 }
 /** Both exact replies can occur on one native frame only at the same
@@ -406,7 +414,8 @@ function sameFrameReturn(take:DawnOwnPostalReceipt,returned:DawnOwnPostalReceipt
     take.stationRef===returned.stationRef&&take.letterRef===returned.letterRef&&
     take.officeReceiptRef===returned.officeReceiptRef;
 }
-export function dawnOwnPostalSingleCommit(a:DawnOwnPostalView,b:DawnOwnPostalView,c:DawnOwnPostalCommand,
+type PostalReceiptContext=Pick<DawnOwnPostalView,'a'|'b'|'office'|'frame'|'postal'>;
+export function dawnOwnPostalSingleCommit(a:PostalReceiptContext,b:PostalReceiptContext,c:DawnOwnPostalCommand,
     epoch:string,r:DawnOwnPostalReceipt|null):boolean{
   if(!equalDawnOwnWaterProgress(a,b)||!r||!dawnOwnPostalReceiptMatches(r,c,epoch)||!samePostalReceipt(r,b.postal.last)||
      (a.postal.last!==null&&r.frame<=a.postal.last.frame&&!sameFrameReturn(a.postal.last,r)))return false;
@@ -422,7 +431,7 @@ export function dawnOwnPostalSingleCommit(a:DawnOwnPostalView,b:DawnOwnPostalVie
       next.letterRef===old.letterRef;
   }
 }
-function listedPostalResult(view:DawnOwnPostalView,r:DawnOwnPostalReceipt,outcome:'committed'|'historical'):boolean{
+function listedPostalResult(view:PostalReceiptContext,r:DawnOwnPostalReceipt,outcome:'committed'|'historical'):boolean{
   const last=view.postal.last;
   if(!last||!postalReceiptAt(view,view.frame,r)||(r.letterRef!==null&&r.letterRef!==view.postal.letterRef))return false;
   if(samePostalReceipt(r,last))return true;
@@ -434,7 +443,7 @@ function listedPostalResult(view:DawnOwnPostalView,r:DawnOwnPostalReceipt,outcom
 /** Full positive proof must correlate to the exact selected view, not merely
  * to its last action or to a caller's claimed reference. The native caller
  * must still have observed the exact already-committed same-file event. */
-export function dawnOwnPostalResultMatches(view:DawnOwnPostalView,proof:unknown,c:DawnOwnPostalCommand,
+export function dawnOwnPostalResultMatches(view:PostalReceiptContext,proof:unknown,c:DawnOwnPostalCommand,
     epoch:string,outcome:'committed'|'historical'):boolean{
   const r=postalReceipt(proof);
   return r!==null&&dawnOwnPostalReceiptMatches(r,c,epoch)&&listedPostalResult(view,r,outcome);
@@ -473,4 +482,212 @@ export function readDawnOwnPostalOutput(raw:unknown):DawnOwnPostalOutput|null{
     }else if(proof!==null||!dawnOwnWaterReceiptMatches(view,command,v.attemptEpoch))return null;
   }
   return Object.freeze({...base,kind:'result',command,attemptEpoch:v.attemptEpoch,outcome:v.outcome,view,postalReceipt:proof});
+}
+
+/** Third explicit selection: original relay receipt, then two local manual
+ * actions. Position is presentation only; the native writer independently
+ * proves the original physical foot and committed receipt on every turn. */
+export const DAWN_OWN_BOOKMARK_FORMAT='two-waterlines-postal-bookmark-v1';
+export const DAWN_OWN_BOOKMARK_INPUT='r2-original-own-dawn-two-waterlines-input@3';
+export const DAWN_OWN_BOOKMARK_OUTPUT='r2-original-own-dawn-two-waterlines-output@3';
+const bookmarkOps=['read-lamp','keep-bookmark'] as const;
+export type DawnOwnBookmarkOp=typeof bookmarkOps[number];
+export type DawnOwnBookmarkCommand=Readonly<{op:DawnOwnBookmarkOp;ref:string}>;
+type BookmarkReceiptHead=Receipt&Readonly<{
+  officeReceiptRef:string;deliveryReceiptRef:string;letterRef:string;relayStationRef:string;siteRef:string;
+}>;
+export type DawnOwnLampReceipt=Readonly<BookmarkReceiptHead&{action:'read-lamp';site:'lamp'}>;
+export type DawnOwnKeptBookmarkReceipt=Readonly<BookmarkReceiptHead&{action:'keep-bookmark';site:'west';lampRef:string}>;
+export type DawnOwnBookmarkReceipt=DawnOwnLampReceipt|DawnOwnKeptBookmarkReceipt;
+export type DawnOwnBookmarkProgress=Readonly<{lamp:DawnOwnLampReceipt|null;bookmark:DawnOwnKeptBookmarkReceipt|null}>;
+export type DawnOwnBookmarkView=Readonly<Omit<DawnOwnPostalView,'offers'|'held'>&{
+  offers:readonly DawnOwnSelectedOffer[];held:DawnOwnSelectedAttempt|null;returnBookmark:DawnOwnBookmarkProgress;
+}>;
+type BookmarkInputHead=Readonly<{type:typeof DAWN_OWN_BOOKMARK_INPUT;epoch:string;seq:number}>;
+export type DawnOwnBookmarkInput=Readonly<
+  {type:typeof DAWN_OWN_BOOKMARK_INPUT;kind:'hello'}|BookmarkInputHead&(
+    {kind:'view'}|{kind:'wait-office'}|{kind:'cancel-office-wait'}|{kind:'move';direction:DawnOwnWaterDirection}|
+    {kind:'act';command:DawnOwnSelectedCommand;offer:string}|
+    {kind:'check';command:DawnOwnSelectedCommand;attemptEpoch:string}
+  )
+>;
+type BookmarkOutputHead=Readonly<{type:typeof DAWN_OWN_BOOKMARK_OUTPUT;scope:string;actor:string;epoch:string;seq:number}>;
+export type DawnOwnBookmarkOutput=Readonly<BookmarkOutputHead&(
+  {kind:'welcome';seq:0;view:DawnOwnBookmarkView}|{kind:'view';view:DawnOwnBookmarkView}|{kind:'wait'}|
+  {kind:'result';command:DawnOwnSelectedCommand;attemptEpoch:string;outcome:typeof outcomes[number];
+   view:DawnOwnBookmarkView|null;postalReceipt:DawnOwnPostalReceipt|null;bookmarkReceipt:DawnOwnBookmarkReceipt|null}
+)>;
+
+export const dawnOwnBookmarkOp=(x:unknown):x is DawnOwnBookmarkOp=>oneOf(x,bookmarkOps);
+export const isDawnOwnBookmarkCommand=(c:DawnOwnSelectedCommand):c is DawnOwnBookmarkCommand=>dawnOwnBookmarkOp(c.op);
+export function readDawnOwnBookmarkCommand(v:unknown):DawnOwnSelectedCommand|null{
+  if(plain(v)&&keys(v,['op','ref'])&&dawnOwnBookmarkOp(v.op)&&dawnOwnWaterRef(v.ref))
+    return Object.freeze({op:v.op,ref:v.ref});
+  return readDawnOwnSelectedCommand(v);
+}
+export function readDawnOwnBookmarkInput(raw:unknown):DawnOwnBookmarkInput|null{
+  const v=json(raw,1024);
+  if(!v||v.type!==DAWN_OWN_BOOKMARK_INPUT)return null;
+  if(v.kind==='hello'&&keys(v,['type','kind']))return Object.freeze({type:DAWN_OWN_BOOKMARK_INPUT,kind:'hello'});
+  if(!dawnOwnWaterRef(v.epoch)||!natural(v.seq,1))return null;
+  const base={type:DAWN_OWN_BOOKMARK_INPUT,epoch:v.epoch,seq:v.seq} as const;
+  const head=['type','kind','epoch','seq'];
+  if(v.kind==='view'&&keys(v,head))return Object.freeze({...base,kind:'view'});
+  if(v.kind==='wait-office'&&keys(v,head))return Object.freeze({...base,kind:'wait-office'});
+  if(v.kind==='cancel-office-wait'&&keys(v,head))return Object.freeze({...base,kind:'cancel-office-wait'});
+  if(v.kind==='move'&&keys(v,[...head,'direction'])&&oneOf(v.direction,dirs))
+    return Object.freeze({...base,kind:'move',direction:v.direction});
+  if(v.kind==='act'&&keys(v,[...head,'command','offer'])&&dawnOwnWaterRef(v.offer)){
+    const command=readDawnOwnBookmarkCommand(v.command);
+    return command?Object.freeze({...base,kind:'act',command,offer:v.offer}):null;
+  }
+  if(v.kind==='check'&&keys(v,[...head,'command','attemptEpoch'])&&dawnOwnWaterRef(v.attemptEpoch)){
+    const command=readDawnOwnBookmarkCommand(v.command);
+    return command?Object.freeze({...base,kind:'check',command,attemptEpoch:v.attemptEpoch}):null;
+  }
+  return null;
+}
+function bookmarkTerrain(site:'lamp'|'west',ref:unknown):string|null{
+  const prefix='dawn-return-'+site+':';
+  if(typeof ref!=='string'||!ref.startsWith(prefix))return null;
+  const terrain=ref.slice(prefix.length);
+  return dawnOwnWaterScope(terrain)?terrain:null;
+}
+function bookmarkReceipt(v:unknown):DawnOwnBookmarkReceipt|null{
+  if(!plain(v))return null;
+  const names=['action','ref','attemptEpoch','frame','site','siteRef','officeReceiptRef','deliveryReceiptRef',
+    'letterRef','relayStationRef'];
+  const lampShape=keys(v,names);
+  if(!lampShape&&!keys(v,[...names,'lampRef']))return null;
+  const r=receipt(v);
+  if(!r||!dawnOwnBookmarkOp(v.action)||lampShape!==(v.action==='read-lamp')||Object.is(r.frame,-0)||
+     !dawnOwnWaterRef(v.officeReceiptRef)||!dawnOwnWaterRef(v.deliveryReceiptRef)||
+     !dawnOwnWaterRef(v.letterRef)||!dawnOwnWaterRef(v.relayStationRef)||
+     new Set([r.ref,v.officeReceiptRef,v.deliveryReceiptRef,v.letterRef]).size!==4)return null;
+  const {action,site,siteRef,officeReceiptRef,deliveryReceiptRef,letterRef,relayStationRef}=v;
+  if(typeof siteRef!=='string')return null;
+  const head={...r,siteRef,officeReceiptRef,deliveryReceiptRef,letterRef,relayStationRef};
+  if(action==='read-lamp'&&site==='lamp'&&bookmarkTerrain(site,siteRef)!==null)return Object.freeze({...head,action,site});
+  if(action==='keep-bookmark'&&site==='west'&&bookmarkTerrain(site,siteRef)!==null&&
+     dawnOwnWaterRef(v.lampRef)&&![r.ref,officeReceiptRef,deliveryReceiptRef,letterRef].includes(v.lampRef))
+    return Object.freeze({...head,action,site,lampRef:v.lampRef});
+  return null;
+}
+function bookmarkReceiptAt(v:PostalReceiptContext,r:DawnOwnBookmarkReceipt):boolean{
+  const prior=v.postal.last;
+  return prior?.action==='deliver-postal'&&v.postal.firstShiftComplete&&v.postal.custody==='relay'&&
+    r.officeReceiptRef===v.office?.ref&&r.officeReceiptRef===prior.officeReceiptRef&&
+    r.deliveryReceiptRef===prior.ref&&r.letterRef===prior.letterRef&&r.letterRef===v.postal.letterRef&&
+    r.relayStationRef===prior.stationRef&&r.frame>prior.frame&&r.frame<=v.frame&&
+    r.ref!==v.a?.ref&&r.ref!==v.b?.ref;
+}
+function readBookmarkProgress(raw:unknown,base:PostalReceiptContext):DawnOwnBookmarkProgress|null{
+  if(!plain(raw)||!keys(raw,['lamp','bookmark']))return null;
+  const lamp=raw.lamp===null?null:bookmarkReceipt(raw.lamp);
+  if(raw.lamp!==null&&(lamp?.action!=='read-lamp'||!bookmarkReceiptAt(base,lamp)))return null;
+  const bookmark=raw.bookmark===null?null:bookmarkReceipt(raw.bookmark);
+  if(raw.bookmark!==null&&(!lamp||bookmark?.action!=='keep-bookmark'||!bookmarkReceiptAt(base,bookmark)||
+     bookmark.lampRef!==lamp.ref||bookmark.frame<=lamp.frame||
+     bookmarkTerrain('west',bookmark.siteRef)!==bookmarkTerrain('lamp',lamp.siteRef)))return null;
+  return Object.freeze({lamp:lamp?.action==='read-lamp'?lamp:null,bookmark:bookmark?.action==='keep-bookmark'?bookmark:null});
+}
+function bookmarkOfferAt(op:DawnOwnBookmarkOp,base:DawnOwnPostalView,s:DawnOwnBookmarkProgress):boolean{
+  const prior=base.postal.last;
+  if(prior?.action!=='deliver-postal'||base.officeWait!=='unavailable'||base.held||s.bookmark||
+     !base.postal.firstShiftComplete||base.postal.custody!=='relay')return false;
+  const x=Math.floor(base.x),y=Math.floor(base.y);
+  return op==='read-lamp'?s.lamp===null&&base.frame>prior.frame&&x===25&&y===16:
+    s.lamp!==null&&base.frame>s.lamp.frame&&x===4&&y===12;
+}
+function readBookmarkView(v:unknown):DawnOwnBookmarkView|null{
+  if(!plain(v)||!keys(v,['map','fixed','visit','frame','x','y','move','officeWait',
+     'offers','held','a','b','office','postal','returnBookmark'])||!Array.isArray(v.offers)||v.offers.length>9)return null;
+  const {returnBookmark,offers,held,...postal}=v;
+  let actualHeld:DawnOwnSelectedAttempt|null=null,postalHeld:unknown=held;
+  if(plain(held)&&keys(held,['command','attemptEpoch'])&&dawnOwnWaterRef(held.attemptEpoch)){
+    const cmd=readDawnOwnBookmarkCommand(held.command);
+    if(cmd&&isDawnOwnBookmarkCommand(cmd)){
+      if(offers.length!==0||v.move!==false||v.officeWait!=='unavailable')return null;
+      actualHeld=Object.freeze({command:cmd,attemptEpoch:held.attemptEpoch});postalHeld=null;
+    }
+  }
+  const base=readPostalView({...postal,offers:offers.filter(x=>!(plain(x)&&dawnOwnBookmarkOp(x.op))),held:postalHeld});
+  if(!base||actualHeld&&!base.postal.firstShiftComplete)return null;
+  const status=readBookmarkProgress(returnBookmark,base);
+  if(!status)return null;
+  const shown:DawnOwnSelectedOffer[]=[],seen=new Set<DawnOwnSelectedOp>(),offerRefs=new Set<string>();
+  for(const x of offers){
+    if(!plain(x)||!keys(x,['op','offer'])||!dawnOwnWaterRef(x.offer)||
+       (!oneOf(x.op,ops)&&!dawnOwnPostalOp(x.op)&&!dawnOwnBookmarkOp(x.op))||
+       seen.has(x.op)||offerRefs.has(x.offer)||(dawnOwnBookmarkOp(x.op)&&!bookmarkOfferAt(x.op,base,status))||
+       (base.held!==null&&offers.length!==0))return null;
+    seen.add(x.op);offerRefs.add(x.offer);shown.push(Object.freeze({op:x.op,offer:x.offer}));
+  }
+  return Object.freeze({...base,offers:Object.freeze(shown),held:actualHeld??base.held,returnBookmark:status});
+}
+function sameBookmarkReceipt(a:DawnOwnBookmarkReceipt|null,b:DawnOwnBookmarkReceipt|null):boolean{
+  return a===b||(a!==null&&b!==null&&sameReceipt(a,b)&&a.action===b.action&&a.site===b.site&&a.siteRef===b.siteRef&&
+    a.officeReceiptRef===b.officeReceiptRef&&a.deliveryReceiptRef===b.deliveryReceiptRef&&
+    a.letterRef===b.letterRef&&a.relayStationRef===b.relayStationRef&&
+    (a.action!=='keep-bookmark'||b.action==='keep-bookmark'&&a.lampRef===b.lampRef));
+}
+export function equalDawnOwnBookmarkProgress(a:DawnOwnBookmarkProgress,b:DawnOwnBookmarkProgress):boolean{
+  return sameBookmarkReceipt(a.lamp,b.lamp)&&sameBookmarkReceipt(a.bookmark,b.bookmark);
+}
+type BookmarkReceiptContext=PostalReceiptContext&Pick<DawnOwnBookmarkView,'returnBookmark'>;
+export function dawnOwnBookmarkResultMatches(view:BookmarkReceiptContext,proof:unknown,c:DawnOwnBookmarkCommand,
+    epoch:string,outcome:'committed'|'historical'):boolean{
+  const r=bookmarkReceipt(proof);
+  if(!r||r.action!==c.op||r.ref!==c.ref||r.attemptEpoch!==epoch||!bookmarkReceiptAt(view,r))return false;
+  const state=readBookmarkProgress(view.returnBookmark,view);
+  if(!state)return false;
+  if(r.action==='read-lamp')return (outcome==='historical'||state.bookmark===null)&&sameBookmarkReceipt(r,state.lamp);
+  return sameBookmarkReceipt(r,state.bookmark);
+}
+export function dawnOwnBookmarkSingleCommit(a:BookmarkReceiptContext,b:BookmarkReceiptContext,
+    c:DawnOwnBookmarkCommand,epoch:string,r:DawnOwnBookmarkReceipt|null):boolean{
+  if(!equalDawnOwnWaterProgress(a,b)||!equalDawnOwnPostalProgress(a.postal,b.postal)||
+     !dawnOwnBookmarkResultMatches(b,r,c,epoch,'committed')||a.returnBookmark.bookmark!==null)return false;
+  if(c.op==='read-lamp')return a.returnBookmark.lamp===null;
+  return a.returnBookmark.lamp!==null&&sameBookmarkReceipt(a.returnBookmark.lamp,b.returnBookmark.lamp);
+}
+export function readDawnOwnBookmarkOutput(raw:unknown):DawnOwnBookmarkOutput|null{
+  const v=json(raw,8192);
+  if(!v||v.type!==DAWN_OWN_BOOKMARK_OUTPUT||!dawnOwnWaterScope(v.scope)||!dawnOwnWaterActor(v.actor)||
+     !dawnOwnWaterRef(v.epoch)||!natural(v.seq))return null;
+  const base={type:DAWN_OWN_BOOKMARK_OUTPUT,scope:v.scope,actor:v.actor,epoch:v.epoch,seq:v.seq} as const;
+  const head=['type','kind','scope','actor','epoch','seq'];
+  if(v.kind==='wait'&&keys(v,head))return Object.freeze({...base,kind:'wait'});
+  if(v.kind==='welcome'&&v.seq===0&&keys(v,[...head,'view'])){
+    const view=readBookmarkView(v.view);
+    return view?Object.freeze({...base,kind:'welcome',seq:0,view}):null;
+  }
+  if(v.seq===0)return null;
+  if(v.kind==='view'&&keys(v,[...head,'view'])){
+    const view=readBookmarkView(v.view);
+    return view?Object.freeze({...base,kind:'view',view}):null;
+  }
+  if(v.kind!=='result'||!keys(v,[...head,'command','attemptEpoch','outcome','view','postalReceipt','bookmarkReceipt'])||
+     !dawnOwnWaterRef(v.attemptEpoch)||!oneOf(v.outcome,outcomes))return null;
+  const command=readDawnOwnBookmarkCommand(v.command);
+  if(!command)return null;
+  const view=readBookmarkView(v.view),post=v.postalReceipt===null?null:postalReceipt(v.postalReceipt),
+    mark=v.bookmarkReceipt===null?null:bookmarkReceipt(v.bookmarkReceipt);
+  if(v.postalReceipt!==null&&!post||v.bookmarkReceipt!==null&&!mark)return null;
+  if(v.outcome==='unconfirmed'){
+    if(post||mark||(v.view!==null&&(!view?.held||!equalDawnOwnSelectedCommand(view.held.command,command)||
+       view.held.attemptEpoch!==v.attemptEpoch)))return null;
+  }else{
+    if(!view||view.held)return null;
+    if(v.outcome==='not-run'){
+      if(post||mark||[view.a?.ref,view.b?.ref,view.office?.ref,view.postal.last?.ref,view.postal.letterRef,
+         view.returnBookmark.lamp?.ref,view.returnBookmark.bookmark?.ref].includes(command.ref))return null;
+    }else if(isDawnOwnBookmarkCommand(command)){
+      if(post||!dawnOwnBookmarkResultMatches(view,mark,command,v.attemptEpoch,v.outcome))return null;
+    }else if(isDawnOwnPostalCommand(command)){
+      if(mark||!post||!dawnOwnPostalReceiptMatches(post,command,v.attemptEpoch)||!listedPostalResult(view,post,v.outcome))return null;
+    }else if(post||mark||!dawnOwnWaterReceiptMatches(view,command,v.attemptEpoch))return null;
+  }
+  return Object.freeze({...base,kind:'result',command,attemptEpoch:v.attemptEpoch,outcome:v.outcome,
+    view,postalReceipt:post,bookmarkReceipt:mark});
 }
