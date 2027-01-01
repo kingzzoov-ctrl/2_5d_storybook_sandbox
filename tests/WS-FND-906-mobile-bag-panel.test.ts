@@ -77,7 +77,7 @@ import { UiOverlay as Overlay906 } from '../client/src/three/ui_binding.ts';
 import { buildOwnInventoryView as own906, parseOwnInventory as parse906 } from '../client/src/ui/inventory.ts';
 
 /** 320×568 假画布上只画背包,记下画出的每一段文字(描边与填充分开)。 */
-function bagTexts906(hoverSlot: number): { fill: string[]; stroke: string[] } {
+function bagTexts906(hoverSlot: number): { fill: string[]; stroke: string[]; ui: Overlay906 } {
   const fill: string[] = [], stroke: string[] = [];
   const store: Record<string, unknown> = {
     measureText: () => ({ width: 0 }),
@@ -99,7 +99,7 @@ function bagTexts906(hoverSlot: number): { fill: string[]; stroke: string[] } {
   (ui as unknown as { drawInventory(s: unknown, a: number): void }).drawInventory(
     { view: own906(snapshot), hoverSlot, dragging: false, dragFrom: -1, activeCategory: null, invQuery: '' }, 1,
   );
-  return { fill, stroke };
+  return { fill, stroke, ui };
 }
 
 test906('FND906-8 ★ 背包格子:只有 1 件时不画件数,2 件起照画;点按详情仍给精确件数', () => {
@@ -146,6 +146,25 @@ test906('FND906-10 ★ G65:绘制层的页偏移只许乘 INVENTORY_PAGE_SLOTS',
   const factors = [...code.matchAll(/\bpage\s*\*\s*([\w$]+)/g)].map((m) => m[1]);
   ok906(factors.length >= 2, '前提:两处页偏移都扫到了');
   eq906(factors.filter((f) => f !== 'INVENTORY_PAGE_SLOTS'), [], '页偏移的乘数');
+});
+
+test906('FND906-11 G65:实际悬停绘制使用本页命中的全局格号', () => {
+  const { ui, fill } = bagTexts906(-1);
+  const view = view906({ page: 1 });
+  const shown = view.slots.map((sl, k) => ({ sl, k })).filter(({ sl }) => sl.visible);
+  ok906(view.page === 1 && shown.length > 1, '第二页有多个可区分的图标');
+  for (const { sl, k } of [shown[0]!, shown[shown.length - 1]!]) {
+    const r = rect906(ui.invLayout, k);
+    const hit = hit906(ui.invLayout, r.x + r.w / 2, r.y + r.h / 2, view.page, cats906());
+    if (hit.kind !== 'slot') throw Error('悬停点未命中背包格');
+    fill.length = 0;
+    ui.draw({
+      view, panel: UiPanel.INVENTORY, openProgress: 1, hoverSlot: hit.indexInPage,
+      invQuery: '', activeCategory: null, dragging: false, telegraphRing: [], blueprintOutline: [],
+      party: { active: false }, rush: { total: 0 }, keysHint: '',
+    } as unknown as Parameters<Overlay906['draw']>[0]);
+    eq906(fill.filter(text => text.includes('|分类:')), [tip906(sl.item.id)], '悬停实际画出的唯一提示属于当前物品');
+  }
 });
 
 report('WS-FND-906');
