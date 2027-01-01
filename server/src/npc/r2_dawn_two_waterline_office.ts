@@ -9,6 +9,8 @@ import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { RoomRole } from '../db/repo.ts';
 import { readDawnTwoWaterlinesFile, readDawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesRoot, type DawnTwoWaterlinesRootView } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
+import { readDawnWestRoundtripRoomRoot,readOriginalDawnWestRoundtripFile,
+  type DawnWestRoundtripRoot,type DawnWestRoundtripRoomRootView } from '../db/r2_original_dawn_west_roundtrip_private_file.ts';
 import { hasCurrentDawnTwoWaterlinesOffice, hasCurrentDawnTwoWaterlineSources } from '../sim/r2_dawn_two_waterlines_native.ts';
 import { WorldSim as NativeWorld, mulberry32, type WorldSim } from '../sim/world_sim.ts';
 import { CHUNK_W } from '../world/chunk.ts';
@@ -158,7 +160,8 @@ type Mounted = Readonly<{
   inspect:(r:DawnTwoWaterlinesRootView)=>DawnTwoWaterlineOfficeEvidence|null;
   waitStatus:(r:DawnTwoWaterlinesRootView)=>DawnTwoWaterlineWaitStatus|null;
   primer:(r:DawnTwoWaterlinesRootView)=>boolean;
-  capture:(r:DawnTwoWaterlinesRootView)=>string;
+  capture:(r:DawnTwoWaterlinesRootView,root:DawnTwoWaterlinesRoot)=>string;
+  advanceReturned:(v:DawnWestRoundtripRoomRootView,root:DawnWestRoundtripRoot,advance:()=>boolean)=>boolean;
 }>;
 const mounted = new WeakMap<WorldSim,Mounted>();
 type DawnTwoWaterlineWaitStatus = 'ready'|'waiting';
@@ -182,12 +185,21 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
     const seat=members.get(id),p=r.room.playerState(id),body=bodies.get(id);
     // The short-lived genuine native Root owns the Room private member pin.
     // Neither an injected proof nor a generic RoomRuntime authority reaches this leaf.
-    const retained=mode==='reopen' ? r.pinCurrentOwnerMember() : null;
+    const paired=readOriginalDawnWestRoundtripFile(r.file);
+    if ((r.westActiveVisit===undefined)!==(paired===null) ||
+        (paired!==null&&(paired.roomForVisit(0)!==r.room||paired.worldForVisit(0)!==world))) return false;
+    const parked=mode==='reopen'&&paired!==null&&r.westActiveVisit===1;
+    const retained=mode==='reopen'&&!parked ? r.pinCurrentOwnerMember() : null;
     const confirmedSeat=()=>{
       if (r.room.members!==members || world.physics.bodies!==bodies) return false;
-      if (mode==='create') return r.sections?.player==='unadmitted' && r.frame===0 && members.size===0 &&
-        world.playerCount===0 && bodies.size===0 && r.room.state.players.length===0 &&
+      const empty=()=>members.size===0 && world.playerCount===0 && bodies.size===0 && r.room.state.players.length===0 &&
         seat===undefined && body===undefined && p===undefined;
+      if (mode==='create') return r.sections?.player==='unadmitted' && r.frame===0 && empty();
+      // The incumbent is in its original room; the active owner is not.
+      // Only the actual selected both-room File can mint this v4 mount cut.
+      if (parked) return !!r.sections&&r.sections.player!=='unadmitted'&&empty()&&
+        exactRoot(root,'mount',world,raw)===r&&paired.roomForVisit(0)===r.room;
+
       if (mode!=='reopen' || !r.sections || r.sections.player==='unadmitted' || members.size!==1 ||
           world.playerCount!==1 || bodies.size!==1 || !seat || seat.userId!==id || seat.role!==RoomRole.OWNER ||
           !seat.connected || typeof seat.token!=='string' || seat.token.length===0 || members.get(id)!==seat ||
@@ -223,6 +235,8 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
     const watchesBoard=chunk.watchObject(nx%CHUNK_W,ny%CHUNK_W,516);
     const board=()=>grid.getChunk(cx,cy)===chunk && watchesBoard() && nativeCell(SITE.notice.at,516);
     let mounting=true, terminal=false, capturing=false, hotState=accepted.state;
+    let captureCurrent:(()=>boolean)|null=null;
+    let returnedAmbient:(()=>boolean)|null=null;
     let planned:{frame:number;duty:string}|null=null;
     let arrival:{frame:number;duty:string}|null=null;
     const fileCurrent=(phase:'idle'|'active')=>{
@@ -235,8 +249,9 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
       return f.current(phase) || (phase==='idle' && mounting && confirmedSeat() &&
         exactRoot(root,'mount',world,raw)===r);
     };
+    const ambientCurrent=()=>fileCurrent('idle')||returnedAmbient?.()===true;
     const temporary=()=>{
-      if ((!capturing && (terminal || !fileCurrent('idle'))) || (capturing && !fileCurrent('active'))) return denied();
+      if ((!capturing && (terminal || !ambientCurrent())) || (capturing && captureCurrent?.()!==true)) return denied();
       return {...original,state:JSON.parse(hotState)} as NpcRow;
     };
     // Real native factory has one body; a narrow brain buffer may only update
@@ -269,7 +284,7 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
       next(b){
         planned=null;
         arrival=null;
-        if (terminal || !fileCurrent('idle') || b.npcId!==NPC || b.stage!=='ADULT' || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return null;
+        if (terminal || !ambientCurrent() || b.npcId!==NPC || b.stage!=='ADULT' || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return null;
         const i=CORRIDOR.findIndex(([x,y])=>x===Math.floor(b.x)&&y===Math.floor(b.y));
         if (i<0) return {x:b.x,y:b.y}; // Do not teleport onto the corridor.
         const duty=originalMorning(),j=duty?CORRIDOR.length-1:0;
@@ -280,7 +295,7 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
       },
       arrived(b){
         const duty=originalMorning(),[x,y]=SITE.incumbentFoot;
-        if (!terminal && fileCurrent('idle') && b.npcId===NPC && b.stage==='ADULT' &&
+        if (!terminal && ambientCurrent() && b.npcId===NPC && b.stage==='ADULT' &&
             duty!==null && planned?.frame===world.frame && planned.duty===duty && dry(SITE.incumbentFoot) && board() &&
             Math.hypot(b.x-x-.5,b.y-y-.5)<=.05)
           arrival={frame:world.frame,duty};
@@ -375,34 +390,60 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
         !live.storeHealth().failing && board() && CORRIDOR.every(dry) && cut.frame===world.frame &&
         !presence!.inFrame(cut.frame) && !!sameEnrollment(cut) && fileCurrent('idle');
     }
-    function capture(cut:DawnTwoWaterlinesRootView):string {
-      if (terminal || !fileCurrent('active') || cut.room!==room || cut.file!==file || !attachment!.current() ||
+    function advanceReturned(v:DawnWestRoundtripRoomRootView,westRoot:DawnWestRoundtripRoot,advance:()=>boolean):boolean{
+      // During one true v4 return step only, keep the original resident's
+      // native ambient buffer working. Old office/quest reads still require
+      // a separate origin-only turn, which can never be minted on visit 2.
+      const parkedRead=()=>paired!==null&&readOriginalDawnWestRoundtripFile(file)===paired&&
+        v.visit===2&&v.writerGeneration===2&&v.dawnRoom===room&&v.dawnWorld===world&&
+        readDawnWestRoundtripRoomRoot(westRoot,'move',room,world,raw,'idle')===v&&
+        sameGround()&&attachment!.current()&&!terminal;
+      if(returnedAmbient!==null||!parkedRead()||world.frame!==v.frame||live.storeHealth().failing)return false;
+      returnedAmbient=parkedRead;
+      try{return advance()&&parkedRead()&&world.frame===v.frame+1&&!live.storeHealth().failing;}
+      finally{returnedAmbient=null;}
+    }
+    function capture(cut:DawnTwoWaterlinesRootView,captureRoot:DawnTwoWaterlinesRoot):string {
+      const admittedCapture=()=>fileCurrent('active')||((cut.westActiveVisit===1||cut.westActiveVisit===2)&&
+        paired!==null&&readOriginalDawnWestRoundtripFile(file)===paired&&
+        paired.roomForVisit(0)===room&&paired.worldForVisit(0)===world&&sameGround()&&
+        exactRoot(captureRoot,'capture',world,raw)===cut);
+      if (terminal || returnedAmbient!==null || !admittedCapture() || cut.room!==room || cut.file!==file || !attachment!.current() ||
           live.storeHealth().failing || !sameEnrollment(cut) || cut.frame!==world.frame) return denied();
       // A terminal capture is never replayed in this running body. If outer
       // commit is uncertain, the selected host retires the world and cold
       // resume checks only its actually durable file.
-      terminal=true; capturing=true;
+      terminal=true; capturing=true; captureCurrent=admittedCapture;
       try {
         live.flush();
-        if (!sameEnrollment(cut) || !attachment!.current() || !fileCurrent('active') || cut.frame!==world.frame) return denied();
+        if (!sameEnrollment(cut) || !attachment!.current() || !admittedCapture() || cut.frame!==world.frame) return denied();
         if (hotState!==accepted.state && raw.run(
             "UPDATE main.npcs SET state_json=? WHERE npc_id=? AND room_id=? AND stage='ADULT' AND state_json=?",
             [hotState,NPC,room.id,accepted.state]).changes!==1) return denied();
         const found=read(cut,original);
         if (!found || found.state!==hotState || found.personRef!==accepted.personRef || found.schema!==accepted.schema ||
-            !attachment!.current() || !fileCurrent('active') || cut.frame!==world.frame) return denied();
+            !attachment!.current() || !admittedCapture() || cut.frame!==world.frame) return denied();
         return seal(found);
-      } finally {capturing=false;}
+      } finally {capturing=false; captureCurrent=null;}
     }
-    mounted.set(world,Object.freeze({room,raw,file,inspect,waitStatus,primer,capture}));
+    mounted.set(world,Object.freeze({room,raw,file,inspect,waitStatus,primer,capture,advanceReturned}));
     return true;
   } catch {retract?.();return false;}
+}
+
+/** No general town stepping authority: the true returned owner must
+ * already hold a scoped native private v4 move root for this Dawn world. */
+export function advanceDawnWestRoundtripIncumbentFrame(root:DawnWestRoundtripRoot,
+    room:DawnTwoWaterlinesRootView['room'],world:WorldSim,raw:SqlConnection,advance:()=>boolean):boolean {
+  const v=readDawnWestRoundtripRoomRoot(root,'move',room,world,raw,'idle'),m=mounted.get(world);
+  return !!v&&v.visit===2&&v.operation==='move'&&!!m&&m.room===room&&m.raw===raw&&m.file===v.file&&
+    m.advanceReturned(v,root,advance);
 }
 
 export function captureDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:WorldSim,raw:SqlConnection):string {
   const r=exactRoot(root,'capture',world,raw),m=mounted.get(world);
   if (!r || !m || m.room!==r.room || m.raw!==raw || m.file!==r.file) return denied();
-  const out=m.capture(r);
+  const out=m.capture(r,root);
   if (!exactRoot(root,'capture',world,raw)) return denied();
   return out;
 }

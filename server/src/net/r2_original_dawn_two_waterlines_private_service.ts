@@ -25,6 +25,13 @@ import {
   type DawnOwnWaterDirection,type DawnOwnWaterOp,type DawnOwnWaterView,type DawnOwnWaterOfficeWait,
 } from '../../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
 
+import { readDawnTwoWaterlinesFile } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
+import { DAWN_OWN_WEST_FORMAT } from '../../../shared/types/r2_original_dawn_west_roundtrip_private_play.ts';
+import {
+  observedWestDawnOriginBindingClose,readWestDawnOriginAttempt,readWestDawnOriginBinding,
+  type DawnWestRoundtripOriginAttempt,type DawnWestRoundtripOriginBinding,
+} from './r2_original_dawn_west_roundtrip_private_service.ts';
+
 type Phase='idle'|'active';
 const bindingBrand:unique symbol=Symbol('real selected Dawn direct accepted binding');
 export type DawnTwoWaterlinesPhoneBinding=Readonly<{
@@ -448,4 +455,51 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
   return Object.freeze({handlePage,handleUpgrade:transport.onUpgrade,entryReady:ready,
     stop(){stopped=true;transport.stopThisTransport();},provePhysicalDrain,ownsCurrentPhysicalDrain,
     confirmedTerminalAfterPhysicalDrain,finish});
+}
+
+/** The WEST v4 service's exact real, active origin link may reuse the
+ * original owner-local journal machinery. These nominal minting adapters
+ * are not used by @1–@3 preparations, and never accept an old file or a
+ * caller-provided structural current/close callback. */
+const westDawnOriginBindings=new WeakMap<DawnTwoWaterlinesPhoneBinding,DawnWestRoundtripOriginBinding>();
+const westDawnOriginByActual=new WeakMap<DawnWestRoundtripOriginBinding,DawnTwoWaterlinesPhoneBinding>();
+const westDawnOriginTurns=new WeakMap<DawnTwoWaterlinesAttempt,DawnWestRoundtripOriginAttempt>();
+const westDawnTurnByActual=new WeakMap<DawnWestRoundtripOriginAttempt,DawnTwoWaterlinesAttempt>();
+export function selectWestDawnOriginPhoneBinding(file:DawnTwoWaterlinesFile,actual:DawnWestRoundtripOriginBinding){
+  const on=readWestDawnOriginBinding(actual,'idle'),f=readDawnTwoWaterlinesFile(file);
+  if(westDawnOriginByActual.has(actual)||!on||on.file!==file||!f||f.format!==DAWN_OWN_WEST_FORMAT||f.visit!==DAWN_OWN_WATER_VISIT||
+     f.raw!==on.raw||f.ownerId!==on.ownerId||f.installation!==on.installation)return null;
+  const b:DawnTwoWaterlinesPhoneBinding=Object.freeze({[bindingBrand]:true as const,raw:on.raw,physical:on.physical,
+    epoch:on.epoch,ownerId:on.ownerId,visit:DAWN_OWN_WATER_VISIT,installation:on.installation,
+    current(phase:Phase){
+      return westDawnOriginBindings.get(b)===actual&&bindings.get(b)===file&&readWestDawnOriginBinding(actual,phase)===on;
+    },
+    observedClosed(){
+      return westDawnOriginBindings.get(b)===actual&&bindings.get(b)===file&&observedWestDawnOriginBindingClose(actual,file);
+    },
+  });
+  bindings.set(b,file);westDawnOriginBindings.set(b,actual);westDawnOriginByActual.set(actual,b);return b;
+}
+export function issueWestDawnOriginAttempt(file:DawnTwoWaterlinesFile,actual:DawnWestRoundtripOriginBinding,
+    binding:DawnTwoWaterlinesPhoneBinding,h:H,turn:DawnWestRoundtripOriginAttempt){
+  if(westDawnOriginBindings.get(binding)!==actual||bindings.get(binding)!==file||!binding.current('idle'))return null;
+  const fact=readWestDawnOriginAttempt(actual,turn,'idle');
+  if(westDawnTurnByActual.has(turn)||!fact||fact.attemptEpoch!==binding.epoch)return null;
+  const t=Object.freeze({[turnBrand]:true as const});
+  const current=(phase:Phase)=>westDawnOriginTurns.get(t)===turn&&binding.current(phase)&&
+    readWestDawnOriginAttempt(actual,turn,phase)===fact;
+  attempts.set(t,Object.freeze({file,handle:h,fact,current}));westDawnOriginTurns.set(t,turn);westDawnTurnByActual.set(turn,t);
+  if(current('idle'))return t;
+  retireWestDawnOriginAttempt(turn,t);return null;
+}
+export function retireWestDawnOriginAttempt(turn:DawnWestRoundtripOriginAttempt,t:DawnTwoWaterlinesAttempt):void{
+  if(westDawnOriginTurns.get(t)===turn&&westDawnTurnByActual.get(turn)===t){
+    attempts.delete(t);westDawnOriginTurns.delete(t);westDawnTurnByActual.delete(turn);
+  }
+}
+export function retireWestDawnOriginPhoneBinding(file:DawnTwoWaterlinesFile,actual:DawnWestRoundtripOriginBinding,
+    b:DawnTwoWaterlinesPhoneBinding):boolean{
+  if(westDawnOriginBindings.get(b)!==actual||bindings.get(b)!==file||
+     !observedWestDawnOriginBindingClose(actual,file))return false;
+  bindings.delete(b);westDawnOriginBindings.delete(b);westDawnOriginByActual.delete(actual);return true;
 }
