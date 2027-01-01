@@ -10,7 +10,7 @@ const same=(a:BoboLootIdentity,b:BoboLootIdentity)=>a.ref===b.ref&&a.attemptId==
 export class OriginalBoboLootRows {
   private readonly rows=new Map<string,Row|null>();
   private readonly gone=new Map<string,BoboLootIdentity>();
-  constructor(private readonly ground:Stack[]){}
+  private readonly ground:Stack[];constructor(ground:Stack[]){this.ground=ground;}
   ownsStack(stack:Stack):boolean{
     for(const row of this.rows.values())if(row?.stack===stack)return true;
     return false;
