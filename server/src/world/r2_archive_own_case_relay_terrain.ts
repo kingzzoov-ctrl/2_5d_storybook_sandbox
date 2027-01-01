@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { BaseFluid } from '../../../shared/types/tile.ts';
 import { SqliteDb,type SqlConnection } from '../db/driver.sqlite.ts';
 import { saveChunkBatch,saveWorldState,unpackChunkBlob } from '../db/repo.ts';
@@ -10,7 +11,7 @@ import { PhysicsWorld } from '../physics/world.ts';
 import { ARCHIVE_CASE_RELAY_BIOME,ARCHIVE_CASE_RELAY_LANDING,ARCHIVE_CASE_RELAY_SEED,ARCHIVE_CASE_RELAY_SIDE,
   archiveCaseRelayLogicalCell,archiveCaseRelayPackedAt,archiveCaseRelayTiles } from './r2_archive_own_case_relay_layout.ts';
 import { archiveCaseRelayDryFoot,archiveCaseRelayNativeWord } from './r2_archive_own_case_relay_footing.ts';
-import { archiveCaseRelayCounter,archiveCaseRelayDigest } from '../quests/r2_original_archive_case_relay_story.ts';
+import { archiveCaseRelayCounter } from '../../../shared/types/r2_original_archive_case_relay_private_play.ts';
 
 const worlds=new WeakMap<WorldSim,string>(),roofBytes=encodeRoofRle(new Uint16Array(256));
 const side=ARCHIVE_CASE_RELAY_SIDE, seed=ARCHIVE_CASE_RELAY_SEED, biome=ARCHIVE_CASE_RELAY_BIOME;
@@ -65,7 +66,7 @@ export function archiveCaseRelayStoredTerrain(raw:SqlConnection,roomId:string):C
     }
     const fluid=Uint8Array.from(r.fluid_blob);
     return Object.freeze({frame:r.frame,nowMs:r.updated_at,fluid,
-      digest:archiveCaseRelayDigest(JSON.stringify([roomId,seed,side,biome,r.frame,r.updated_at,hex(fluid),image]))});
+      digest:createHash('sha256').update(JSON.stringify([roomId,seed,side,biome,r.frame,r.updated_at,hex(fluid),image]),'utf8').digest('hex')});
   }catch{return null;}
 }
 function save(s:Scope,frame:number,nowMs:number,fluid:Uint8Array){
