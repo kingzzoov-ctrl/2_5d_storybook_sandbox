@@ -158,7 +158,7 @@ INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix
 
 INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 静审通过 · Codex / `fix/int02-long-save-skipped` · [长短保存的跳过数](WS-07-net-persist.md#长短保存的跳过数)，session_review 静审 `12126a5e` 通过，163 注入说明已修，已合 [#1327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1327) `4357dfae`，未执行测试 · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
 
-INT-02 / QUE-06 · 01-01 14:51（UTC+8） · 进行中 · Codex / `fix/dawn1340-view-scope` · 基线 `914f866a`。仅复核并修复 #1340 以前版本的 @1–3 晨曦 `view` 重名、原生驱动与选档及水线登记的局部引用，保留 WEST 的新 @4 事务与组装。
+INT-02 / QUE-06 · 01-01 14:51（UTC+8） · 静审通过 · Codex / `fix/dawn1340-view-scope` · [晨曦三版待核回执](WS-07-net-persist.md#晨曦三版待核回执)，cold_review、cross_review 发现首版别名重名，复核 `7bbcf545` 通过，未执行测试 · 基线 `914f866a`。仅复核并修复截至 #1340 的 @1–3 晨曦 `view` 重名、原生驱动与选档及水线登记的局部引用，保留 WEST 的新 @4 事务与组装。
 
 ## 增量交付看板
 
