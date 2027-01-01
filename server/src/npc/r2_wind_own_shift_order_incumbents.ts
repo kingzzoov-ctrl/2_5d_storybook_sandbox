@@ -13,12 +13,12 @@ import { bindNativeNpcPresence,createNpcLive,NPC_LIVE_TICK_HZ } from './npc_live
 import { readBrain,seedNpcsFromDefs,type ResidentPath } from './npc_sim.ts';
 import { r2RegionalResidentLifeFor } from './r2_regional_resident_life_content.ts';
 import { WINDPASS_MAP } from '../world/chapters/crimson_windpass_scene.ts';
-import { WIND_SHIFT_ORDER_LAYOUT,WIND_SHIFT_ORDER_REST,WIND_SHIFT_ORDER_SEED,WIND_SHIFT_ORDER_ROAD_WORD }
+import { WIND_SHIFT_ORDER_LAYOUT,WIND_SHIFT_ORDER_REST,WIND_SHIFT_ORDER_SEED }
   from '../world/r2_wind_own_shift_order_layout.ts';
 import { windShiftOrderDryFoot,windShiftOrderNativeWord } from '../world/r2_wind_own_shift_order_geometry.ts';
 import { windShiftActualClock,windShiftOrderRef,type WindShiftOrderScope } from '../quests/r2_original_wind_shift_order_story.ts';
 import { WIND_SHIFT_ORDER_DUTIES,WIND_SHIFT_ORDER_NAMES,WIND_SHIFT_ORDER_NPCS,
-  windShiftCurrentDuty,windShiftOrderResidentCell,windShiftOrderResidentNext,
+  isOriginalWindShiftOrderResidentWalkWord,windShiftCurrentDuty,windShiftOrderResidentCell,windShiftOrderResidentNext,
   type WindShiftOrderDutySite,type WindShiftOrderNpc } from './r2_wind_own_shift_order_schedule.ts';
 
 export const WIND_SHIFT_INCUMBENTS_TABLE='r2_original_wind_shift_order_incumbents_v1';
@@ -168,7 +168,7 @@ export function mountOriginalWindShiftOrderIncumbents(raw:SqlConnection,s:WindSh
       const id=b.npcId as WindShiftOrderNpc;plans.delete(id);
       if(!ambient()||b.stage!=='ADULT'||!WIND_SHIFT_ORDER_NPCS.includes(id))return null;
       const target=windShiftOrderResidentNext(id,world.frame,b.x,b.y);
-      if(!target||windShiftOrderNativeWord(world,...target)!==WIND_SHIFT_ORDER_ROAD_WORD)return {x:b.x,y:b.y};
+      if(!target||!isOriginalWindShiftOrderResidentWalkWord(windShiftOrderNativeWord(world,...target)))return {x:b.x,y:b.y};
       const duty=expectedDuty(id);
       if(duty)plans.set(id,{frame:world.frame,...duty});
       return {x:target[0]+.5,y:target[1]+.5};
