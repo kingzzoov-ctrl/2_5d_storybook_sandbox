@@ -4,7 +4,7 @@
 
 ## 当前进度 / 交付清单
 
-**R2 普通玩家入口未开放。** 主干已有晨曦开篇、本人私有入口、溪湾完整个人章及河原真实首入与原路往返源码（[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348)），尚未做运行验收。
+**R2 普通玩家入口未开放。** 主干已有晨曦开篇、本人私有入口、溪湾完整个人章及河原首入往返源码（[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348)），另已合回页本人原案和本地继电源码（[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)）；均待运行验收。
 
 **每天从[任务板](docs/R2-TASK-BOARD.md)开始。** 那里记录下一步、谁认领、还缺什么和勾选口径；[交付板](docs/DELIVERY-BOARD.md)查对应版本、PR 和源码证据。源码合入、运行验收和公开可玩是三件事。
 

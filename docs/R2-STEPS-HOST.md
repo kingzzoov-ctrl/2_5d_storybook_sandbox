@@ -84,7 +84,7 @@
 
 ## R2-INT-02
 
-> 执行中：wind_native_x_0101、sugar_native_x_0101、archive_native_x_0101｜三区独立选档唯一原生写者及冷续，不共享档权｜2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`｜[实际六路](R2-TASK-BOARD.md#当前六路认领)。仅源码，未合入/运行。
+> 执行中：wind_native_x_0101、sugar_native_x_0101｜独立选档唯一原生写者及冷续，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_native_x_0101｜回页同档原生 File，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。不互借档权；[实际六路](R2-TASK-BOARD.md#当前六路认领)。三地均未运行。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_coldfile_x_0101`。@5 同选物理档唯一原生 CAS、三房独立原帧及真实终存冷续；不迁旧档。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
@@ -317,7 +317,7 @@
 
 ## R2-INT-04
 
-> 执行中：wind_entry_x_0101、sugar_entry_x_0101、archive_entry_x_0101｜各自既有账号显式私有选择、原连接与独立控制｜2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`｜[实际六路](R2-TASK-BOARD.md#当前六路认领)。仅源码，未合入/运行。
+> 执行中：wind_entry_x_0101、sugar_entry_x_0101｜既有账号显式私有选择、原连接与独立控制，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_entry_x_0101｜回页独立既有账号入口，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地均未运行。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_app_x_0101`、`creek_phone_x_0101`。既有账号本人显式私有 @5 选择、独立控制及产物源码，不取凭证、不注册/置权。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
@@ -395,7 +395,7 @@
 
 ## R2-INT-05
 
-> 执行中：wind_entry_x_0101、sugar_entry_x_0101、archive_entry_x_0101｜各自真实本人手机动作和回执，不开放普通入口｜2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`｜[实际六路](R2-TASK-BOARD.md#当前六路认领)。仅源码，未合入/运行。
+> 执行中：wind_entry_x_0101、sugar_entry_x_0101｜本人手机动作和回执，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_entry_x_0101｜回页独立手机与本人原回执，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。[实际六路](R2-TASK-BOARD.md#当前六路认领)；未运行、未开放普通入口。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_app_x_0101`、`creek_phone_x_0101`。@5 原生应用／手机真本地动作、回执及新帧；原桥与章末通行隔离。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
