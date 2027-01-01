@@ -392,8 +392,28 @@ export function installFormalCreekChapter<S>(options:{
   if(tracking){
     if(db.isTransactionActive?.()!==false)throw Error('Creek route index requires idle storage');
     db.transaction(()=>{
+      // Idempotent DDL may recreate a missing invalidation trigger; the
+      // previous valid cursor cannot establish that trigger's prior history.
+      let priorTriggersExact=false;
+      try {
+        const expected=[journal,heads].flatMap(table=>c1TriggerActions.map(action=>({
+          name:`${table}_invalidate_route_${action}`,table,sql:c1TriggerDdl(table,action),
+        })));
+        const names=expected.map(t=>t.name);
+        const rows=db.all("SELECT name,tbl_name,sql FROM main.sqlite_schema WHERE type='trigger' AND name COLLATE NOCASE IN ("+
+          names.map(()=>'?').join(',')+")",names);
+        const normalize=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/;$/,'')
+          .replace(/^CREATE TRIGGER IF NOT EXISTS /,'CREATE TRIGGER ');
+        priorTriggersExact=rows.length===expected.length&&expected.every(t=>{
+          const row=rows.find(r=>r.name===t.name&&r.tbl_name===t.table);
+          return typeof row?.sql==='string'&&normalize(row.sql)===normalize(t.sql);
+        });
+      }catch{ /* Unknown is not evidence of a previously trusted seal. */ }
       createIndex();
-      if(trusted())return;
+      if(trusted()){
+        if(!priorTriggersExact)throw Error('Unconfirmed previous Creek route invalidation triggers');
+        return;
+      }
       const prior=db.get(`SELECT content,map FROM ${cursor} WHERE ${where}`,key);
       if(prior&&(prior.content!==revision[0]||prior.map!==MAP))throw Error('Creek route version mismatch');
       if(host.routeIndex!=='recover'&&(prior||db.get(`SELECT 1 FROM ${journal} WHERE ${where} LIMIT 1`,key)))

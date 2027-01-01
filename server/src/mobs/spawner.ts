@@ -33,6 +33,10 @@ import { CHUNK_SIZE } from '../../../shared/types/tile.ts';
 import { MOB_BY_ID, MOB_LIST, mobsByBiome } from '../../../shared/constants/mobs.ts';
 import type { MobDef } from '../../../shared/types/entities.ts';
 import { MobBehavior } from '../../../shared/types/entities.ts';
+import { TOWN_RADIUS } from '../../../shared/world/overworld.ts';
+import { isOriginalOwn711SelectedRaw } from '../db/driver.sqlite.ts';
+import { isActualOriginalOwn711MountedRoomPrototype, originalOrdinaryPlayWriterWorld } from '../net/original_ordinary_play_writer_mount.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
 
 /* ─────────────── 光照抑制常数的出处 ─────────────── */
 
@@ -259,13 +263,36 @@ export function isInsideSafeRadius(
   return dx * dx + dy * dy <= r * r;
 }
 
+/** The already-authored selected ordinary town must retain its original
+ * minimum. An actual private World port is required; no global provider or
+ * caller-chosen radius is installed. */
+const originalOwn711TownPorts=new WeakMap<SpawnWorld,WorldSim>();
+function ownsOriginalOwn711TownPort(port:SpawnWorld,world:WorldSim):boolean{
+  try{
+    const root=originalOrdinaryPlayWriterWorld(world);
+    if(!root||root.world!==world||!isOriginalOwn711SelectedRaw(root.raw)||
+       !isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw))return false;
+    const proto=Object.getPrototypeOf(world) as WorldSim,fn=proto.isActualOriginalOwn711SpawnWorldPort;
+    return typeof fn==='function'&&world.isActualOriginalOwn711SpawnWorldPort===fn&&
+      fn.call(world,port)===true&&originalOrdinaryPlayWriterWorld(world)===root&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw)&&world.isActualOriginalOwn711SpawnWorldPort===fn;
+  }catch{return false;}
+}
+export function bindOriginalOwn711TownSafePort(port:SpawnWorld,world:WorldSim):boolean{
+  const prior=originalOwn711TownPorts.get(port);
+  if((prior!==undefined&&prior!==world)||!ownsOriginalOwn711TownPort(port,world))return false;
+  originalOwn711TownPorts.set(port,world);
+  return true;
+}
 /** 城镇安全区判定(世界查询版)。半径走 `townSafeRadiusFor`(见文件头「可注入」一节)。 */
 export function inSafeZone(world: SpawnWorld, x: number, y: number): boolean {
   const t = world.townCenter();
   /* 世界给了房间号 ⇒ 按该房间的配置取半径;没给 ⇒ 默认 24(与历史行为逐字节一致)。 */
   const roomId = world.roomId?.();
   const radius = roomId === undefined ? TOWN_SAFE_RADIUS : townSafeRadiusFor(roomId);
-  return isInsideSafeRadius(x, y, t.x, t.y, radius);
+  const original=originalOwn711TownPorts.get(world);
+  if(original!==undefined&&!ownsOriginalOwn711TownPort(world,original))return true;
+  return isInsideSafeRadius(x,y,t.x,t.y,original===undefined?radius:Math.max(TOWN_RADIUS,radius));
 }
 
 /**

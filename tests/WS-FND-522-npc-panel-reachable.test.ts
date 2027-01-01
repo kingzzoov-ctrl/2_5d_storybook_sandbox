@@ -7,7 +7,7 @@
  *    (修前前两个是孤儿:有判据钉着、生产没有任何一处引用 ⇒ 玩家永远看不到任务面板)
  *  3 没有任何**未登记**的孤儿或死文件(新增的生产零引用文件必须有人写明理由,不许悄悄多出来)
  *  4 互校:实测 orphan + 死文件 == 登记条数,登记里没有实测不支持的条目,没有过期条目
- *  5 `server/src/gm/gm_server.ts`:用户没裁决删留 ⇒ 只登记、不删(文件还在,审计里标「登记」而不是「未登记」)
+ *  5 `server/src/gm/gm_server.ts`:既有 play CLI 真引用 ⇒ 保留文件,由审计给出真实消费边而不是标死文件
  *
  * 运行:/root/review/.tools/node_modules/.bin/tsx tests/WS-FND-522-npc-panel-reachable.test.ts
  * (子进程沿用本进程的 execArgv:本机 node 无内建 TypeScript 支持时靠 tsx 的加载钩子,Node 24 下它是空数组。)
@@ -24,6 +24,7 @@ interface AuditJson {
   measured: number;
   dead: number;
   deadFiles: string[];
+  cliOnlyRefs: { file: string; consumers: string[] }[];
   registered: number;
   unlisted: number;
   unlistedDead: number;
@@ -81,11 +82,13 @@ test('FND522-4 登记与实测互校一致:实测 orphan + 死文件 == 登记,�
   ok(/互校:实测 \d+ \+ 死文件 \d+ = \d+ \/ 登记 \d+ ✓/.test(audit().out), '审计自己的互校行必须带 ✓');
 });
 
-test('FND522-5 gm_server.ts 只登记不删:文件还在,审计里标「登记」', () => {
+test('FND522-5 gm_server.ts 保留不删:真实 play CLI 消费,不算死文件', () => {
   const j = J();
-  ok(existsSync(join(ROOT, 'server', 'src', 'gm', 'gm_server.ts')), '用户没裁决删留 ⇒ 文件必须还在(scripts/play.ts 还在 import 它,删了试玩脚本直接崩)');
-  ok(j.deadFiles.includes('server/src/gm/gm_server.ts'), `它是真死文件(生产 0 / 测试 0),应当出现在 deadFiles:${JSON.stringify(j.deadFiles)}`);
-  ok(/登记 +server\/src\/gm\/gm_server\.ts/.test(audit().out), '审计的死文件名单里它必须是「登记」而不是「未登记」');
+  ok(existsSync(join(ROOT, 'server', 'src', 'gm', 'gm_server.ts')), '用户没批准删除 ⇒ 文件必须还在(scripts/play.ts 还在 import 它,删了试玩脚本直接崩)');
+  ok(!j.deadFiles.includes('server/src/gm/gm_server.ts'), '真实 CLI 消费的模块不能仍在死文件名单');
+  ok(Array.isArray(j.cliOnlyRefs), '审计必须给出实际 CLI 消费边,不能只把死文件隐藏');
+  ok(j.cliOnlyRefs.some((r) => r.file === 'server/src/gm/gm_server.ts' && r.consumers.includes('scripts/play.ts')),
+    '必须有代码扫描所得 scripts/play.ts → gm_server.ts 的消费边');
 });
 
 report('WS-FND-522');
