@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-**当前优先：溪湾整章 → 河原首入与原路返回。** 2027-01-01 15:12（UTC+8）已批准整包源码，尚无本整包合入。先做同一个新选档内的完整个人旅程，不把旧演练、章节子步或他人的回执算作交付。
+**最新整包：溪湾整章 → 河原首入与原路返回，源码已合、待验。** 2027-01-01 15:47（UTC+8）[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`。下一优先建议为绯樱、糖汐、回页各自完整地方链（15:48 已请裁，未获批、未认领）；原镇 #502 报价另待。
 
 **计数分开看：** 编号任务 **9/58** 勾选（另有三项提交前检查）；**6/9** 区至少有一条原本人地方实操链源码合入；普通玩家入口 **0/9**。三者不是同一个指标；没有可据此推算的项目完成百分比。
 
@@ -12,7 +12,8 @@
 | --- | --- | --- |
 | 晨曦开篇 3/3 | 双水线与公所 [#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330)；个人邮班 [#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334)；归灯与西门书签 [#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337) | 尚未运行验收；书签不是通行证 |
 | 前一批两整包 2/2 | 既有账号完整私有入口 [#1340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1340)；晨曦↔溪湾首次同档去返 [#1344](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1344) | 尚未运行验收；首趟去返没有开放溪湾全章或河原 |
-| 有地方原链 6/9 | 晨曦；溪湾 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233)；河原本地 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)；夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)；潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)；云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310) | 不是六区完成、九章完成、跨区贯通或统一冷续能力。绯樱、糖汐、回页仍缺同等级完整地方链 |
+| 溪湾/河原首入整包 1/1 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) @5 同本人同新选档 F/I、D1/D2/D3 三条原链择一、个人章末、原三房首趟去返及冷续源码 | 河原首入不接其独立首磨私档；不等于实际走过、全区开放或正式普通章 |
+| 有地方原链 6/9 | 晨曦；溪湾 [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348)（独立旧 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233) 保留）；河原本地 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)；夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)；潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)；云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310) | 不是六区完成、九章完成、跨区贯通或统一冷续能力。绯樱、糖汐、回页仍缺同等级完整地方链 |
 | 正常入口与发布 | 普通 R2 入口未开放；开发仅做源码和独立静审 | 未验真机、多人、运行性能或正式发布；测试与美术后置 |
 
 **勾选分组：** INT 0/5 · WLD 1/8 · QUE 1/8 · ECO 1/8 · CMB 0/4 · UX 3/4 · NPC 1/5 · ART 0/13 · ENV 1/1 · REL 1/2。版本与合并证据以[交付板](DELIVERY-BOARD.md)及对应 PR 为准；本页记任务状态、认领及交接。
@@ -21,16 +22,16 @@
 
 | 顺位 | 状态 | 下一道明确门槛 |
 | --- | --- | --- |
-| 溪湾整章＋河原首趟往返 | 六路源码执行中，未合源码 | 同一新选档、同一真实本人：到溪湾后亲读两处原水线；D1 工坊、D2 邮路、D3 河狸三个原路线只选其一真实完成；本人亲验原首水与见证，提交章末；原北门入河原、按原路返溪湾，保留真实门据、唯一写者和冷续证据。[溪湾章末](#r2-que-03) · [前三地接缝](#r2-wld-01) |
-| 绯樱、糖汐、回页 | 后续；不把提案当认领或授权 | 先补缺失的各区完整地方链，需确认真实岗位、工位、物源及所在版本；不借旧预览、旧私档或普通入口。[九章主线](DESIGN-R2-MAINLINE-SPINE.md) |
+| 溪湾整章＋河原首趟往返 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) 源码已合、待验 | 保留三条原路线择一、真实首水与本人见证及前三地原门；运行、实际选档和真机均后置。[溪湾章末](#r2-que-03) · [前三地接缝](#r2-wld-01) |
+| 绯樱、糖汐、回页 | 下一建议，待裁、未认领 | 先补缺失的各区完整地方链，需确认真实岗位、工位、物源及所在版本；不借旧预览、旧私档或普通入口。[九章主线](DESIGN-R2-MAINLINE-SPINE.md) |
 | 晨曦镇 #502 木板工单 | 同档账与冷续候选待审；原两板真实报价待裁 | 原镇人与溪湾地方工料分开。无真实报价先不扣料、不发物、不提交普通工单。[工坊](#r2-que-01) · [库存提交](#r2-eco-03) |
 | 共享路径、普通入口、验收 | 保留已有认领；普通入口、测试、美术、启用及部署后置 | 仅在前置明确且同号、同文件不冲突时接未认领项；共享路径须原负责人确认交还，主干能核到交件。完成独立复审、获准后真机与真人多人验收才进入发布。[收尾认领](#收尾认领) · [发布门](#r2-rel-01) |
 
 ## 当前六路认领
 
-2027-01-01 15:30–15:32（UTC+8）｜@5 溪湾整章／河原首趟往返，六路实际认领，基线 `9a1f8200`，Dot 原生 GPT-6.2 Sol / XHigh；当前只写获准源码，统一总装后独立静审、根发布。暂未有候选合入。
+2027-01-01 15:47:38（UTC+8）｜上一组六路 @5 溪湾整章／河原首趟往返已完成源码并合入 [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`，不再在途（初领 15:30–15:32，基线 `9a1f8200`；合并基线 `c1935894`，Dot 原生 GPT-6.2 Sol / XHigh）。下一组尚未获批、未认领。
 
-| 原卡 | 实际执行中 | 独占子项 |
+| 原卡 | 上轮交件（源码已合、待验） | 独占子项 |
 | --- | --- | --- |
 | [QUE-03](#r2-que-03) / QUE-02/07 | `creek_chapter_x_0101` | 三选一路、本人见证/章末及原生章账；不碰地形或访次写者 |
 | [WLD-01](#r2-wld-01) / ECO-03 | `creek_terrain_x_0101` | 三原房、溪湾原工料库、真水与河狸、动态 V5/FLV 原生证据 |
@@ -39,7 +40,7 @@
 | [INT-04](#r2-int-04) / INT-05 | `creek_app_x_0101` | 既有账号私有选择及 @5 原生应用总装 |
 | [INT-05](#r2-int-05) / INT-04 | `creek_phone_x_0101` | 私有手机协议、控制、操作回执、独立产物配方 |
 
-各组仅新增本选版专用实现；旧 @1–4、普通入口及他组原独占范围保留，不把先前交件当本轮成果。其他收尾组负责人、分支、状态和独占路径见[收尾认领](#收尾认领)。
+各组的独立子项已源码交接；旧 @1–4、普通入口及他组原独占范围保留。其他收尾组负责人、分支、状态和独占路径见[收尾认领](#收尾认领)。
 
 先前两整包的实际六路分工与审查见[原交付记录](R2-STATUS-ARCHIVE.md#六路交付与早期证据)。未明确交还的旧认领与独占路径仍保留；归档不是释放。
 
