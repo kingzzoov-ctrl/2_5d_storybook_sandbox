@@ -1324,7 +1324,7 @@ ta('默认装配(不注入炼金服务):首发现入库后,第二次同组合走
   eq(effOf(a).phase, 'brewing', '第一次走异步');
   await flush();
   const first = resultsOf(disp(fx, { collect: true }))[0]!;
-  eq(first.ok, true, '默认(离线降级)装配也能出货');
+  eq(first.ok, true, '默认装配收到合格候选后出货');
   stock(fx, 1);
   const b = disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'o-2' });
   eq(b.ok, true, `第二次应成功(实测:${b.kind} ${b.reason ?? '-'})`);
@@ -1332,30 +1332,43 @@ ta('默认装配(不注入炼金服务):首发现入库后,第二次同组合走
   eq(effOf(b).itemId, first.itemId, '同一件');
 }));
 
-ta('G73 网关报错:这一炉明确失败、材料不动、配方不入库,报错原文只进服务端日志', () => withFakeGateway(async () => {
-  const warned: string[] = [];
-  const realWarn = console.warn;
-  console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')); };
-  try {
-    const fx = makeRoom('LAB');
-    stock(fx, 1);
-    const held = () => UNKNOWN_MIX.map((id) => fx.rt.authoritativeItemCount(fx.actor, id));
-    const before = held();
-    ok(before.every((n) => n > 0), '前提:两样材料都在包里');
-    eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-1' })).phase, 'brewing', '第一炉进炉');
-    for (let i = 0; i < 3; i += 1) await flush();
-    const got = resultsOf(disp(fx, { collect: true }))[0]!;
-    eq(got.ok, false, '没有合格产物 ⇒ 明确失败,不发降级品');
-    eq(got.message, FORGE_NO_RESULT_MESSAGE, '给玩家的是固定话');
-    ok(!JSON.stringify(got).includes('UPSTREAM-248'), '网关原文不下发');
-    ok(warned.some((w) => w.includes('UPSTREAM-248')), '网关原文进服务端日志');
-    eq(JSON.stringify(held()), JSON.stringify(before), '材料没扣');
-    eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-2' })).phase, 'brewing', '配方没入库、预占已释放:同组合可以重新投炉');
-    for (let i = 0; i < 3; i += 1) await flush();
-  } finally {
-    console.warn = realWarn;
-  }
-}, 500, 'UPSTREAM-248 rate limited'));
+async function failedGateway(status: number, body: string): Promise<void> {
+  return withFakeGateway(async () => {
+    const warned: string[] = [];
+    const realWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')); };
+    try {
+      const fx = makeRoom('LAB');
+      stock(fx, 1);
+      const held = () => UNKNOWN_MIX.map((id) => fx.rt.authoritativeItemCount(fx.actor, id));
+      const before = held(), total = totalOf(fx), writes = spyInventory(fx);
+      const known = () => fx.sim.alchemyForgePort().lookupKnown(UNKNOWN_MIX);
+      eq(known(), null, '前提:库里没有此组合');
+      ok(before.every((n) => n > 0), '前提:两样材料都在包里');
+      eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-1' })).phase, 'brewing', '第一炉进炉');
+      for (let i = 0; i < 3; i += 1) await flush();
+      const got = resultsOf(disp(fx, { collect: true }))[0]!;
+      eq(got.ok, false, '没有合格产物 ⇒ 明确失败,不发降级品');
+      eq(got.message, FORGE_NO_RESULT_MESSAGE, '给玩家的是固定话');
+      ok(!JSON.stringify(got).includes('UPSTREAM-248'), '网关原文不下发');
+      ok(warned.includes('[alchemy] LLM 未返回合格产物'), '只记录失败类别');
+      ok(!warned.some(w => w.includes('UPSTREAM-248') || w.includes('sk-test')), '上游原文或回显字段名不能进入日志');
+      eq(got.itemId, null, '没有发货');
+      eq(writes.length, 0, '没有扣发事务');
+      eq(totalOf(fx), total, '总量不变');
+      eq(known(), null, '已知路线中没有新增配方');
+      eq(JSON.stringify(held()), JSON.stringify(before), '材料没扣');
+      eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-1' })).phase, 'brewing', '配方没入库、预占已释放:同组合可以重新投炉');
+      for (let i = 0; i < 3; i += 1) await flush();
+    } finally {
+      console.warn = realWarn;
+    }
+  }, status, body);
+}
+
+ta('G73 HTTP 错误不扣料、不入库、同单可重试', () => failedGateway(500, 'UPSTREAM-248 rate limited'));
+ta('G73 HTTP 成功但候选夹带回显字段时仍失败且不泄露原文', () => failedGateway(200,
+  JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ...FEW_SHOTS[0]!.output, 'UPSTREAM-248-sk-test': true }) } }] })));
 
 ta('collect 只认字面 true:`1` / `"yes"` / `false` 不取走结果;`collect:false` 带 itemIds 仍当合成', async () => {
   const fx = makeRoom('LAB');
