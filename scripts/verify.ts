@@ -1660,7 +1660,7 @@ const CLIENT_HTML_ENTRY = './src/main.ts';
  *
  * ## 本表的两个条数是**可被代码算出来的数** —— 故必须写成「自称」
  *
- * 可达性白名单 44 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(44)(生产零引用清单,
+ * 可达性白名单 43 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(42)(生产零引用清单,
  * 定义在 `scripts/orphan-audit.ts`)写在这里,由 `scripts/count-audit.ts` 与
  * **运行时** `Map.size` 双向比对:改了名单却忘了同步这两处 ⇒ 当场红在
  * 「文档自称与代码正解不一致」上,而不是让两条注释各自腐烂。
@@ -1981,7 +1981,6 @@ const UNREACHABLE_EXEMPT = new Map<string, string>([
   ['client/src/ui/r2_creek_waterworks_card.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):上闸水情私有卡片;12-18 4798897 引入。尚未接默认入口,接还是删未裁决。'],
   ['client/src/ui/r2_rehearsal_warning_card.ts', '演练预警只读卡片。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-784;12-16 8750cec 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/merchant_quote.ts', '货栈货架与价格的只读预览。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-785;12-16 903a094 引入。尚未接默认入口,接还是删未裁决。'],
-  ['server/src/net/original_ordinary_play_actor.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):显式选定的普通主人席位;12-23 a9c872a 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_dawn_creek_preview_routes.ts', '本机夹具的请求适配器。生产侧没有 importer,测试或脚本引用 4 处,含 WS-FND-810;12-16 1ff4dea 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_kiln_salt_dry_cliff_terrain.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):窑盐干崖私有地形与同档冷读;12-23 5def393 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_original_formal_dawn_https.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):运营者自持的可选直连 HTTPS 组装;12-23 4692de8 引入。尚未接默认入口,接还是删未裁决。'],
@@ -2276,8 +2275,8 @@ const WL_NON_DEBT_DIFF_TEXT = /差集/;
    改成句式:「等」之后 14 字内出现**结构性名词后缀**(层/容器/线/运行时/宿主/驱动/管线)。
    实测:22 条全部分类,**且 12 条「待接」式一条都没被误吞**(见下方顺序注释)。 */
 const WL_BLOCK_MECHANISM = /随.*一起接|尚未注入|被.*聚合|等.{0,14}(?:层|容器|线|运行时|宿主|驱动|管线)/;
-/* 「缺接线动作」与「等人拍板」是两件事,不可混。当前 43 条全是前者:
-   没有一条是「本可做、但等产品决定」的 —— 所以 decision 预期恒 0。 */
+/* 「缺接线动作」与「等人拍板」是两件事,不可混。task-32 旧样本的
+   decision 为 0；现值按下方分类计算，不把旧样本结果当作恒定值。 */
 const WL_BLOCK_WIRING = /待接|等编排层接线|待客户端接线/;
 /** decision 的模式(两个条件都满足才算「等人拍板」)。 */
 const WL_DECISION_A = /(?:待|等|尚未|随)/;
@@ -5049,7 +5048,6 @@ export const CROSS_ANNOTATION: ReadonlyMap<string, string> = new Map<string, str
   ['client/src/ui/r2_creek_waterworks_card.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
   ['client/src/ui/r2_rehearsal_warning_card.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
   ['server/src/net/merchant_quote.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
-  ['server/src/net/original_ordinary_play_actor.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
   ['server/src/net/r2_dawn_creek_preview_routes.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
   ['server/src/net/r2_kiln_salt_dry_cliff_terrain.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
   ['server/src/net/r2_original_formal_dawn_https.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
