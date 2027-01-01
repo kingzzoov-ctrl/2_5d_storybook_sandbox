@@ -84,7 +84,7 @@
 
 ## R2-INT-02
 
-> 执行中：`supply_entry_x_0101` / `bobo_entry_x_0101`｜各自独立选档、真实跨房/本人成长、单原生根写者、手机及同档冷续；共享窄锚总装｜20:40–20:41（UTC+8）｜基线 `22983d3b`。仅新已批私档源码；整卡不勾，原他组认领和普通入口保留。
+> 01-01（UTC+8）｜[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` / [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`｜**两个独立入口子项源码均已合、待验；两路已交件释放。** `supply_entry_x_0101` 与 `bobo_entry_x_0101`：各自新本人真实物理档/原账号/唯一原生根，供应五房真实当前访次与原号/终存，首王实际原包、成长、付料、原战果及有限装备同根；已知安全冷续，不迁旧档、不复发物。仅新显式本人私档源码；非普通/公共入口，不勾整卡，原其他认领保留。
 
 > **本批两个入口子项源码均已合、待验。** 四区 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜`nightarchive_entry_x_0101`；原普通 V1 成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`｜`growth_entry_x_0101`。各自独立新选物理档、真实既有账号/唯一原生写者、手机入口及冷续；实际旧连接退场、未知原号只读、不复发物。两路已交件释放；不代正式/默认入口或整卡验收。
 
@@ -222,7 +222,7 @@
 
 ## R2-INT-03
 
-> 执行中：`supply_entry_x_0101` / `bobo_entry_x_0101`｜各自独立选档、真实跨房/本人成长、单原生根写者、手机及同档冷续；共享窄锚总装｜20:40–20:41（UTC+8）｜基线 `22983d3b`。仅新已批私档源码；整卡不勾，原他组认领和普通入口保留。
+> 01-01（UTC+8）｜[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` / [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`｜**两个独立入口子项源码均已合、待验；两路已交件释放。** `supply_entry_x_0101` 与 `bobo_entry_x_0101`：实际旧 C/H、真实源/目标身体及本人写口同原号；供应真原路与访次，首王同房真实续接、未知只核原号不重做；原首入七件仅初次。仅新显式本人私档源码；非普通/公共入口，不勾整卡，原其他认领保留。
 
 > 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**四区子项源码已合、待验（不勾整卡）**｜`nightarchive_native_x_0101` / `nightarchive_entry_x_0101` 已交件释放。旧真实 C/H 排空后才入新席；源/目标真实身体、同根原号账及持久落点正证，未知只读不重做。原普通重连与公共入口待验。
 
@@ -325,7 +325,7 @@
 
 ## R2-INT-04
 
-> 执行中：`supply_entry_x_0101` / `bobo_entry_x_0101`｜各自独立选档、真实跨房/本人成长、单原生根写者、手机及同档冷续；共享窄锚总装｜20:40–20:41（UTC+8）｜基线 `22983d3b`。仅新已批私档源码；整卡不勾，原他组认领和普通入口保留。
+> 01-01（UTC+8）｜[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` / [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`｜**两个独立入口子项源码均已合、待验；两路已交件释放。** `supply_entry_x_0101` 与 `bobo_entry_x_0101`：各自显式新本人 HTTPS/控制与手机产物配方、真实既有账号/物理 File 选择；未实际选档或启用，不是通用普通/公开入口。仅新显式本人私档源码；非普通/公共入口，不勾整卡，原其他认领保留。
 
 > **本批两个入口子项源码均已合、待验。** 四区 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜`nightarchive_entry_x_0101`；原普通 V1 成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`｜`growth_entry_x_0101`。各自独立新选物理档、真实既有账号/唯一原生写者、手机入口及冷续；实际旧连接退场、未知原号只读、不复发物。两路已交件释放；不代正式/默认入口或整卡验收。
 
@@ -407,7 +407,7 @@
 
 ## R2-INT-05
 
-> 执行中：`supply_entry_x_0101` / `bobo_entry_x_0101`｜各自独立选档、真实跨房/本人成长、单原生根写者、手机及同档冷续；共享窄锚总装｜20:40–20:41（UTC+8）｜基线 `22983d3b`。仅新已批私档源码；整卡不勾，原他组认领和普通入口保留。
+> 01-01（UTC+8）｜[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` / [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`｜**两个独立入口子项源码均已合、待验；两路已交件释放。** `supply_entry_x_0101` 与 `bobo_entry_x_0101`：各自独立手机操作提意、真实原帧/服务器回执、未知同号只查及安全同档冷续；实际设备体验、性能和弱网未验。仅新显式本人私档源码；非普通/公共入口，不勾整卡，原其他认领保留。
 
 > **本批两个入口子项源码均已合、待验。** 四区 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜`nightarchive_entry_x_0101`；原普通 V1 成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`｜`growth_entry_x_0101`。各自独立新选物理档、真实既有账号/唯一原生写者、手机入口及冷续；实际旧连接退场、未知原号只读、不复发物。两路已交件释放；不代正式/默认入口或整卡验收。
 
