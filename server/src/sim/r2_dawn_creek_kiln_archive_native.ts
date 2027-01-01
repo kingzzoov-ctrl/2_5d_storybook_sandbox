@@ -474,6 +474,7 @@ export function confirmsDawnCreekKilnArchiveCurrentTerrain(root:DawnCreekKilnArc
     const cut=readCut(raw,'creek',pairNow.room.id,v.chapterImage.state);
     return !!cut&&cut!=='empty'&&geometricAgreement(p,cut,false)&&v.current()&&nativePhase(raw,'idle');
   }catch{return false;}
+}
 
 /** A marker word or a historical receipt only delimits the operation's
  * original site; the true Room pin and live selected File still own it. */
