@@ -1,7 +1,7 @@
 /** Runtime contexts are candidates only until exact selected writer, actual
  * Room/World and native phase are read back. No schema/actor authority may
  * originate from a browser object or from an old-acquisition file. */
-import { readOriginalFirstHuntGrowthIdentity,ownsOriginalOwn711FileRoot,readOriginalNodeSqliteNativeTransactionActive,
+import { readOriginalFirstHuntGrowthIdentity,readOriginalMeadowBoboGrowthIdentity,ownsOriginalOwn711FileRoot,readOriginalNodeSqliteNativeTransactionActive,
   type SqlConnection } from '../db/driver.sqlite.ts';
 import type { DbLike } from '../db/repo.ts';
 import { originalOrdinaryPlayWriterRoom,isActualOriginalOwn711MountedRoomPrototype } from './original_ordinary_play_writer_mount.ts';
@@ -29,15 +29,16 @@ export type GrowthActorTurn=Readonly<{
   invokeBasic(op:GrowthStrikeCommand,context:GrowthNativeContext,carrier?:object):Readonly<{allowed?:boolean;worldRejected?:boolean}>|null;
 }>;
 const contexts=new WeakSet<object>();
-type Input=Readonly<{room:RoomRuntime;worldGeneration:string;frame:number;nowMs:number;
+export type GrowthContextInput=Readonly<{room:RoomRuntime;worldGeneration:string;frame:number;nowMs:number;variant?:'meadow-bobo';
   lane:Readonly<{mode:'turn';proof:object;actionRef:string|null;rollbackers:Array<()=>boolean>}>|Readonly<{mode:'install'}>|Readonly<{mode:'capture'|'restore';proof:object;epoch:string}>}>;
-export function withGrowthNativeContext<T>(input:Input,fn:(ctx:GrowthNativeContext)=>T):T{
+export function withGrowthNativeContext<T>(input:GrowthContextInput,fn:(ctx:GrowthNativeContext)=>T):T{
   const root=originalOrdinaryPlayWriterRoom(input.room),lane=input.lane;
   if(!root||!Number.isSafeInteger(input.nowMs)||input.nowMs<0||
      !Number.isSafeInteger(input.frame)||input.frame<0)throw Error('Actual first-hunt selected mount required');
   const {room,raw,db,world}=root,ownerId=room.ownerId,inside=lane.mode!=='turn',
     nativePhase=lane.mode==='restore'?'terminal':lane.mode==='install'?'installing':'live';
-  const id=readOriginalFirstHuntGrowthIdentity(raw,ownerId,nativePhase,inside);
+  const identity=input.variant==='meadow-bobo'?readOriginalMeadowBoboGrowthIdentity:readOriginalFirstHuntGrowthIdentity;
+  const id=identity(raw,ownerId,nativePhase,inside);
   const turn=lane.mode==='turn'?readOriginalFirstHuntActorTurn(lane.proof,room,'idle'):null;
   if(!id||(lane.mode==='turn'&&!turn)||
      lane.mode!=='turn'&&lane.mode!=='install'&&!ownsOriginalOwn711FileRoot(lane.proof,raw,lane.mode==='capture'?'capture':'resume'))
@@ -52,7 +53,7 @@ export function withGrowthNativeContext<T>(input:Input,fn:(ctx:GrowthNativeConte
       try{return running&&world.frame===input.frame&&originalOrdinaryPlayWriterRoom(room)===root&&
         isActualOriginalOwn711MountedRoomPrototype(room,world,raw)&&
         readOriginalNodeSqliteNativeTransactionActive(raw)===(phase==='active')&&
-        readOriginalFirstHuntGrowthIdentity(raw,ownerId,nativePhase,phase==='active')?.installation===id.installation&&
+        identity(raw,ownerId,nativePhase,phase==='active')?.installation===id.installation&&
         (lane.mode==='turn'?readOriginalFirstHuntActorTurn(lane.proof,room,phase)===turn:
           phase==='active'&&(lane.mode==='install'||ownsOriginalOwn711FileRoot(lane.proof,raw,lane.mode==='capture'?'capture':'resume')));}
       catch{return false;}

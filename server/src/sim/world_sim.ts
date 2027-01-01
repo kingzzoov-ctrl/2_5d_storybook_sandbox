@@ -150,6 +150,16 @@ import {
 } from '../combat/cooking.ts';
 import { readGrowthNativeContext,type GrowthNativeContext } from '../net/original_ordinary_first_hunt_context.ts';
 import { readGrowthEconRestorePermit,type GrowthEconWorldLeg } from '../net/original_ordinary_first_hunt_economy.ts';
+import { isOriginalMeadowBoboSelectedRaw as isBoboWorldEconSelectedRaw,
+  readOriginalMeadowBoboGrowthIdentity as readBoboWorldIdentity } from '../db/driver.sqlite.ts';
+import { readOriginalOwn711SlotImage as readBoboParkedRawSlot } from '../net/original_ordinary_wooden_sword_slot.ts';
+import { observePlayerLedger as observeBoboEquipmentLedger } from '../db/repo.ts';
+import { readBoboNativeContext as readBoboEconNativeContext,isActualBoboEconRaw as isBoboWorldEconRaw } from '../net/original_ordinary_bobo_context.ts';
+import { boboEconMaxHp,readBoboEconGearWord,readBoboFreshUninitializedGearRaw } from '../net/original_ordinary_bobo_economy.ts';
+import { readBoboWorldClaim,type BoboWorldClaim,type BoboWorldLeg } from '../net/original_ordinary_bobo_economy_permit.ts';
+import { boboAuthoredMaterial,BOBO_ALTAR,BOBO_MILL,BOBO_OVEN,type BoboEconOffer,type BoboEconomyEvent,
+  type BoboGear } from '../net/original_ordinary_bobo_economy_domain.ts';
+import type { GrowthPhase as BoboEconWorldPhase } from '../net/original_ordinary_first_hunt_context.ts';
 import { FIRST_HUNT_POT,FIRST_HUNT_POT_X,FIRST_HUNT_POT_Y,FIRST_HUNT_TEA,growthTeaDefinition,
   growthTeaNativeWire,growthTeaNativeBuff } from '../net/original_ordinary_first_hunt_economy_domain.ts';
 /* ⚠️ `PRANK_HAMMER_KNOCKBACK`(武器击退量)**曾**在这里 import,用于给受击位移取数;
@@ -597,6 +607,15 @@ import { BOSS_LIST } from '../../../shared/constants/bosses.ts';
    第三条 strike 通道 ⇒ 此前 Boss 的招式只对着空气(没有任何玩家侧结算)。 */
 import { skillWarnGeoms } from '../bosses/phases.ts';
 import { OrdinaryMeadowBoboP1Timeline } from '../bosses/ordinary_meadow_bobo_first_ring.ts';
+import { BOBO_LOOT_ITEMS,BOBO_SPLIT_FRAMES,BOBO_STOCK_SLIME_MOVE_SPEED,boboCombatFact,boboLootIdentity,boboNumber,
+  boboOperation,boboRoll,boboSafe,boboVictory,enterOriginalBoboPhase,openOriginalBoboP3,originalMeadowBoboDefinition,
+  type BoboCast,type BoboEpisodePin,type BoboCombatFact,type BoboCombatOffer,type BoboCombatView,type BoboCombatWorldStage,
+  type BoboLootCut,type BoboLootIdentity,type BoboLootStaging,type BoboOperation,type BoboTarget,type BoboVictory,
+  type BoboWorldOperation } from '../bosses/original_ordinary_meadow_bobo.ts';
+import { OriginalBoboLootRows } from '../bosses/original_ordinary_meadow_bobo_ground.ts';
+import { readBoboNativeContext } from '../net/original_ordinary_bobo_context.ts';
+import { readBoboPaidOffering } from '../net/original_ordinary_bobo_economy.ts';
+import type { BossState } from '../bosses/phases.ts';
 import { ORDINARY_MEADOW_BOBO_P1 as BOBO_P1, ORDINARY_MEADOW_BOBO_P1_SHOWN_OUTER }
   from '../../../shared/content/ordinary_meadow_bobo_first_ring.ts';
 /* ★ WS-FND-123:Boss 预警几何的**世界词**与**线上词**之间的唯一映射点。
@@ -1538,6 +1557,17 @@ type Own711Mode='mainhand-core'|'original-acquisition-v1';
 type Own711Phase='idle'|'active';
 type Own711WorkStage='before'|'applied'|'stored';
 type Own711Mount=NonNullable<ReturnType<typeof originalOrdinaryPlayWriterWorld>>;
+type NativeBoboPart={slot:Exclude<BoboTarget,'boss'>;rt:MobRuntime;body:DynamicBody};
+type NativeBoboSplit={dueFrame:number;parts:NativeBoboPart[];mergedHp:number|null};
+type NativeBoboExit=Readonly<{reason:'walked-out'|'respawned';frame:number}>;
+type NativeBoboEpisode={
+  id:string;state:BossState;owner:string;revision:number;split:NativeBoboSplit|null;
+  cast:BoboCast|null;exit:NativeBoboExit|null;closing:boolean;parentDamage:number;
+};
+type NativeBoboMount={
+  root:Own711Mount;installation:string;generation:string;grid:WorldGrid;physics:PhysicsWorld;
+  host:MobHost;ground:GroundItem[];loot:OriginalBoboLootRows;episode:NativeBoboEpisode|null;
+};
 export type GrowthStrikeOffer=Readonly<{lifeRef:string;mobId:string;revision:number}>;
 type OriginalGrowthLifePin=Readonly<{
   identity:GrowthLifeIdentity;body:DynamicBody;seat:CampSeat;camp:MobCamp;fsm:MobRuntime['fsm'];
@@ -1572,6 +1602,7 @@ const own711Offers=new WeakMap<OriginalOwn711WorldOffer,Own711OfferSource>();
 const own711Plans=new WeakMap<OriginalOwn711WorldActionPlan,Own711ActionEntry>();
 const own711GroundDebit=Symbol('original own 711 exact one native pickup');
 const own711PineBreak=Symbol('original own 711 actual selected native pine break');
+const boboMaterialBreak=Symbol('original selected Bobo exact native material break');
 const own711Ref=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
 const own711Plain=(o:unknown):o is Record<string,unknown>=>o!==null&&typeof o==='object'&&Object.getPrototypeOf(o)===Object.prototype;
 const own711Finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&!Object.is(v,-0);
@@ -2865,6 +2896,12 @@ export class WorldSim {
          mainlineTiming!=='after-inventory'||this.originalOwn711MountedMode(root,'active')!=='original-acquisition-v1')
         return {ok:false,reason:'原本人木剑私档没有这条普通采集写权'};
     }
+    if((obj===123||obj===128)&&actorId!==undefined&&isOriginalOwn711WorldSelected(this)){
+      const r=originalOrdinaryPlayWriterWorld(this),c=this.originalBoboMaterialContext;
+      if(r&&r.writer.ownerId===actorId&&isBoboWorldEconSelectedRaw(r.raw)&&
+        (selectedOwn711Break!==boboMaterialBreak||!c||readBoboEconNativeContext(c,'active')!==c||c.raw!==r.raw||
+         c.world!==this||mainlineTiming!=='after-inventory'))return {ok:false,reason:'仅本档真实原料采集可写'};
+    }
     /* 世界自带的建筑、家具与地标拆不掉(镇子、营地、祭坛);自然资源照常可采,玩家自己放的照常可拆。 */
     if (this.nativeObjAt !== null && this.nativeObjAt(gx, gy) === obj
       && CONTENT_ITEM_BY_ID.get(obj)?.category !== ContentCategory.NATURAL) {
@@ -4122,6 +4159,7 @@ export class WorldSim {
 
   private debitGroundStackAt(i: number, count: number, selectedOwnDebit?:symbol): number {
     const g = this.mobGround[i]!;
+    if(this.originalMeadowBobo!==null&&(!this.mountedOriginalBobo()||this.originalMeadowBobo.loot.ownsStack(g)))return 0;
     if(this.originalOwn711PrivateGroundStack(g)&&(selectedOwnDebit!==own711GroundDebit||
        this.originalOwn711Ground?.stack!==g||count!==1||g.count!==1))return 0;
     const take = Math.min(count, g.count);
@@ -4965,7 +5003,9 @@ export class WorldSim {
         opts.useSkill === true || opts.skill !== undefined || opts.weaponId !== undefined || opts.kind !== undefined ||
         !this.originalOwn711BasicInvocationCurrent(playerId,mobId))) return null;
     /* 1 组装攻击方面板 —— 装备/等级 → CombatantStats(武器/护甲词条在此聚合)。 */
-    const wearing = own711Slot === 'unselected' ? opts.wearing ?? this.wearingOf(playerId) : own711Slot === 711 ? [711] : [];
+    const boboGear=g&&this.mountedOriginalBobo()?this.readOriginalBoboEquippedWearing(playerId):undefined;
+    if(boboGear===null)return null;
+    const wearing = boboGear??(own711Slot === 'unselected' ? opts.wearing ?? this.wearingOf(playerId) : own711Slot === 711 ? [711] : []);
     /* ⚠ `Math.trunc(NaN)` 仍是 `NaN`,`Math.max(1, NaN)` 也是 `NaN`
      * (`Math.max` 遇 `NaN` 返回 `NaN`)⇒ 非数字等级会一路穿到 `levelMul`,
      * 使 `finalDamage = NaN`,再经 `Math.max(MIN_DAMAGE, NaN)` 写进生物 HP ——
@@ -5491,6 +5531,7 @@ export class WorldSim {
   }
 
   private originalOwn711ProjectedWearing(playerId: string, legacy: readonly number[]): readonly number[] {
+    if(this.originalBoboGear?.owner===playerId)return this.readOriginalBoboEquippedWearing(playerId)??[];
     const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
     // Legacy wearing values have no selected ownership authority. Unknown is
     // not an empty-slot receipt; the projection carries no verified item.
@@ -5593,6 +5634,7 @@ export class WorldSim {
     capture?: NativeBasicWildlifeCapture,
   ): DamageResult | null {
     const rt = this.mobHost.runtimeOf(mobId);
+    if(this.mountedOriginalBobo()?.episode?.split?.parts.some(p=>p.rt===rt))return null;
     const wasAlive = rt !== null && rt.alive;
     const outer = this.nativeBasicWildlifeDamageWindow;
     if (outer !== null) outer.overlapped = true;
@@ -6120,6 +6162,10 @@ export class WorldSim {
         if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
             && Number.isFinite(priorX) && Number.isFinite(priorY)
             && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
+          if(this.markOriginalBoboRespawn(id,priorBody,priorX,priorY)){
+            this.pushNotice(id,'你已在重生点苏醒。刚才的首王挑战已离场，可结案后重新献祭。');
+            continue;
+          }
           const bobo = this.bossRaid.stateOf('boss_jelly_king');
           const previousPositionNearBobo = bobo !== undefined && typeof priorX === 'number' &&
             typeof priorY === 'number' && Math.hypot(priorX - bobo.x, priorY - bobo.y) <= AOI_WAKE_DISTANCE;
@@ -6276,6 +6322,7 @@ export class WorldSim {
    * 击败时按它分经验与战利品。不带 `actorId` 的伤害没有名字可记 ⇒ 不进账(也就不会让任何人白拿份额)。
    */
   damageBoss(bossId: string, amount: number, actorId?: string): { toShield: number; toHp: number } | null {
+    if(bossId===BOBO_P1.boss&&this.originalMeadowBobo!==null)return null;
     const r = this.bossRaid.damage(bossId, amount);
     if (r === null) return null;
     if (actorId !== undefined) {
@@ -6441,6 +6488,7 @@ export class WorldSim {
 
   /** 尝试破防(八条沙盒机关破防的唯一入口)。 */
   tryBreakBoss(bossId: string, input: unknown): BreakResult {
+    if(bossId===BOBO_P1.boss&&this.originalMeadowBobo!==null)return this.bossRaid.tryBreak('',input);
     return this.bossRaid.tryBreak(bossId, input);
   }
 
@@ -6520,12 +6568,15 @@ export class WorldSim {
     }
     for (const snap of this.bossSnapshots()) {
       const st = this.bossRaid.stateOf(snap.bossId);
-      const timed=st!==undefined&&st.phaseIndex===0&&this.ordinaryMeadowBoboWave.selected(st);
+      const selected=this.mountedOriginalBobo()?.episode;
+      const privateBobo=selected!=null&&selected.state===st;
+      const timed=st!==undefined&&st.phaseIndex===0&&this.ordinaryMeadowBoboWave.selected(st)&&
+        (!privateBobo||!selected?.exit&&!selected?.closing);
       const wave=timed?this.ordinaryMeadowBoboWave.warning(st,this.frameCount,this.nativeMeadowBoboFirstCourt()):null;
       const due=wave===null?0:roomTick+(wave.dueFrame-this.frameCount);
       const timedWire=wave!==null&&Number.isSafeInteger(roomTick)&&roomTick>=0&&due<=0xffffffff;
       let best: WarnGeom | null = timedWire&&wave!==null?wave.geometry:null;
-      if (!timed&&st !== undefined) {
+      if (!timed&&st !== undefined&&!privateBobo) {
         let target = { x: st.x, y: st.y };
         let bestD = Infinity;
         for (const p of players) {
@@ -7352,6 +7403,7 @@ export class WorldSim {
       /* 基线**在写入之后**取:下次进来时 `b.z !== last` 就只可能是物理动过它。 */
       this.zSeen.set(playerId, b.z);
     }
+    this.markOriginalBoboWalk(playerId,b,fromX,fromY);
     if (retainOwnTravel !== undefined && entered !== undefined) {
       // Only this accepted native move can supply a pending fact. Keep the
       // original queued event and its ordinary live delivery unchanged.
@@ -7855,6 +7907,10 @@ export class WorldSim {
    *          (不写 0:`0` 是「空手」这个**真实状态**,与「采不到权威」两件事)
    */
   weaponOf(playerId: string): number | undefined {
+    if(this.originalBoboGear?.owner===playerId){
+      const w=this.readOriginalBoboEquippedWearing(playerId);
+      return w===null?undefined:(w.find(id=>!ARMOR_BY_ID.has(id))??0);
+    }
     const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
     if (own711Slot !== 'unselected') return own711Slot === null ? undefined : own711Slot;
     const wearing = this.profiles.get(playerId)?.wearing;
@@ -7923,7 +7979,10 @@ export class WorldSim {
     const base = stats.maxHp + hpFlat;
     if (!Number.isFinite(base)) return null;
     const st = this.roomEffects.get(playerId);
-    const total = st === undefined ? base : Math.round(base * maxHpMulOf(st));
+    const wear=this.readOriginalBoboEquippedWearing(playerId);
+    if(this.originalBoboGear?.owner===playerId&&!wear)return null;
+    const equipped=wear?combatantStats(level,wear).maxHp+hpFlat:base;
+    const total = st === undefined ? equipped : Math.round(equipped * maxHpMulOf(st));
     return { base, actual: Number.isFinite(total) ? total : null };
   }
 
@@ -7958,6 +8017,266 @@ export class WorldSim {
 
   /** 每个玩家身上生效中的料理 buff。慢帧推进、过期即删。 */
   private readonly foodBuffs = new Map<string, FoodBuff[]>();
+
+  private originalBoboGear:Readonly<{raw:SqlConnection;owner:string;installation:string;gear:BoboGear}>|null=null;
+  private readonly originalBoboMaterialTxn=new WeakMap<WorldSaveTxn,GrowthNativeContext>();
+  private originalBoboMaterialContext:GrowthNativeContext|null=null;
+
+  /** The private Bobo mount may read its actual durable parked #711 in
+   * native live/terminal/installing phases. The legacy public World slot
+   * pin is intentionally idle and connected-only; borrowing it during
+   * an active transaction or before cold body restoration would be false.
+   * This row reader is not a grant, old action or transferable permission. */
+  private originalBoboParkedSlot(actor:string):0|711|null{
+    try{
+      const r=originalOrdinaryPlayWriterWorld(this),p=this.originalBoboGear;
+      if(!r||!p||r.raw!==p.raw||r.writer.ownerId!==actor||p.owner!==actor||r.world!==this||
+        r.room.worldSaveHost!==this||this.ordinaryAssetCommitUnknown||Object.getPrototypeOf(this)!==WorldSim.prototype||
+        !isActualOriginalOwn711MountedRoomPrototype(r.room,this,r.raw))return null;
+      const raw=r.raw,inside=readOriginalNodeSqliteNativeTransactionActive(raw);
+      if(typeof inside!=='boolean'||raw.isTransactionActive?.()!==inside||SqliteDb.prototype.connection.call(r.db)!==raw||
+         !isBoboWorldEconRaw(raw,actor,p.installation))return null;
+      const phases=(['installing','live','terminal'] as const).filter(q=>
+        readBoboWorldIdentity(raw,actor,q,inside)?.installation===p.installation);
+      const phase=phases[0];
+      if(phases.length!==1||!phase)return null;
+      const body=this.originalOwn711WorkBody(actor);
+      if(phase==='live'&&!body||phase!=='live'&&(this.playerCount>1||this.playerCount===1&&!body))return null;
+      const before=readBoboParkedRawSlot(raw,actor),rows=raw.all('SELECT id,inventory_json FROM main.users LIMIT 2',[]),u=rows[0],
+        ledger=observeBoboEquipmentLedger(r.db,actor);
+      if(!before||rows.length!==1||u?.id!==actor||typeof u.inventory_json!=='string')return null;
+      if(ledger.kind==='canonical-empty'||ledger.kind==='canonical-positive'){
+        if((ledger.ledger.counts.get(711)??0)!==before.count)return null;
+      }else if((phase!=='installing'&&phase!=='live')||ledger.kind!=='uninitialized'||u.inventory_json!=='{}'||
+        before.itemId!==0||before.count!==0||before.revision!==0||before.receipt!==null||p.gear.weapon!==0||p.gear.armor!==0||
+        !readBoboFreshUninitializedGearRaw(raw,actor,p.installation))return null;
+      const after=readBoboParkedRawSlot(raw,actor),same=raw.get('SELECT id,inventory_json FROM main.users WHERE id=?',[actor]);
+      return after?.word===before.word&&same?.id===actor&&same?.inventory_json===u.inventory_json&&
+        originalOrdinaryPlayWriterWorld(this)===r&&this.originalBoboGear===p&&
+        readOriginalNodeSqliteNativeTransactionActive(raw)===inside&&raw.isTransactionActive?.()===inside&&
+        readBoboWorldIdentity(raw,actor,phase,inside)?.installation===p.installation&&
+        (body?this.originalOwn711WorkBody(actor)===body:this.playerCount===0)?before.itemId:null;
+    }catch{return null;}
+  }
+  /** Internal Bobo armor/mainhand, separate from the vested #711 ownership slot. */
+  readOriginalBoboEquippedWearing(actor:string):readonly number[]|null{
+    const p=this.originalBoboGear,slot=this.originalBoboParkedSlot(actor);
+    if(!p||p.owner!==actor||this.originalBoboGear!==p||slot===null||p.gear.weapon===719&&slot!==711)return null;
+    return Object.freeze([p.gear.weapon||slot,p.gear.armor].filter(n=>n!==0));
+  }
+  bindOriginalBoboEconGear(ctx:GrowthNativeContext,word:string):boolean{
+    const r=originalOrdinaryPlayWriterWorld(this);
+    if(this.originalBoboGear!==null||!r||r.raw!==ctx.raw||r.world!==this||ctx.world!==this||
+      r.writer.ownerId!==ctx.ownerId||Object.getPrototypeOf(this)!==WorldSim.prototype||
+      this.ordinaryAssetCommitUnknown||ctx.mode!=='install'&&ctx.mode!=='restore')return false;
+    const gear=readBoboEconGearWord(ctx,word);
+    if(!gear)return false;
+    this.originalBoboGear=Object.freeze({raw:ctx.raw,owner:ctx.ownerId,installation:ctx.installation,gear});
+    return true;
+  }
+
+  private originalBoboFixtureCell(root:Own711Mount,x:number,y:number,id:number){
+    if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>=512||y<0||y>=512)return null;
+    const map=overworld('v1'),chunk=this.grid.getChunk(x>>4,y>>4),at=(y&15)*16+(x&15),c=this.cellView(x,y),a=overworldCell(map,x,y);
+    if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==(x>>4)||chunk.cy!==(y>>4)||
+       !c||!a||c.obj!==id||a.obj!==id||this.nativeObjAt?.(x,y)!==id||!this.nativeAt(x,y)||
+       this.fluid.amountAt(x,y)!==0||isFluidBase(c.base)||chunk.roofs[at]!==0)return null;
+    const word=chunk.cells[at],page=this.originalOwn711ReadNativeWorkPage(root,{chunk,at});
+    if(!own711Nonnegative(word)||word!==map.tiles[y*512+x]||this.grid.cellAt(x,y)!==word||!page)return null;
+    return {chunk,at,word,page,c};
+  }
+  readOriginalBoboEconomyFixture(ctx:GrowthNativeContext,phase:BoboEconWorldPhase,
+      kind:'bobo-gather'|'bobo-mill'|'bobo-bake'|'bobo-pay',x:number,y:number,id?:number):
+      Readonly<{kind:'bobo-gather';before:number;after:number;due:number;persisted:number}>|
+      Readonly<{kind:'bobo-mill'|'bobo-bake'|'bobo-pay'}>|null{
+    try{
+      if(readBoboEconNativeContext(ctx,phase)!==ctx||ctx.mode!=='turn')return null;
+      const p=this.originalFirstHuntEconActor(ctx,phase),f=kind==='bobo-mill'?BOBO_MILL:BOBO_OVEN;
+      if(!p)return null;
+      if(kind==='bobo-pay'){
+        if(x!==BOBO_ALTAR.x||y!==BOBO_ALTAR.y||id!==undefined||p.z!==BOBO_ALTAR.z||
+          !this.nativeMeadowBoboFirstCourt()||Math.hypot(x-p.x,y-p.y)>WorldSim.ALTAR_USE_RADIUS)return null;
+        return Object.freeze({kind});
+      }
+      if(kind==='bobo-gather'){
+        if(id!==123&&id!==128||Math.hypot(x+.5-p.x,y+.5-p.y)>3||
+          this.gatherMulOfPlayer!==WorldSim.prototype.gatherMulOfPlayer||this.gatherMulOfPlayer(p.actor)!==1||
+          !own711Nonnegative(this.regrowFrames)||this.regrowFrames===0||!own711Nonnegative(ctx.frame+this.regrowFrames))return null;
+        const s=boboAuthoredMaterial(x,y,id),t=this.originalBoboFixtureCell(p.root,x,y,id);
+        if(!s||!t||t.word!==s.before||t.page.word!==s.before&&t.page.word!==s.after||groundZOf(t.c)!==p.z||
+           losBlocked(p.x,p.y,x+.5,y+.5,(cx,cy)=>{if(cx===x&&cy===y)return false;const c=this.cellView(cx,cy);return !c||isSolidObj(c.obj);}))
+          return null;
+        return Object.freeze({kind,before:s.before,after:s.after,due:ctx.frame+this.regrowFrames,persisted:t.page.word});
+      }
+      if(id!==f.id||x!==f.x||y!==f.y||!this.originalOwn711WorkReach(p.body,'craft-rope',x,y))return null;
+      const t=this.originalBoboFixtureCell(p.root,x,y,id);
+      return t&&t.word===t.page.word?Object.freeze({kind}):null;
+    }catch{return null;}
+  }
+  readOriginalBoboEconomyFixtures(ctx:GrowthNativeContext):readonly BoboEconOffer[]|null{
+    if(readBoboEconNativeContext(ctx,'idle')!==ctx||ctx.actionRef!==null||ctx.mode!=='turn')return null;
+    const p=this.originalFirstHuntEconActor(ctx,'idle',false),out:BoboEconOffer[]=[];
+    if(!p)return null;
+    if(!this.originalOwn711WorkFoot(p.actor,p.body))return Object.freeze(out);
+    const bx=Math.floor(p.x),by=Math.floor(p.y);
+    for(let y=Math.max(0,by-3);y<=Math.min(511,by+3);y++)for(let x=Math.max(0,bx-3);x<=Math.min(511,bx+3);x++){
+      const itemId=this.grid.objIdAt(x,y);
+      if((itemId===123||itemId===128)&&this.readOriginalBoboEconomyFixture(ctx,'idle','bobo-gather',x,y,itemId))
+        out.push(Object.freeze({kind:'bobo-gather',x,y,itemId}));
+    }
+    if(this.readOriginalBoboEconomyFixture(ctx,'idle','bobo-mill',BOBO_MILL.x,BOBO_MILL.y,BOBO_MILL.id))out.push(Object.freeze({kind:'bobo-mill'}));
+    if(this.readOriginalBoboEconomyFixture(ctx,'idle','bobo-bake',BOBO_OVEN.x,BOBO_OVEN.y,BOBO_OVEN.id))out.push(Object.freeze({kind:'bobo-bake'}));
+    return Object.freeze(out);
+  }
+
+  prepareOriginalBoboEconWorld(ctx:GrowthNativeContext,claim:BoboWorldClaim):BoboWorldLeg|null{
+    if(!readBoboWorldClaim(ctx,claim,'active')||ctx.world!==this||claim.event.frame!==ctx.frame)return null;
+    const p=this.originalFirstHuntEconActor(ctx,'active'),pin=this.originalBoboGear;
+    if(!p||!pin||pin.raw!==ctx.raw||pin.installation!==ctx.installation||pin.owner!==p.actor||
+      pin.gear.weapon!==claim.beforeGear.weapon||pin.gear.armor!==claim.beforeGear.armor||
+      this.setCell!==WorldSim.prototype.setCell||this.breakBlock!==WorldSim.prototype.breakBlock||
+      Object.getPrototypeOf(this.fluid)!==FluidField.prototype||this.fluid.setCell!==FluidField.prototype.setCell)return null;
+    const e=claim.event,{root,actor,body,v,grid,physics,fluid,x,y,z}=p,initialHp=v.hp,initialMax=v.maxHp,
+      initialBase=this.baseMaxHp.get(actor),initialRooms=this.roomsDirty,frame=ctx.frame,db=root.db,raw=root.raw;
+    const live=()=>originalOrdinaryPlayWriterWorld(this)===root&&this.grid===grid&&this.physics===physics&&this.fluid===fluid&&
+      this.frame===frame&&this.originalOwn711WorkBody(actor)===body&&this.vitals.get(actor)===v&&
+      body.x===x&&body.y===y&&body.z===z&&!v.downed;
+    const owning=()=>this.readOriginalBoboEquippedWearing(actor)!==null;
+    const checkFixture=(phase:BoboEconWorldPhase)=>{
+      if(e.kind==='bobo-mill')return this.readOriginalBoboEconomyFixture(ctx,phase,e.kind,BOBO_MILL.x,BOBO_MILL.y,BOBO_MILL.id)!==null;
+      if(e.kind==='bobo-bake')return this.readOriginalBoboEconomyFixture(ctx,phase,e.kind,BOBO_OVEN.x,BOBO_OVEN.y,BOBO_OVEN.id)!==null;
+      if(e.kind==='bobo-pay')return this.readOriginalBoboEconomyFixture(ctx,phase,e.kind,BOBO_ALTAR.x,BOBO_ALTAR.y)!==null;
+      return true;
+    };
+    if(!owning()||!checkFixture('active'))return null;
+    if(e.kind!=='bobo-gather'){
+      const changes=claim.beforeGear.weapon!==claim.afterGear.weapon||claim.beforeGear.armor!==claim.afterGear.armor;
+      const next=changes?Object.freeze({...pin,gear:claim.afterGear}):pin,slot=this.originalBoboParkedSlot(actor);
+      if(changes&&(slot===null||claim.afterGear.weapon===719&&slot!==711||
+         (this.roomEffects.get(actor)!==undefined&&maxHpMulOf(this.roomEffects.get(actor)!)!==1)||this.buffsOf(actor).hpFlat!==0||
+         this.deriveMaxHp(actor,this.levelOf(actor))?.actual!==v.maxHp))return null;
+      let post=false,postHp=initialHp,postMax=initialMax,postBase=initialBase;
+      const before=()=>live()&&this.roomsDirty===initialRooms&&this.originalBoboGear===pin&&v.hp===initialHp&&v.maxHp===initialMax&&this.baseMaxHp.get(actor)===initialBase;
+      const after=()=>post&&live()&&this.roomsDirty===initialRooms&&this.originalBoboGear===next&&v.hp===postHp&&v.maxHp===postMax&&this.baseMaxHp.get(actor)===postBase;
+      const current=(phase:BoboEconWorldPhase)=>readBoboWorldClaim(ctx,claim,phase)&&after()&&owning()&&checkFixture(phase);
+      return Object.freeze({
+        apply:()=>{
+          if(post||!readBoboWorldClaim(ctx,claim,'active')||!before()||!checkFixture('active'))return false;
+          if(changes){
+            if(!ctx.enlistRollback(()=>{
+              if(readOriginalNodeSqliteNativeTransactionActive(raw)!==false||(readBoboEconNativeContext(ctx,'idle')!==ctx||raw.isTransactionActive?.()!==false)||!after())return false;
+              this.originalBoboGear=pin;this.syncMaxHp(actor,initialMax);v.hp=initialHp;
+              if(initialBase===undefined)this.baseMaxHp.delete(actor);else this.baseMaxHp.set(actor,initialBase);
+              return before();
+            }))return false;
+            const level=this.levelOf(actor),cap=boboEconMaxHp(level,claim.afterGear);
+            if(!Number.isSafeInteger(cap)||cap<1)return false;
+            this.originalBoboGear=next;
+            this.syncMaxHp(actor,cap);
+            postHp=Math.min(initialHp,cap);postMax=cap;postBase=statsAtLevel(level).maxHp;this.baseMaxHp.set(actor,postBase);
+          }
+          post=true;return current('active');
+        },current,publish:()=>current('idle'),
+      });
+    }
+
+    const t=this.originalBoboFixtureCell(root,e.x,e.y,e.itemId),f=this.readOriginalBoboEconomyFixture(ctx,'active',e.kind,e.x,e.y,e.itemId),
+      priorWorld=this.originalOwn711ReadNativeWorkWorld(root);
+    if(!t||!f||f.kind!=='bobo-gather'||f.before!==e.before||f.after!==e.after||f.due!==e.due||!priorWorld)return null;
+    const {chunk,at,page}=t,old=Chunk.prototype.clone.call(chunk),watch=chunk['objectWatches'],watches=watch?[...watch]:[],
+      arrays=[chunk.cells,chunk.roofs,chunk.dirty,chunk.wet,chunk.lava] as const,
+      oldQueue=[...this.regrowQueue],q=this.regrowQueue,queueWords=oldQueue.map(r=>[r.x,r.y,r.obj,r.due] as const),
+      index=e.y*512+e.x,field=[fluid.base,fluid.elev,fluid.solid,fluid.amount] as const,
+      floor=field.map(p=>p[index]!),saved:WorldSaveTxn={deferred:[]};
+    const postRooms=initialRooms||!isRoomNeutralObj(e.itemId)||!isRoomNeutralObj(0);
+    if(old.version>0xfffffffd||floor[3]!==0||
+      grid.getChunk(chunk.cx,chunk.cy)!==chunk||oldQueue.some(r=>r.x===e.x&&r.y===e.y)||
+      chunk.clone!==Chunk.prototype.clone||chunk.set!==Chunk.prototype.set||chunk.watchObject!==Chunk.prototype.watchObject)return null;
+    const oldQueueExact=()=>oldQueue.every((r,i)=>r.x===queueWords[i]?.[0]&&r.y===queueWords[i]?.[1]&&r.obj===queueWords[i]?.[2]&&r.due===queueWords[i]?.[3]);
+    const nativeBefore=()=>{
+      const a=this.originalOwn711ReadNativeWorkPage(root,t),b=this.originalOwn711ReadNativeWorkWorld(root);
+      return !!a&&!!b&&a.version===page.version&&a.savedAt===page.savedAt&&Buffer.compare(a.tiles,page.tiles)===0&&
+        Buffer.compare(a.roofs,page.roofs)===0&&b.frame===priorWorld.frame&&b.savedAt===priorWorld.savedAt&&
+        Buffer.compare(b.fluid,priorWorld.fluid)===0;
+    };
+    const sameWatch=(entries:typeof watches)=>chunk['objectWatches']===watch&&(watch?.size??0)===entries.length&&
+        (!watch||[...watch].every(([k,v],i)=>entries[i]?.[0]===k&&entries[i]?.[1]===v));
+    const wantsCells=old.cells.slice(),wantsDirty=old.dirty.slice(),wi=at>>>5,mask=(1<<(at&31))>>>0;
+    wantsCells[at]=e.after;const wasDirty=(wantsDirty[wi]!&mask)!==0;wantsDirty[wi]=(wantsDirty[wi]!|mask)>>>0;
+    const fields=(solid:number)=>fluid.base===field[0]&&fluid.elev===field[1]&&fluid.solid===field[2]&&fluid.amount===field[3]&&
+      field[0][index]===floor[0]&&field[1][index]===floor[1]&&field[2][index]===solid&&field[3][index]===floor[3];
+    const shared=()=>live()&&v.hp===initialHp&&v.maxHp===initialMax&&this.originalBoboGear===pin&&this.regrowQueue===q&&
+      grid.getChunk(chunk.cx,chunk.cy)===chunk&&chunk.cells===arrays[0]&&chunk.roofs===arrays[1]&&chunk.dirty===arrays[2]&&
+      chunk.wet===arrays[3]&&chunk.lava===arrays[4]&&own711WordsSame(chunk.roofs,old.roofs)&&
+      own711WordsSame(chunk.wet,old.wet)&&own711WordsSame(chunk.lava,old.lava)&&oldQueueExact();
+    const before=()=>shared()&&this.roomsDirty===initialRooms&&fields(floor[2]!)&&chunk.version===old.version&&chunk.savedVersion===old.savedVersion&&
+      chunk.dirtyCount===old.dirtyCount&&own711WordsSame(chunk.cells,old.cells)&&own711WordsSame(chunk.dirty,old.dirty)&&
+      sameWatch(watches)&&q.length===oldQueue.length&&q.every((r,i)=>r===oldQueue[i]);
+    let added:RegrowEntry|undefined;
+    const insert=oldQueue.findIndex(r=>r.due>e.due),i=insert<0?oldQueue.length:insert,nextSolid=()=>{
+      return Number(grid.isSolidAt(e.x,e.y));
+    };
+    let written=false,published=false;
+    const after=()=>!!added&&shared()&&this.roomsDirty===postRooms&&fields(nextSolid())&&chunk.version===((old.version+2)>>>0)&&
+      chunk.savedVersion===(published?chunk.version:old.savedVersion)&&chunk.dirtyCount===old.dirtyCount+(wasDirty?0:1)&&
+      own711WordsSame(chunk.cells,wantsCells)&&own711WordsSame(chunk.dirty,wantsDirty)&&
+      sameWatch(watches.filter(([k])=>k!==at))&&q.length===oldQueue.length+1&&
+      q.every((r,k)=>r===(k===i?added:oldQueue[k<i?k:k-1]))&&added.x===e.x&&added.y===e.y&&added.obj===e.itemId&&added.due===e.due;
+    const nativeAfter=()=>{
+      const a=this.originalOwn711ReadNativeWorkPage(root,t),b=this.originalOwn711ReadNativeWorkWorld(root);
+      return !!a&&!!b&&a.version===chunk.version&&a.savedAt===ctx.nowMs&&a.word===e.after&&b.frame===frame&&b.savedAt===ctx.nowMs&&
+        Buffer.compare(a.tiles,chunk.serialize())===0&&Buffer.compare(a.roofs,encodeRoofRle(chunk.roofs))===0&&
+        Buffer.compare(b.fluid,packWorldFluid512(fluid,CAP))===0;
+    };
+    const current=(phase:BoboEconWorldPhase)=>written&&readBoboWorldClaim(ctx,claim,phase)&&after()&&nativeAfter();
+    return Object.freeze({
+      apply:()=>{
+        if(written||!readBoboWorldClaim(ctx,claim,'active')||!before()||!nativeBefore()||
+           this.saveDirtyChunksToDb!==WorldSim.prototype.saveDirtyChunksToDb)return false;
+        if(!ctx.enlistRollback(()=>{
+          if(!phaseSafeBoboRollback(ctx)||!nativeBefore()||!after()||published)return false;
+          chunk.cells.set(old.cells);chunk.roofs.set(old.roofs);chunk.dirty.set(old.dirty);chunk.wet.set(old.wet);chunk.lava.set(old.lava);
+          chunk.dirtyCount=old.dirtyCount;chunk.version=old.version;chunk.savedVersion=old.savedVersion;
+          if(watch){watch.clear();for(const [k,w] of watches)watch.set(k,w);}
+          this.roomsDirty=initialRooms;
+          fluid.setCell(e.x,e.y,{solid:floor[2]===1});q.length=0;for(const r of oldQueue)q.push(r);
+          return before()&&nativeBefore();
+        }))return false;
+        let result:ReturnType<MaterialApi['breakBlock']>;
+        this.originalBoboMaterialContext=ctx;
+        try{result=WorldSim.prototype.breakBlock.call(this,e.x,e.y,actor,'after-inventory',boboMaterialBreak);}
+        finally{this.originalBoboMaterialContext=null;}
+        added=q[i];
+        if(!result.ok||result.objId!==e.itemId||result.gatherMul!==1||!after())return false;
+        this.originalBoboMaterialTxn.set(saved,ctx);
+        try{
+          const r=WorldSim.prototype.saveDirtyChunksToDb.call(this,db,'play',ctx.nowMs,false,saved);
+          if(r.generationWiped!==0||r.fluidSkipped!==0||r.worldStateRow!==1||r.chunksSaved<1||!nativeAfter())return false;
+        }finally{this.originalBoboMaterialTxn.delete(saved);}
+        written=true;return current('active');
+      },current,publish:()=>{
+        if(published||!current('idle'))return false;
+        for(const f of saved.deferred)f();
+        published=true;return current('idle');
+      }
+    });
+  }
+
+  verifyOriginalBoboMaterialCut(ctx:GrowthNativeContext,phase:BoboEconWorldPhase,events:readonly BoboEconomyEvent[]):boolean{
+    try{
+      if(readBoboEconNativeContext(ctx,phase)!==ctx||ctx.mode!=='capture'&&ctx.mode!=='restore'||ctx.world!==this)return false;
+      const r=originalOrdinaryPlayWriterWorld(this);if(!r||r.raw!==ctx.raw||r.db!==ctx.db)return false;
+      const latest=new Map<number,Extract<BoboEconomyEvent,{kind:'bobo-gather'}>>();
+      for(const e of events)if(e.kind==='bobo-gather')latest.set(e.y*512+e.x,e);
+      for(const e of latest.values()){
+        const chunk=this.grid.getChunk(e.x>>4,e.y>>4),at=(e.y&15)*16+(e.x&15);
+        if(!chunk||chunk.roofs[at]!==0||this.nativeObjAt?.(e.x,e.y)!==e.itemId||e.due-e.frame!==this.regrowFrames)return false;
+        const raw=this.originalOwn711ReadNativeWorkPage(r,{chunk,at}),word=chunk.cells[at];
+        if(!raw||word!==raw.word||word!==e.after&&(word!==e.before||ctx.frame<e.due))return false;
+      }
+      return true;
+    }catch{return false;}
+  }
 
   private originalFirstHuntTeaColdRestored=false;
   /** The already selected owner and its native map only. No default World,
@@ -8294,6 +8613,7 @@ export class WorldSim {
     effect?: Record<string, string | number | boolean>;
   } {
     const no = (reason: string) => ({ applied: false, consume: false, reason });
+    if(this.originalMeadowBobo!==null)return no('仅接受当前首王挑战的真实献祭工单');
     const def = BOSS_LIST.find((b) => b.summonItem === itemId);
     if (def === undefined) return no(`道具 ${itemId} 不是祭品`);
     if (this.altarList.length === 0) return no('这个世界没有祭坛');
@@ -8965,6 +9285,7 @@ export class WorldSim {
   effectiveMaxHp(id: string): number {
     const v = this.vitals.get(id);
     if (v === null) return 0;
+    if(this.originalBoboGear?.owner===id)return this.deriveMaxHp(id,this.levelOf(id))?.actual??0;
     const st = this.roomEffects.get(id);
     /* 倍率走 `effects.ts` 的 `maxHpMulOf` —— 与 `stepRoomEffects`、`maxHpForLevel`
        **同一个函数**,不在这里重写一遍条件(重写就是第二份实现,漂移时不报错)。
@@ -9547,6 +9868,416 @@ export class WorldSim {
   /** The added edition borrows the already proved original physical #711
    * mount, not a caller's World/file predicates. Every positive operation
    * comes back through the actual new Room's nominal private permit. */
+
+  /* Selected first Bobo uses the same actual origin, inventory, AC, physics
+   * and V6 world as original first-hunt. The new context does not vest an
+   * ordinary #711 file, another map, another owner, or a generic attack. */
+  private originalMeadowBobo:NativeBoboMount|null=null;
+  private readonly originalBoboTakes=new WeakMap<BoboLootStaging,GrowthNativeContext>();
+
+  private originalBoboPermit(ctx:GrowthNativeContext,op:BoboWorldOperation,phase:GrowthNativePhase){
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this);
+      if(!root||readBoboNativeContext(ctx,phase)!==ctx||ctx.world!==this||root.raw!==ctx.raw||
+        root.db!==ctx.db||root.room!==ctx.room||root.writer.ownerId!==ctx.ownerId||ctx.frame!==this.frameCount||
+        Object.getPrototypeOf(this)!==WorldSim.prototype||this.ordinaryAssetCommitUnknown||
+        !isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)||
+        this.originalOwn711MountedMode(root,phase)!=='original-acquisition-v1'||
+        !ctx.room.isActualOriginalBoboWorldPermit(this,root.raw,ctx,op,phase)||!ctx.current(phase))return null;
+      return root;
+    }catch{return null;}
+  }
+  private currentOriginalBobo(ctx:GrowthNativeContext,op:BoboWorldOperation,phase:GrowthNativePhase){
+    const m=this.originalMeadowBobo,r=this.originalBoboPermit(ctx,op,phase);
+    return m&&r===m.root&&ctx.installation===m.installation&&ctx.worldGeneration===m.generation&&
+      this.grid===m.grid&&this.physics===m.physics&&this.mobHost===m.host&&this.mobGround===m.ground?m:null;
+  }
+  private mountedOriginalBobo(){
+    const m=this.originalMeadowBobo;
+    return m&&this.grid===m.grid&&this.physics===m.physics&&this.mobHost===m.host&&this.mobGround===m.ground&&
+      originalOrdinaryPlayWriterWorld(this)===m.root?m:null;
+  }
+  installOriginalBobo(ctx:GrowthNativeContext,cut:BoboLootCut|null):boolean{
+    const root=this.originalBoboPermit(ctx,'install','active');
+    if(!root||this.originalMeadowBobo!==null||this.bossRaid.size!==0||this.roomId!==BOBO_P1.world||
+      this.sizeCells!==512||this.worldSeed!==0x5eed||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+      !this.nativeBasicWildlifeStockRandom||this.wiringOn||this.partyScoreSink!==null||
+      this.privateSaltT3T4NoKillSettlement||!originalMeadowBoboDefinition()||
+      (cut===null&&(this.frameCount!==0||this.mobGround.length!==0)))return false;
+    const loot=new OriginalBoboLootRows(this.mobGround);
+    if(cut!==null&&!loot.restore(cut))return false;
+    this.originalMeadowBobo={root,installation:ctx.installation,generation:ctx.worldGeneration,grid:this.grid,
+      physics:this.physics,host:this.mobHost,ground:this.mobGround,loot,episode:null};
+    return this.currentOriginalBobo(ctx,'install','active')===this.originalMeadowBobo;
+  }
+  private originalBoboActor(ctx:GrowthNativeContext,m:NativeBoboMount){
+    const owner=m.root.writer.ownerId,b=this.originalOwn711WorkBody(owner);
+    return owner===ctx.ownerId&&b&&this.originalOwn711WorkFoot(owner,b)&&!this.isPlayerAfk(owner)?b:null;
+  }
+  private originalBoboAtCourt(body:DynamicBody,radius:number):boolean{
+    return body.z===BOBO_P1.deckZ&&Math.hypot(body.x-BOBO_P1.x,body.y-BOBO_P1.y)<=radius;
+  }
+  canSummonOriginalBobo(ctx:GrowthNativeContext,phase:GrowthNativePhase):boolean{
+    const m=this.currentOriginalBobo(ctx,phase==='idle'?'state':'summon',phase),b=m&&this.originalBoboActor(ctx,m);
+    const gear=m&&this.readOriginalBoboEquippedWearing(ctx.ownerId);
+    return !!m&&m.episode===null&&this.bossRaid.size===0&&!!b&&!!gear&&gear.some(i=>i===711||i===719)&&
+      this.nativeMeadowBoboFirstCourt()&&this.originalBoboAtCourt(b,WorldSim.ALTAR_USE_RADIUS)&&m.loot.canAppend();
+  }
+  stageOriginalBoboSummon(ctx:GrowthNativeContext,op:BoboOperation,paid:object):BoboCombatWorldStage|null{
+    const m=this.currentOriginalBobo(ctx,'summon','active');
+    if(!m||!boboOperation(op)||op.id!==ctx.actionRef||op.epoch!==ctx.epoch||op.kind!=='bobo-summon'||!this.canSummonOriginalBobo(ctx,'active')||
+      !readBoboPaidOffering(paid,ctx,op.id,'active'))return null;
+    const owner=ctx.ownerId,body=this.originalBoboActor(ctx,m);
+    if(!body)return null;
+    let episode:NativeBoboEpisode|null=null,began=false,claimed=false;
+    const current=(p:GrowthNativePhase)=>this.currentOriginalBobo(ctx,'summon',p)===m&&this.originalBoboActor(ctx,m)===body;
+    const verify=(p:GrowthNativePhase)=>current(p)&&began&&claimed&&episode!==null&&m.episode===episode&&
+      this.bossRaid.stateOf(BOBO_P1.boss)===episode.state&&this.ordinaryMeadowBoboWave.selected(episode.state)&&
+      episode.state.hp===2500&&episode.state.maxHp===2500&&episode.state.x===BOBO_P1.x&&episode.state.y===BOBO_P1.y&&
+      readBoboPaidOffering(paid,ctx,op.id,p);
+    const rollback=()=>{
+      if(!current('idle'))return false;
+      if(!began)return m.episode===null&&this.bossRaid.size===0;
+      if(episode===null||m.episode!==episode||this.bossRaid.stateOf(BOBO_P1.boss)!==episode.state)return false;
+      this.bossRaid.despawn(BOBO_P1.boss);m.episode=null;episode=null;began=false;
+      return this.bossRaid.size===0;
+    };
+    if(!current('active')||!ctx.enlistRollback(rollback))return null;
+    const accepts=(id:string,item:number)=>id===owner&&item===BOBO_P1.item&&current('active')&&
+      readBoboPaidOffering(paid,ctx,op.id,'active')&&!claimed;
+    const center=this.townCenterPos??{x:256,y:256};
+    began=true;
+    const out=this.summonBoss({bossId:BOBO_P1.boss,itemId:BOBO_P1.item,hasAltar:true,altarX:BOBO_P1.x,altarY:BOBO_P1.y,
+      townCenterX:center.x,townCenterY:center.y,playerCount:1,alreadyAlive:false,ownerId:owner},{
+      countOf:(id,item)=>accepts(id,item)?1:0,
+      // This is the original adapter's consumption boundary. The one unit
+      // was already actually debited by the nominal same-save payment.
+      consume:(id,item,n)=>{if(n!==1||!accepts(id,item))return false;claimed=true;return true;},
+    });
+    if(!out.ok||!out.offeringConsumed||!out.state||!claimed){
+      if(!claimed&&this.bossRaid.size===0)began=false;
+      throw Error('The original paid Bobo raid did not open exactly once');
+    }
+    const state=out.state;
+    state.x=BOBO_P1.x;state.y=BOBO_P1.y;state.z=BOBO_P1.deckZ;
+    episode={id:op.id,state,owner,revision:0,split:null,cast:null,exit:null,closing:false,parentDamage:0};
+    m.episode=episode;this.ordinaryMeadowBoboWave.enrollPaidSpawn(state);
+    const fact:BoboCombatFact=Object.freeze({kind:op.kind,epoch:op.epoch,id:op.id,frame:ctx.frame,attemptId:op.id});
+    if(!verify('active'))throw Error('Paid original Bobo body did not read back');
+    return Object.freeze({fact,verify,rollback,publish:()=>verify('idle')});
+  }
+  private originalBoboGround(x:number,y:number,r:number){
+    const ix=Math.floor(x),iy=Math.floor(y),cell=this.cellView(ix,iy);
+    return !!cell&&this.regionLookup(ix,iy)==='meadow'&&this.fluid.inBounds(ix,iy)&&!isFluidBase(cell.base)&&
+      this.fluid.amountAt(ix,iy)===0&&groundZOf(cell)===BOBO_P1.deckZ&&
+      this.physics.groundZAt(x,y)===BOBO_P1.deckZ&&
+      !blockedAt(x,y,r,BOBO_P1.deckZ,null,(cx,cy)=>this.cellView(cx,cy));
+  }
+  private makeOriginalBoboSplit(e:NativeBoboEpisode):boolean{
+    const authored=originalMeadowBoboDefinition();
+    if(!authored||e.split!==null||e.state.hp!==1250||!boboSafe(this.frameCount+BOBO_SPLIT_FRAMES))return false;
+    const positions=Array.from({length:6},(_,i)=>{
+      const angle=i/6*Math.PI*2;
+      // The original half-phase placement on the dry court.
+      return {id:'bobo_split_'+e.id+'_'+i,slot:i as NativeBoboPart['slot'],
+        x:e.state.x+Math.cos(angle)*2.5,y:e.state.y+Math.sin(angle)*2.5};
+    });
+    if(positions.some(p=>this.mobHost.runtimeOf(p.id)!==null||this.physics.bodies.has(p.id)||
+      !this.originalBoboGround(p.x,p.y,RADIUS_PLAYER)))return false;
+    e.split={parts:[],dueFrame:this.frameCount+BOBO_SPLIT_FRAMES,mergedHp:null};
+    for(const p of positions){
+      const rt=this.mobHost.addMob(p.id,authored.slime,p.x,p.y,{hp:authored.slime.hp});
+      const body=this.physics.spawn(p.id,{x:p.x,y:p.y,z:BOBO_P1.deckZ});
+      rt.z=body.z;
+      e.split.parts.push({slot:p.slot,rt,body});
+      if(this.mobHost.runtimeOf(p.id)!==rt||this.physics.bodies.get(p.id)!==body||rt.hp!==90||!rt.alive)
+        throw Error('Original Bobo part is missing its actual physical entity');
+    }
+    enterOriginalBoboPhase(e.state,1);return e.split.parts.length===6;
+  }
+  private eraseOriginalBoboParts(split:NativeBoboSplit|null):boolean{
+    if(!split)return true;
+    for(const p of split.parts){
+      const rt=this.mobHost.runtimeOf(p.rt.id),b=this.physics.bodies.get(p.rt.id);
+      if((rt!==null&&rt!==p.rt)||(b!==undefined&&b!==p.body)||
+        p.rt.alive&&(rt!==p.rt||b!==p.body))return false;
+    }
+    for(const {rt,body} of split.parts){
+      if(this.mobHost.runtimeOf(rt.id)===rt)this.mobHost.removeMob(rt.id);
+      if(this.physics.bodies.get(body.id)===body)this.physics.remove(body.id);
+      this.deadMobs.delete(rt.id);
+    }
+    return split.parts.every(p=>this.mobHost.runtimeOf(p.rt.id)===null&&!this.physics.bodies.has(p.body.id));
+  }
+  private tickOriginalBoboEpisode():void{
+    const e=this.mountedOriginalBobo()?.episode;
+    if(!e||e.closing||e.exit||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state)return;
+    const split=e.split;
+    if(e.state.phaseIndex!==1||!split||split.mergedHp!==null||split.parts.length!==6)return;
+    const attached=(p:NativeBoboPart)=>this.mobHost.runtimeOf(p.rt.id)===p.rt&&this.physics.bodies.get(p.rt.id)===p.body;
+    const dead=(p:NativeBoboPart)=>!p.rt.alive&&p.rt.hp===0;
+    // A lost live entity is unknown, never silently counted as dead/zero.
+    if(split.parts.some(p=>!dead(p)&&(!attached(p)||!p.rt.alive||!boboNumber(p.rt.hp)||p.rt.hp<=0||p.rt.hp>90)))return;
+    if(this.frameCount>=split.dueFrame||split.parts.every(dead)){
+      const credit=split.parts.reduce((sum,p)=>sum+(dead(p)?0:p.rt.hp),0);
+      if(!this.eraseOriginalBoboParts(split))return;
+      split.mergedHp=credit;e.state.hp=Math.min(e.state.maxHp,e.state.hp+credit);e.revision++;
+      return;
+    }
+    const b=this.originalOwn711WorkBody(e.owner);
+    if(!b)return; // no synthesized walk, kill, healing trigger or transport by disconnect
+    // Actual live parts escape from the player using existing slime stock
+    // speed and native collision; not old wild mobs, kills or XP sources.
+    const r=12; // authored original meadow raised deck in overworld.ts
+    for(const p of split.parts)if(!dead(p)){
+      const {body,rt}=p,dx=body.x-b.x,dy=body.y-b.y,d=Math.hypot(dx,dy);
+      rt.x=body.x;rt.y=body.y;rt.z=body.z;
+      if(d>0){
+        const step=BOBO_STOCK_SLIME_MOVE_SPEED*SIM_FAST_DT/d,
+          q=slideMove(body.x,body.y,body.x+dx*step,body.y+dy*step,body.radius,body.z,(x,y)=>this.cellView(x,y));
+        if(Math.hypot(q.x-e.state.x,q.y-e.state.y)<=r&&this.originalBoboGround(q.x,q.y,body.radius)){
+          body.x=rt.x=q.x;body.y=rt.y=q.y;rt.z=body.z;
+        }
+      }
+    }
+  }
+  private markOriginalBoboWalk(owner:string,body:DynamicBody,fromX:number,fromY:number):void{
+    const e=this.mountedOriginalBobo()?.episode,v=this.vitals.get(owner);
+    if(!e||e.exit||e.closing||e.owner!==owner||!v||v.downed||v.hp<=0||!this.collisionOn||
+      this.originalOwn711WorkBody(owner)!==body||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state)return;
+    const after=Math.hypot(body.x-e.state.x,body.y-e.state.y),before=Math.hypot(fromX-e.state.x,fromY-e.state.y);
+    if(after>RAID_PARTICIPATION_RADIUS&&after>before){
+      e.exit=Object.freeze({reason:'walked-out',frame:this.frameCount});e.cast=null;
+    }
+  }
+  private markOriginalBoboRespawn(owner:string,body:DynamicBody,x:number|undefined,y:number|undefined):boolean{
+    const e=this.mountedOriginalBobo()?.episode;
+    if(!e||e.owner!==owner||e.closing||e.exit||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state||
+      this.physics.bodies.get(owner)!==body||!boboNumber(x)||!boboNumber(y)||
+      Math.hypot(x-e.state.x,y-e.state.y)>RAID_PARTICIPATION_RADIUS)return false;
+    e.exit=Object.freeze({reason:'respawned',frame:this.frameCount});e.cast=null;
+    return true;
+  }
+  readOriginalBoboState(ctx:GrowthNativeContext):BoboCombatView|null{
+    const m=this.currentOriginalBobo(ctx,'state','idle'),e=m?.episode;
+    if(!m||!e||e.closing||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state)return null;
+    const st=e.state,phase=st.phaseIndex;
+    if(phase!==0&&phase!==1&&phase!==2)return null;
+    if(e.split?.mergedHp===null&&e.split.parts.some(p=>p.rt.alive&&
+      (this.mobHost.runtimeOf(p.rt.id)!==p.rt||this.physics.bodies.get(p.rt.id)!==p.body)))return null;
+    const ring=phase===0&&!e.exit?this.ordinaryMeadowBoboWave.warning(st,this.frameCount,this.nativeMeadowBoboFirstCourt()):null;
+    const warning=ring??(!e.exit&&e.cast&&this.frameCount<e.cast.dueFrame?e.cast:null);
+    const body=this.originalOwn711WorkBody(ctx.ownerId);
+    const parts=e.split?.mergedHp===null?e.split.parts.filter(p=>p.rt.alive&&p.rt.hp>0&&
+      this.mobHost.runtimeOf(p.rt.id)===p.rt&&this.physics.bodies.get(p.rt.id)===p.body).map(p=>Object.freeze({
+      slot:p.slot,x:p.body.x,y:p.body.y,z:p.body.z,hp:p.rt.hp,maxHp:p.rt.maxHp})): [];
+    return Object.freeze({attemptId:e.id,frame:ctx.frame,revision:e.revision,phase,hp:st.hp,maxHp:st.maxHp,x:st.x,y:st.y,z:BOBO_P1.deckZ,
+      splitUntil:e.split?.mergedHp===null?e.split.dueFrame:null,mergedHp:e.split?.mergedHp??null,exit:e.exit,
+      owner:body?Object.freeze({x:body.x,y:body.y,z:body.z}):null,parts:Object.freeze(parts),warning:
+      warning?Object.freeze({geometry:warning.geometry,dueFrame:warning.dueFrame,
+        openedFrame:'openedFrame' in warning?warning.openedFrame:warning.frame}):null});
+  }
+  readOriginalBoboCombatOffers(ctx:GrowthNativeContext):readonly BoboCombatOffer[]|null{
+    const m=this.currentOriginalBobo(ctx,'state','idle');
+    if(!m)return null;
+    const b=this.originalBoboActor(ctx,m),e=m.episode;
+    if(!e)return this.canSummonOriginalBobo(ctx,'idle')?Object.freeze([Object.freeze({kind:'bobo-summon' as const})]):Object.freeze([]);
+    if(e.exit)return Object.freeze([Object.freeze({kind:'bobo-leave' as const,attemptId:e.id})]);
+    const v=this.readOriginalBoboState(ctx),gear=this.readOriginalBoboEquippedWearing(ctx.ownerId);
+    if(!v||!b||!gear||!gear.some(k=>k===711||k===719)||!this.originalBoboAtCourt(b,RAID_PARTICIPATION_RADIUS))
+      return Object.freeze([]);
+    const targets:readonly BoboTarget[]=v.splitUntil!==null?v.parts.map(p=>p.slot):['boss'];
+    return Object.freeze(targets.map(target=>Object.freeze({kind:'bobo-strike' as const,attemptId:e.id,target,revision:e.revision})));
+  }
+  readOriginalBoboLoot(ctx:GrowthNativeContext):readonly BoboLootIdentity[]|null{
+    const m=this.currentOriginalBobo(ctx,'loot','idle'),b=m&&this.originalBoboActor(ctx,m),cut=m?.loot.capture();
+    if(!m||!cut)return null;
+    return Object.freeze(!b?[]:cut.flatMap(r=>r.index!==null&&Math.hypot(r.identity.x-b.x,r.identity.y-b.y)<=2?[r.identity]:[]));
+  }
+  ownsOriginalBoboLootStage(ctx:GrowthNativeContext,stage:BoboLootStaging):boolean{
+    return this.currentOriginalBobo(ctx,'loot','active')!==null&&this.originalBoboTakes.get(stage)===ctx;
+  }
+  prepareOriginalBoboLootTake(ctx:GrowthNativeContext,identity:BoboLootIdentity):BoboLootStaging|null{
+    const m=this.currentOriginalBobo(ctx,'loot','active'),b=m&&this.originalBoboActor(ctx,m),g=m?.loot.pick(identity);
+    if(!m||!b||!g||!boboLootIdentity(identity))return null;
+    const current=(p:GrowthNativePhase)=>this.currentOriginalBobo(ctx,'loot',p)===m&&this.originalBoboActor(ctx,m)===b&&
+      Math.hypot(g.x-b.x,g.y-b.y)<=2;
+    if(!current('active'))return null;
+    const stage:BoboLootStaging=Object.freeze({identity:Object.freeze({...identity}),countBefore:g.count,
+      stageTake:()=>current('active')&&ctx.enlistRollback(()=>current('idle')&&g.rollback())&&g.take(),
+      after:(p:GrowthNativePhase)=>current(p)&&g.after(),
+    });
+    this.originalBoboTakes.set(stage,ctx);return stage;
+  }
+  /** Physical current episode check, not a second World/V6 writer. This
+   * distinguishes known empty, exactly active, and already staged retirement
+   * while its single enclosing native root is still open. */
+  readOriginalBoboEpisodePin(ctx:GrowthNativeContext,phase:GrowthNativePhase):BoboEpisodePin|null{
+    const m=this.currentOriginalBobo(ctx,'cut',phase);
+    if(!m)return null;
+    const e=m.episode;
+    if(!e)return this.bossRaid.size===0?Object.freeze({kind:'empty' as const}):null;
+    const s=e.state,split=e.split;
+    if(this.bossRaid.size!==1||this.bossRaid.stateOf(BOBO_P1.boss)!==s||s.def!==originalMeadowBoboDefinition()?.def||
+      s.x!==BOBO_P1.x||s.y!==BOBO_P1.y||s.maxHp!==2500||!boboNumber(s.hp)||s.hp<0||s.hp>2500||
+      !boboSafe(e.revision)||e.owner!==ctx.ownerId)return null;
+    if(split?.mergedHp===null&&(!boboSafe(split.dueFrame)||split.parts.length!==6||split.parts.some((p,i)=>
+      p.slot!==i||!boboNumber(p.rt.hp)||p.rt.hp<0||p.rt.hp>90||p.rt.alive!==(p.rt.hp>0)||
+      p.rt.alive&&(this.mobHost.runtimeOf(p.rt.id)!==p.rt||this.physics.bodies.get(p.body.id)!==p.body))))return null;
+    if(split&&split.mergedHp!==null&&(!boboNumber(split.mergedHp)||split.mergedHp<0||split.mergedHp>540))return null;
+    if(e.closing){
+      if(e.exit&&s.hp>0)return Object.freeze({kind:'closing' as const,attemptId:e.id,reason:'leave' as const});
+      if(!e.exit&&s.hp===0&&s.phaseIndex===2&&split?.mergedHp!=null)
+        return Object.freeze({kind:'closing' as const,attemptId:e.id,reason:'victory' as const});
+      return null;
+    }
+    if(s.hp===0||s.phaseIndex===0&&split!==null||s.phaseIndex===1&&!split||
+      s.phaseIndex===2&&split?.mergedHp==null)return null;
+    return Object.freeze({kind:'open' as const,attemptId:e.id,revision:e.revision,
+      merged:split!=null&&split.mergedHp!==null});
+  }
+  readOriginalBoboCut(ctx:GrowthNativeContext,phase:GrowthNativePhase):BoboLootCut|null{
+    return this.currentOriginalBobo(ctx,'cut',phase)?.loot.capture()??null;
+  }
+  mayCaptureOriginalBobo(ctx:GrowthNativeContext,phase:GrowthNativePhase):boolean{
+    const m=this.currentOriginalBobo(ctx,'cut',phase);
+    return !!m&&m.episode===null&&this.bossRaid.size===0&&m.loot.capture()!==null;
+  }
+  private retireOriginalBoboEpisode(m:NativeBoboMount,e:NativeBoboEpisode):boolean{
+    if(m.episode!==e||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state||!this.eraseOriginalBoboParts(e.split))return false;
+    this.bossRaid.despawn(BOBO_P1.boss);m.episode=null;
+    return this.bossRaid.stateOf(BOBO_P1.boss)===undefined&&m.episode===null;
+  }
+  stageOriginalBoboLeave(ctx:GrowthNativeContext,op:BoboOperation):BoboCombatWorldStage|null{
+    const m=this.currentOriginalBobo(ctx,'leave','active'),e=m?.episode;
+    if(!m||!e||!e.exit||e.closing||!boboOperation(op)||op.id!==ctx.actionRef||op.epoch!==ctx.epoch||op.kind!=='bobo-leave'||op.attemptId!==e.id||
+        this.bossRaid.stateOf(BOBO_P1.boss)!==e.state)return null;
+    const edge=e.exit;
+    const current=(p:GrowthNativePhase)=>this.currentOriginalBobo(ctx,'leave',p)===m&&m.episode===e&&
+      e.exit===edge&&this.bossRaid.stateOf(BOBO_P1.boss)===e.state;
+    const rollback=()=>{if(!current('idle'))return false;e.closing=false;return true;};
+    if(!ctx.enlistRollback(rollback))return null;
+    e.closing=true;
+    const verify=(p:GrowthNativePhase)=>current(p)&&e.closing;
+    const fact:BoboCombatFact=Object.freeze({kind:op.kind,epoch:op.epoch,id:op.id,frame:ctx.frame,attemptId:e.id,
+      reason:edge.reason,exitFrame:edge.frame});
+    return Object.freeze({fact,verify,rollback,publish:()=>verify('idle')&&this.retireOriginalBoboEpisode(m,e)});
+  }
+
+  stageOriginalBoboStrike(ctx:GrowthNativeContext,op:BoboOperation):BoboCombatWorldStage|null{
+    const m=this.currentOriginalBobo(ctx,'strike','active'),e=m?.episode;
+    if(!m||!e||e.exit||e.closing||!boboOperation(op)||op.id!==ctx.actionRef||op.epoch!==ctx.epoch||op.kind!=='bobo-strike'||op.attemptId!==e.id||op.revision!==e.revision||
+      !boboSafe(e.revision+1)||!this.nativeMeadowBoboFirstCourt()||this.bossRaid.stateOf(BOBO_P1.boss)!==e.state)return null;
+    const owner=ctx.ownerId,b=this.originalBoboActor(ctx,m),w=this.readOriginalBoboEquippedWearing(owner),
+      vit=this.vitals.get(owner),prior=this.progresses.get(owner),st=e.state,split=e.split;
+    if(!b||!vit||!prior||!w||!this.originalBoboAtCourt(b,RAID_PARTICIPATION_RADIUS)||
+      this.vitals.stunOf(owner)>0||isTrapped(this.liveBubbleOf(owner)))return null;
+    const part=op.target==='boss'?null:split?.parts[op.target];
+    if(op.target==='boss'&&split?.mergedHp===null)return null;
+    if(op.target!=='boss'&&(!part||split?.mergedHp!==null||ctx.frame>=split.dueFrame||
+      !part.rt.alive||this.mobHost.runtimeOf(part.rt.id)!==part.rt||this.physics.bodies.get(part.body.id)!==part.body))return null;
+    const target=part?.rt??st,x=part?.body.x??st.x,y=part?.body.y??st.y,
+      distance=Math.hypot(b.x-x,b.y-y),hpBefore=target.hp;
+    if(!boboNumber(hpBefore)||hpBefore<=0||this.bossRaid.defOf(BOBO_P1.boss)!==st.def||st.shieldHp!==0||
+      losBlocked(b.x,b.y,x,y,(cx,cy)=>this.grid.isSolidAt(cx,cy)))return null;
+    const stats=combatantStats(prior.level,[...w],foodCombatInput(this.buffsOf(owner))),weaponId=stats.flags.weaponId;
+    if(weaponId!==711&&weaponId!==719)return null;
+    const weapon=weaponById(weaponId);
+    if(!weapon)return null;
+    const cooldown=ctx.room.prepareOriginalBoboAttack(ctx);
+    if(!cooldown)return null;
+    const oldCombo=this.combos.get(owner),combo=nextComboState(oldCombo??null,this.frameCount*DT);
+    const r=computeDamage({attacker:stats,target:part?this.mobTargetProfileOf(part.rt):
+      mobCombatProfile({id:st.bossId,name:st.def.name,level:st.def.level,hp:st.hp},{maxHp:st.maxHp,isBoss:true}),
+      weapon,skill:null,comboMul:combo.mul,critRoll:this.combatRng(),dodgeRoll:this.combatRng(),
+      distance:this.vitals.blindOf(owner)>0&&distance>TOUCH_RADIUS?Infinity:distance,
+      source:DamageSource.NORMAL_ATTACK,damageMul:prior.dmgMul});
+    if(r.outOfReach||!boboNumber(r.finalDamage)||r.finalDamage<0)return null;
+    const oldSt={...st},oldPart=part?{hp:part.rt.hp,alive:part.rt.alive}:null,
+      oldDamage=e.parentDamage,rev=e.revision,oldCast=e.cast,priorGround=m.ground.slice();
+    let entered=false,changedProgress=false,registered=false,complete=false,published=false;
+    let win:BoboVictory|null=null,levelUps:readonly {from:number;to:number}[]=[];
+    const current=(p:GrowthNativePhase)=>this.currentOriginalBobo(ctx,'strike',p)===m&&m.episode===e&&e.exit===null&&
+      this.bossRaid.stateOf(BOBO_P1.boss)===st&&this.originalBoboActor(ctx,m)===b&&this.vitals.get(owner)===vit&&cooldown.current(p);
+    const rollback=()=>{
+      if(!current('idle')||published)return false;
+      if(!entered)return e.revision===rev;
+      if(registered&&(!win||!m.loot.rollbackAppend(priorGround,win.drops)))return false;
+      if(!registered&&(m.ground.length!==priorGround.length||priorGround.some((g,i)=>m.ground[i]!==g)))return false;
+      if(e.split!==split&&!this.eraseOriginalBoboParts(e.split))return false;
+      e.split=split;e.parentDamage=oldDamage;e.cast=oldCast;e.revision=rev;e.closing=false;
+      Object.assign(st,oldSt);
+      if(part&&oldPart){part.rt.hp=oldPart.hp;part.rt.alive=oldPart.alive;}
+      if(oldCombo===undefined)this.combos.delete(owner);else this.combos.set(owner,oldCombo);
+      if(changedProgress)this.progresses.set(owner,prior);
+      entered=false;
+      return current('idle')&&target.hp===hpBefore&&this.progresses.get(owner)===prior;
+    };
+    if(!current('active')||!ctx.enlistRollback(rollback))return null;
+    entered=true;
+    if(!r.dodged){
+      this.combos.set(owner,combo.state);
+      if(r.finalDamage>0){
+        if(part){
+          const loss=this.mobHost.damage(part.rt.id,Math.min(hpBefore,r.finalDamage),DamageKind.PHYSICAL,
+            angleToDeg(part.rt.x,part.rt.y,b.x,b.y));
+          if(!loss||!boboNumber(loss.hpLoss)||loss.hpLoss<=0||part.rt.hp!==hpBefore-loss.hpLoss||
+            part.rt.alive!==(part.rt.hp>0))throw Error('Native Bobo part damage did not read back');
+        }else{
+          const boundary=st.phaseIndex===0?1250:st.phaseIndex===1?625:0;
+          const bite=this.bossRaid.damage(BOBO_P1.boss,Math.min(r.finalDamage,st.hp-boundary));
+          if(!bite||bite.toShield!==0||bite.toHp<=0||st.hp!==hpBefore-bite.toHp)
+            throw Error('Native Bobo parent damage did not read back');
+          e.parentDamage+=bite.toHp;
+          if(st.phaseIndex===0&&st.hp===1250&&!this.makeOriginalBoboSplit(e))
+            throw Error('The original six Bobo forms could not open on their actual deck');
+          if(st.phaseIndex===1&&st.hp===625){
+            if(e.split?.mergedHp==null)throw Error('Original Bobo skipped its one actual split');
+            enterOriginalBoboPhase(st,2);
+          }
+          if(st.hp===0){
+            const pp=projectOriginalGrowthProgress(owner,prior),
+              expected=boboRoll(owner,b.x,b.y,e.parentDamage),
+              [orb,...extra]=this.bossRaid.rollLoot(BOBO_P1.boss,[{id:owner,contributed:true,damageDealt:e.parentDamage,x:b.x,y:b.y}]);
+            if(!pp||!expected||!orb||extra.length>0||JSON.stringify(expected)!==JSON.stringify(orb)||!m.loot.canAppend())
+              throw Error('The original Bobo raid cut has no real single-owner roll');
+            const result=gainExp(prior,orb.exp),after=projectOriginalGrowthProgress(owner,result.progress);
+            if(!after)throw Error('The original Bobo growth is not representable');
+            const drops=Object.freeze(orb.entries.map((q,i)=>Object.freeze({ref:e.id+':'+q.itemId,attemptId:e.id,
+              itemId:BOBO_LOOT_ITEMS[i]!,x:orb.x,y:orb.y,originalCount:q.count})));
+            win=Object.freeze({x:b.x,y:b.y,damage:e.parentDamage,share:orb.exp,credited:result.gained,progressBefore:pp,progressAfter:after,drops});
+            if(!boboVictory(owner,e.id,win))throw Error('Original Bobo victory did not prove true loss/XP/loot');
+            // This stays before SQL V6; no publish/broadcast or other owner.
+            changedProgress=true;this.progresses.set(owner,result.progress);levelUps=result.levelUps;
+            for(const d of drops)this.dropItem(d.x,d.y,d.itemId,d.originalCount);
+            if(!m.loot.append(priorGround,drops))throw Error('Bobo exact native loot stack append failed');
+            registered=true;e.closing=true;
+          }
+        }
+      }
+    }
+    e.revision++;
+    const fact:BoboCombatFact=Object.freeze({kind:op.kind,epoch:op.epoch,id:op.id,attemptId:e.id,frame:ctx.frame,
+      target:op.target,revision:op.revision,hpBefore,hpAfter:target.hp,victory:win});
+    if(!boboCombatFact(owner,fact))throw Error('The authoritative native Bobo strike is not canonical');
+    complete=true;
+    const verify=(p:GrowthNativePhase)=>complete&&!published&&current(p)&&e.revision===rev+1&&target.hp===fact.hpAfter&&
+      (!part||this.mobHost.runtimeOf(part.rt.id)===part.rt&&this.physics.bodies.get(part.rt.id)===part.body)&&
+      (win?e.closing&&st.hp===0&&m.loot.capture()!==null&&
+        JSON.stringify(projectOriginalGrowthProgress(owner,this.progresses.get(owner)))===JSON.stringify(win.progressAfter):
+        this.progresses.get(owner)===prior);
+    if(!verify('active'))throw Error('Native Bobo same-frame stage did not verify');
+    return Object.freeze({fact,verify,rollback,publish:()=>{
+      if(!verify('idle')||!cooldown.publish())return false;
+      if(win){
+        if(!this.retireOriginalBoboEpisode(m,e))return false;
+        if(levelUps.length)this.pendingLevelUps.set(owner,[...(this.pendingLevelUps.get(owner)??[]),
+          ...levelUps.map(l=>({from:l.from,to:l.to}))]);
+      }
+      published=true;return true;
+    }});
+  }
+
   private originalGrowthCombat:OriginalGrowthCombatMount|null=null;
   private originalGrowthStrikeWindow:OriginalGrowthStrikeWindow|null=null;
   private readonly originalGrowthOwnedTakes=new WeakMap<GrowthGroundStaging,Readonly<{permit:GrowthWorldPermit;identity:GrowthDropIdentity}>>();
@@ -9823,7 +10554,9 @@ export class WorldSim {
     // operator first, preserving the selected original #601-only no-hpFlat
     // scope and the exact observed HP. No new heal or synthetic rank.
     const ceiling=this.deriveMaxHp(actor,progress.level),beforeMax=v.maxHp,beforeHp=v.hp,beforeBase=this.baseMaxHp.get(actor);
-    if(!ceiling||ceiling.actual!==progress.maxHp||ceiling.base!==progress.maxHp||
+    const boboGear=this.mountedOriginalBobo()?this.readOriginalBoboEquippedWearing(actor):undefined;
+    if(!ceiling||ceiling.actual===null||boboGear===null||
+      (boboGear===undefined||!boboGear.includes(727))&&ceiling.actual!==progress.maxHp||ceiling.base!==progress.maxHp||
       !Number.isFinite(beforeMax)||beforeMax<1||!Number.isFinite(beforeHp)||beforeHp<0||beforeHp>beforeMax||beforeHp>ceiling.actual||v.downed||
       this.syncMaxHp!==WorldSim.prototype.syncMaxHp||this.vitals.syncMaxHp!==VitalsSystem.prototype.syncMaxHp)return null;
     const derivedMax=ceiling.actual,derivedBase=ceiling.base;
@@ -9885,8 +10618,10 @@ export class WorldSim {
     const frame=this.frameCount,cut=m.registry.capture(),progress=projectOriginalGrowthProgress(actor,this.progresses.get(actor));
     const drops=this.originalOwn711ReadNativeDrops(m.root),v=this.vitals.get(actor),
       user=m.root.raw.all('SELECT id,max_hp,hp FROM main.users LIMIT 2',[]);
-    if(!cut||!progress||!v||v.downed||v.maxHp!==progress.maxHp||user.length!==1||user[0]?.id!==actor||
-      user[0].max_hp!==progress.maxHp||user[0].hp!==Math.trunc(v.hp)||drops?.kind!=='row'||JSON.stringify(drops.data.items)!==
+    const gear=this.mountedOriginalBobo()?this.readOriginalBoboEquippedWearing(actor):undefined;
+    const derived=progress&&(gear?.includes(727)===true?this.deriveMaxHp(actor,progress.level)?.actual:progress.maxHp);
+    if(!cut||!progress||gear===null||!v||v.downed||v.maxHp!==derived||user.length!==1||user[0]?.id!==actor||
+      user[0].max_hp!==derived||user[0].hp!==Math.trunc(v.hp)||drops?.kind!=='row'||JSON.stringify(drops.data.items)!==
       JSON.stringify(m.ground.map(g=>({itemId:groundItemId(g),count:g.count,x:g.x,y:g.y})))||
       this.currentOriginalGrowthCombat(permit,'terminal',phase)!==m||this.frameCount!==frame)return null;
     return Object.freeze({dropsWord:drops.word,cut,progress,frame});
@@ -9962,6 +10697,9 @@ export class WorldSim {
   private originalOwn711AssetTxnCurrent(db:DbLike,roomId:string,txn:WorldSaveTxn|undefined):boolean{
     if(!this.originalOwn711SelectedAssetTarget(db))return true;
     const proof=txn&&originalOwn711AssetTxnRoots.get(txn),root=originalOrdinaryPlayWriterWorld(this);
+    const bobo=txn&&this.originalBoboMaterialTxn.get(txn);
+    if(bobo&&root&&root.raw===bobo.raw&&root.db===db&&bobo.db===db&&bobo.world===this&&
+      roomId==='play'&&bobo.mode==='turn'&&readBoboEconNativeContext(bobo,'active')===bobo)return true;
     return !!proof&&!!root&&root.world===this&&root.db===db&&proof.world===this&&proof.db===db&&
       proof.roomId===roomId&&roomId==='play'&&this.ordinaryAssetTransactionActive?.(db)===true&&
       isActualOriginalOwn711AssetCheckpoint(proof.checkpoint,this,db,roomId,'active')&&
@@ -10113,7 +10851,7 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
     return {x,y,obj,chunk:current,at,word};
   }
 
-  private originalOwn711ReadNativeWorkPage(root:Own711Mount,fixture:NonNullable<Own711OfferSource['fixture']>){
+  private originalOwn711ReadNativeWorkPage(root:Own711Mount,fixture:Readonly<{chunk:Chunk;at:number}>){
     const {cx,cy}=fixture.chunk;
     const rows=root.raw.all('SELECT room_id,chunk_x,chunk_y,version,tiles_blob,updated_at FROM main.room_chunks WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',['play',cx,cy]);
     const roofs=root.raw.all('SELECT room_id,chunk_x,chunk_y,roofs_blob,updated_at FROM main.room_chunk_roofs WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',['play',cx,cy]);
@@ -13137,6 +13875,7 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
   /** 某玩家的装备档案(只读;无记录返回空档案 —— 不返回 undefined,少一层可选链)。 */
   profileOf(playerId: string): PlayerProfile {
     const profile = this.profiles.get(playerId) ?? EMPTY_PROFILE;
+    if(this.originalBoboGear?.owner===playerId)return {...profile,wearing:this.readOriginalBoboEquippedWearing(playerId)??[]};
     const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
     return own711Slot === 'unselected' ? profile : { ...profile, wearing: own711Slot === 711 ? [711] : [] };
   }
@@ -13289,7 +14028,8 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
    * `defFlat` 来自 `buffsOf(playerId)`(料理聚合的**唯一**出口)。
    */
   mobDamageMulFor(playerId: string): number {
-    const defFlat = this.buffsOf(playerId).defFlat;
+    const wearing=this.readOriginalBoboEquippedWearing(playerId);
+    const defFlat=this.buffsOf(playerId).defFlat+(wearing?combatantStats(this.levelOf(playerId),wearing).def:0);
     if (!Number.isFinite(defFlat) || defFlat <= 0) return 1;
     return ARMOR_K / (ARMOR_K + defFlat);
   }
@@ -14069,7 +14809,7 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
   private nativeMeadowBoboFirstCourt():boolean{
     try{
       if(this.roomId!==BOBO_P1.world||this.sizeCells!==512||!this.mobsOn||!this.collisionOn||
-          this.nativeObjAt===null||!ordinaryV1BasicWhiffGuardWorlds.has(this)||
+          this.nativeObjAt===null||!ordinaryV1BasicWhiffGuardWorlds.has(this)&&!this.mountedOriginalBobo()||
           BOSS_AI_RATE_HZ!==BOBO_P1.bossRateHz||MOB_AI_RATE_HZ!==BOBO_P1.bossRateHz)return false;
       const {x,y}=BOBO_P1,cell=this.cellView(x,y);
       return cell!==null&&!isFluidBase(cell.base)&&this.fluid.amountAt(x,y)===0&&
@@ -14079,8 +14819,19 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
   }
 
   private tickBossesWithMeadowWave():void{
-    const st=this.bossRaid.stateOf(BOBO_P1.boss),serial=st?.casts;
+    const st=this.bossRaid.stateOf(BOBO_P1.boss),serial=st?.casts,selected=this.mountedOriginalBobo()?.episode;
+    if(st&&selected?.state===st&&(selected.exit||selected.closing||st.phaseIndex===1)){
+      // The actual P2 state absorbs one merge above half without triggering
+      // the generic percentage switch back to the old synthetic P1/P2.
+      this.lastBossTick={ticked:1,phaseSwitched:[],stunEnded:[]};
+      return;
+    }
     this.lastBossTick=this.bossRaid.tickBosses(BOSS_AI_DT_SEC);
+    if(st&&selected?.state===st&&st.phaseIndex===2&&serial!==undefined&&st.casts===serial+1){
+      const target=this.originalOwn711WorkBody(selected.owner),v=this.vitals.get(selected.owner);
+      selected.cast=target&&v&&!v.downed&&v.hp>0&&!this.isPlayerAfk(selected.owner)&&
+        this.nativeMeadowBoboFirstCourt()?openOriginalBoboP3(st,target,this.frameCount):null;
+    }
     if(!st||serial===undefined||!this.ordinaryMeadowBoboWave.selected(st)||this.bossRaid.stateOf(BOBO_P1.boss)!==st)
       return;
     this.ordinaryMeadowBoboWave.afterNativeTick(st,serial,this.frameCount,this.nativeMeadowBoboFirstCourt(),()=>{
@@ -14102,6 +14853,23 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
     for (const bossId of this.bossRaid.aliveIds()) {
       const st = this.bossRaid.stateOf(bossId);
       if (st === undefined) continue;
+      const selected=this.mountedOriginalBobo()?.episode;
+      if(selected?.state===st){
+        if(selected.exit||selected.closing||st.phaseIndex===1)continue;
+        if(st.phaseIndex===2){
+          const cast=selected.cast;
+          if(cast&&this.frameCount>=cast.dueFrame){
+            selected.cast=null;
+            const owner=selected.owner,b=this.physics.bodies.get(owner),v=this.vitals.get(owner),
+              p=players.find(p=>p.id===owner);
+            if(this.frameCount===cast.dueFrame&&st.casts===cast.serial&&st.stunnedSec===0&&
+              b!==undefined&&b===cast.body&&v&&!v.downed&&v.hp>0&&!this.isPlayerAfk(owner)&&p&&b.x===p.x&&b.y===p.y&&b.z===p.z&&
+              this.nativeMeadowBoboFirstCourt())
+              out.push({attackerId:bossId,attackerLevel:st.def.level,warn:cast.geometry,eligiblePlayers:new Set([owner])});
+          }
+          continue;
+        }
+      }
       if(st.phaseIndex===0&&this.ordinaryMeadowBoboWave.selected(st)){
         const ring=this.ordinaryMeadowBoboWave.consumeDue(st,this.frameCount,this.nativeMeadowBoboFirstCourt());
         if(ring!==null){
@@ -17530,6 +18298,7 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
     /* ── 快帧 32Hz:物理 ── */
     physics = this.physics.step(SIM_FAST_DT);
     this.syncPlayers();
+    this.tickOriginalBoboEpisode();
 
     /* ── 快帧 32Hz:灼烧 DoT(task-44)──
      * ⚠ **必须在快帧、且用 `SIM_FAST_DT`**。
