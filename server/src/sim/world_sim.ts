@@ -11710,6 +11710,58 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
     });
   }
 
+  /** Private supply Orchard birth controller. No attachment to a legacy or
+   * existing World; only the new native File can use this retained closure. */
+  static createDawnCreekOrchardSugarOrchardWorld(roomId: string) {
+    if (!/^r2:dcos:orchard:[A-Za-z0-9][A-Za-z0-9._-]{0,87}$/.test(roomId)) throw Error('Invalid private supply Orchard native room');
+    const inside = (x: number, y: number) => x >= 0 && x < 48 && y >= 0 && y < 30;
+    const world = new WorldSim({
+      sizeCells: 48, roomId, seed: 743, collision: true, mobs: false, wiring: false,
+      camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
+      biomeAt: (x, y) => inside(x, y) ? 'VALLEY' : null, allowFluidAdvance: () => false,
+    });
+    let restored = false, cropsRestored = false;
+    const read = (): OriginalOrchardPersonalFullClock | null => {
+      if (world.roomId !== roomId || world.sizeCells !== 48 || world.worldSeed !== 743 || !world.terrainCollision) return null;
+      const frame = world.frameCount, hour = world.hourOfDay(), dayIndex = world.roomDayIndex;
+      const dayFraction = world.dayFraction, weather = world.weatherNow;
+      if (!Number.isSafeInteger(frame) || frame < 0 || !Number.isSafeInteger(dayIndex) || dayIndex < 0 ||
+          !Number.isFinite(hour) || hour < 0 || hour >= 24 ||
+          !Number.isFinite(dayFraction) || dayFraction < 0 || dayFraction >= 1 || Object.is(dayFraction, -0) ||
+          (weather !== 'CLEAR' && weather !== 'RAIN' && weather !== 'STORM')) return null;
+      return Object.freeze({ frame, hour, dayIndex, dayFraction, weather });
+    };
+    return Object.freeze({
+      world, read, restored: () => restored, cropsRestored: () => cropsRestored,
+      // Only this birth controller can restore the genuine selected crop cut.
+      // Supply File holds it privately, including cold inactive zero-body Orchard.
+      restoreCrops: (cells: readonly OrchardCropColdCell[]) => {
+        if (!restored || cropsRestored || world.playerCount > 1 || world.physics.bodies.size !== world.playerCount || !read()) return null;
+        const result = world.#restoreSelectedOriginalOrchardCrops(cells);
+        if (result === null) return null;
+        cropsRestored = true;
+        return result;
+      },
+      // Native v5 and v4 must already have restored the exact real frame
+      // and day. This does not tick, assign a day, or grant any other work.
+      restoreSelected:(saved: OriginalOrchardPersonalFullClock) => {
+        const found = read();
+        if (restored || !found || world.playerCount !== 0 || world.physics.bodies.size !== 0 ||
+            found.dayFraction !== 0 || saved.frame !== found.frame || saved.hour !== found.hour ||
+            saved.dayIndex !== found.dayIndex ||
+            (saved.weather !== 'CLEAR' && saved.weather !== 'RAIN' && saved.weather !== 'STORM') ||
+            !Number.isFinite(saved.dayFraction) || saved.dayFraction < 0 || saved.dayFraction >= 1 ||
+            Object.is(saved.dayFraction, -0)) return false;
+        // Republish only the two values in the genuine selected terminal
+        // section. Neither a weather action nor offline growth is invoked.
+        world.dayFraction = saved.dayFraction;
+        world.weatherNow = saved.weather;
+        restored = true;
+        return true;
+      },
+    });
+  }
+
   /** 导出房间系统台账快照(落库形状;saveToDb 用它,判据也可以直接读它)。 */
   exportRoomSystemsSnapshot(): RoomSystemsSnapshot {
     return {
