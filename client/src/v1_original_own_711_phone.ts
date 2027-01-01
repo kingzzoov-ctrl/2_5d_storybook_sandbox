@@ -123,8 +123,10 @@ const directions:readonly (MoveDirection&{label:string})[]=[
   {dx:0,dy:-1,label:'北'},{dx:-1,dy:0,label:'西'},{dx:1,dy:0,label:'东'},{dx:0,dy:1,label:'南'},
 ];
 function startSelected(d:Document){
-  const w=d.defaultView,root=d.getElementById('own-711-root');
-  if(!w||w.top!==w||w.location.protocol!=='https:'||!(root instanceof w.HTMLElement)||
+  const view=d.defaultView,root=d.getElementById('own-711-root');
+  if(!view)return;
+  const w=view;
+  if(w.top!==w||w.location.protocol!=='https:'||!(root instanceof w.HTMLElement)||
      root.dataset.page!==pagePath||root.dataset.socket!==socketPath||w.location.pathname!==pagePath||
      w.location.search||w.location.hash)return;
   const script=new w.URL(import.meta.url);
