@@ -10,7 +10,7 @@ import {
   readOriginalNodeSqliteNativeTransactionActive, type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import {
-  DAWN_TWO_WATERLINES_BOOKMARK_FORMAT, readDawnTwoWaterlinesRoot, type DawnTwoWaterlinesRoot,
+  DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,DAWN_TWO_WATERLINES_WEST_FORMAT,readDawnTwoWaterlinesRoot, type DawnTwoWaterlinesRoot,
 } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import {
   DAWN_TWO_WATERLINE_MAP_VERSION, DAWN_TWO_WATERLINE_JOURNAL_TABLE,
@@ -100,7 +100,8 @@ function eligible(s:Snapshot,action:DawnBookmarkActionName):boolean {
 export function bindDawnReturnBookmarkJournalOwner(first:DawnTwoWaterlinesRoot,world:WorldSim,raw:SqlConnection){
   const initial=readDawnTwoWaterlinesRoot(first,'turn',world,raw,'idle');
   if(!initial||initial.actor!==null||initial.raw!==raw||initial.world!==world||
-     initial.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||
+     (initial.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT&&
+      (initial.format!==DAWN_TWO_WATERLINES_WEST_FORMAT||!initial.westCreekRoomId))||
      initial.mapVersion!==DAWN_TWO_WATERLINE_MAP_VERSION||initial.visit!==0||
      !isOriginalDawnTwoWaterlinesPrivateNativeRaw(raw)||!hasOriginalNodeSqliteAdapter(raw)||
      !Object.isFrozen(raw)||isolated.has(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false||

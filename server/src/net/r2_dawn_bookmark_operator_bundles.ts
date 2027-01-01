@@ -22,15 +22,34 @@ const slots=Object.freeze({
     recipe:'vite.r2-dawn-bookmark-phone.config.ts'}),
 });
 type Role=keyof typeof slots;
+type Recipe=Readonly<{file:string;entry:string;recipe:string}>;
+type BundleSpec=Readonly<{kind:string;format:string;outDir:string;manifestFile:string;slots:Readonly<Record<Role,Recipe>>}>;
+const bookmarkSpec:BundleSpec=Object.freeze({kind:manifestVersion,format,outDir,manifestFile,slots});
+const westOutDir=join(root,'dist','r2-dawn-west-roundtrip-v1');
+const westSpec:BundleSpec=Object.freeze({
+  kind:'r2-dawn-west-roundtrip-bundle-manifest@1',
+  format:'two-waterlines-postal-bookmark-west-roundtrip-v1',
+  outDir:westOutDir,manifestFile:join(westOutDir,'manifest.json'),
+  slots:Object.freeze({
+    control:Object.freeze({file:'control.js',entry:'client/src/r2_original_dawn_west_roundtrip_control.ts',
+      recipe:'vite.r2-dawn-west-roundtrip-control.config.ts'}),
+    phone:Object.freeze({file:'phone.js',entry:'client/src/r2_original_dawn_west_roundtrip_private_phone.ts',
+      recipe:'vite.r2-dawn-west-roundtrip-phone.config.ts'}),
+  }),
+});
+const westBundleBrand:unique symbol=Symbol('verified fixed Dawn WEST pair artifacts');
+export type DawnWestRoundtripOperatorBundles=Readonly<{[westBundleBrand]:true}>;
 type Artifact=Readonly<{bytes:Uint8Array;sha256:string}>;
 type Pair=Readonly<Record<Role,Artifact>>;
 type ArtifactRecord=Readonly<{entry:string;recipe:string;artifact:string;bytes:number;sha256:string}>;
-type Manifest=Readonly<{kind:typeof manifestVersion;format:typeof format;sourceCommit:string;control:ArtifactRecord;phone:ArtifactRecord}>;
+type Manifest=Readonly<{kind:string;format:string;sourceCommit:string;control:ArtifactRecord;phone:ArtifactRecord}>;
 const bundleBrand:unique symbol=Symbol('verified fixed Dawn operator artifact pair');
 export type DawnBookmarkOperatorBundles=Readonly<{[bundleBrand]:true}>;
 const bundlesByProof=new WeakMap<DawnBookmarkOperatorBundles,Pair>();
+const westBundlesByProof=new WeakMap<DawnWestRoundtripOperatorBundles,Pair>();
 export const dawnBookmarkOperatorSourceRoot=root;
 export const dawnBookmarkOperatorManifestPath=manifestFile;
+export const dawnWestRoundtripOperatorManifestPath=westSpec.manifestFile;
 export const dawnBookmarkArtifactSha256=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 export const isDawnBookmarkSourceCommit=(x:unknown):x is string=>
   typeof x==='string'&&/^[0-9a-f]{40}$/.exec(x)?.[0]===x;
@@ -98,13 +117,13 @@ export function assertCleanDawnBookmarkSource(sourceCommit:string):void{
 }
 const strictUtf8=(b:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(b);
 const manifestText=(m:Manifest)=>JSON.stringify(m)+'\n';
-function describe(role:Role,bytes:Uint8Array):ArtifactRecord{
+function describe(role:Role,bytes:Uint8Array,p:Recipe):ArtifactRecord{
   strictUtf8(bytes);
-  const p=slots[role];
   return Object.freeze({entry:p.entry,recipe:p.recipe,artifact:role+'/'+p.file,bytes:bytes.byteLength,
     sha256:dawnBookmarkArtifactSha256(bytes)});
 }
-function snapshot(sourceCommit:string,hasManifest:boolean){
+function snapshot(sourceCommit:string,hasManifest:boolean,spec:BundleSpec){
+  const {outDir,slots}=spec;
   directory(root);
   directory(join(root,'dist'));
   const before=directory(outDir);
@@ -112,14 +131,14 @@ function snapshot(sourceCommit:string,hasManifest:boolean){
   const read=(role:Role)=>{
     const dir=join(outDir,role),p=slots[role],cut=directory(dir);
     expectedNames(dir,[p.file]);
-    const bytes=stableFile(join(dir,p.file),maxArtifact),record=describe(role,bytes);
+    const bytes=stableFile(join(dir,p.file),maxArtifact),record=describe(role,bytes,p);
     expectedNames(dir,[p.file]);
     if(!sameStat(cut,directory(dir)))throw Error('Selected browser artifact directory changed');
     return Object.freeze({bytes,record});
   };
   const control=read('control'),phone=read('phone');
   if(control.record.sha256===phone.record.sha256)throw Error('Distinct control and game modules are required');
-  const m:Manifest=Object.freeze({kind:manifestVersion,format,sourceCommit,control:control.record,phone:phone.record});
+  const m:Manifest=Object.freeze({kind:spec.kind,format:spec.format,sourceCommit,control:control.record,phone:phone.record});
   expectedNames(outDir,hasManifest?['control','phone','manifest.json']:['control','phone']);
   if(!sameStat(before,directory(outDir)))throw Error('Selected bundle root changed');
   return Object.freeze({m,control,phone});
@@ -129,31 +148,51 @@ function snapshot(sourceCommit:string,hasManifest:boolean){
  * output must be independently reviewed and separately pinned by operator. */
 export function describeDawnBookmarkReviewedArtifacts(sourceCommit:string):string{
   assertCleanDawnBookmarkSource(sourceCommit);
-  const s=snapshot(sourceCommit,false);
+  const s=snapshot(sourceCommit,false,bookmarkSpec);
   assertCleanDawnBookmarkSource(sourceCommit);
   return manifestText(s.m);
 }
-export function loadDawnBookmarkOperatorBundles(sourceCommit:string,approvedManifestSha256:string):DawnBookmarkOperatorBundles{
+function loadApprovedPair(sourceCommit:string,approvedManifestSha256:string,spec:BundleSpec):Pair{
+  const {outDir,manifestFile}=spec;
   if(!isDawnBookmarkArtifactDigest(approvedManifestSha256))throw Error('Independently approved artifact manifest digest required');
   assertCleanDawnBookmarkSource(sourceCommit);
   directory(join(root,'dist'));
   const beforeRoot=directory(outDir),first=stableFile(manifestFile,maxManifest);
   if(dawnBookmarkArtifactSha256(first)!==approvedManifestSha256)throw Error('Unapproved Dawn artifact manifest');
-  const fresh=snapshot(sourceCommit,true),after=stableFile(manifestFile,maxManifest);
+  const fresh=snapshot(sourceCommit,true,spec),after=stableFile(manifestFile,maxManifest);
   if(!first.equals(after)||!sameStat(beforeRoot,directory(outDir))||!first.equals(Buffer.from(manifestText(fresh.m),'utf8')))
     throw Error('Manifest does not prove these exact fixed browser artifacts');
   assertCleanDawnBookmarkSource(sourceCommit);
-  const b:DawnBookmarkOperatorBundles=Object.freeze({[bundleBrand]:true as const});
-  bundlesByProof.set(b,Object.freeze({
+  return Object.freeze({
     control:Object.freeze({bytes:new Uint8Array(fresh.control.bytes),sha256:fresh.control.record.sha256}),
     phone:Object.freeze({bytes:new Uint8Array(fresh.phone.bytes),sha256:fresh.phone.record.sha256}),
-  }));
-  return b;
+  });
+}
+export function loadDawnBookmarkOperatorBundles(sourceCommit:string,approvedManifestSha256:string):DawnBookmarkOperatorBundles{
+  const pair=loadApprovedPair(sourceCommit,approvedManifestSha256,bookmarkSpec);
+  const b:DawnBookmarkOperatorBundles=Object.freeze({[bundleBrand]:true as const});
+  bundlesByProof.set(b,pair);return b;
+}
+export function describeDawnWestRoundtripReviewedArtifacts(sourceCommit:string):string{
+  assertCleanDawnBookmarkSource(sourceCommit);
+  const s=snapshot(sourceCommit,false,westSpec);
+  assertCleanDawnBookmarkSource(sourceCommit);
+  return manifestText(s.m);
+}
+export function loadDawnWestRoundtripOperatorBundles(sourceCommit:string,approvedManifestSha256:string):DawnWestRoundtripOperatorBundles{
+  const pair=loadApprovedPair(sourceCommit,approvedManifestSha256,westSpec);
+  const b:DawnWestRoundtripOperatorBundles=Object.freeze({[westBundleBrand]:true as const});
+  westBundlesByProof.set(b,pair);return b;
 }
 /** Only a verified pair from the exact installed bundle reader. Every
  * consumer gets defensive copies, never mutable cached approved bytes. */
 export function readDawnBookmarkOperatorBundles(bundles:DawnBookmarkOperatorBundles):Pair|null{
-  const pair=bundlesByProof.get(bundles);
+  return copyPair(bundlesByProof.get(bundles));
+}
+export function readDawnWestRoundtripOperatorBundles(bundles:DawnWestRoundtripOperatorBundles):Pair|null{
+  return copyPair(westBundlesByProof.get(bundles));
+}
+function copyPair(pair:Pair|undefined):Pair|null{
   return !pair?null:Object.freeze({
     control:Object.freeze({...pair.control,bytes:new Uint8Array(pair.control.bytes)}),
     phone:Object.freeze({...pair.phone,bytes:new Uint8Array(pair.phone.bytes)}),

@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { LocalAccountAuthenticator, LocalAccountObservation, LocalAccountPrincipal, LocalAuthSession } from './original_local_accounts.ts';
 import type { LocalAccountHttpController } from './original_local_account_http.ts';
+import {readOriginalDawnWestRoundtripOwner,type OriginalDawnWestRoundtripOwner} from './r2_original_dawn_west_roundtrip_owner.ts';
 
 export const DAWN_TWO_WATERLINES_EDITION = 'dawn-town-two-waterlines@1' as const;
 export const DAWN_TWO_WATERLINES_ROOM_PREFIX = 'r2:dawn-own-two-waterlines:' as const;
@@ -102,4 +103,36 @@ export async function selectOriginalDawnTwoWaterlinesOwner(choice: OriginalDawnT
     }));
     return readOriginalDawnTwoWaterlinesOwner(owner)?owner:null;
   } catch { return null; }
+}
+
+const westOriginPairs=new WeakMap<OriginalDawnTwoWaterlinesOwner,OriginalDawnWestRoundtripOwner>();
+const westOrigins=new WeakMap<OriginalDawnWestRoundtripOwner,OriginalDawnTwoWaterlinesOwner>();
+/** Nominal identity only, even after revocation. The selected File uses it
+ * to categorically refuse a pair origin at every @1–@3 format. */
+export function isOriginalDawnTwoWaterlinesWestOriginOwner(origin:OriginalDawnTwoWaterlinesOwner,
+    pair?:OriginalDawnWestRoundtripOwner):boolean{
+  const actual=westOriginPairs.get(origin);
+  return actual!==undefined&&(pair===undefined||actual===pair);
+}
+/** The existing Dawn native predecessor executor uses single-origin fields.
+ * This view preserves the exact pair's scope and binding, not the old
+ * single-room custody scope. Only an explicit @4 File ticket may consume it. */
+export function selectOriginalDawnTwoWaterlinesWestOriginOwner(pair:OriginalDawnWestRoundtripOwner):
+    OriginalDawnTwoWaterlinesOwner|null{
+  const actual=readOriginalDawnWestRoundtripOwner(pair);
+  if(!actual)return null;
+  const retained=westOrigins.get(pair);
+  if(retained)return readOriginalDawnTwoWaterlinesOwner(retained)?retained:null;
+  const fields=fixedChoice({edition:actual.edition,roomId:actual.dawnRoomId,worldSaveId:actual.worldSaveId,saveEpoch:actual.saveEpoch});
+  if(!fields||readOriginalDawnWestRoundtripOwner(pair)!==actual)return null;
+  const current=()=>readOriginalDawnWestRoundtripOwner(pair)===actual;
+  const origin=Object.freeze({[ownerBrand]:true as const});
+  selected.set(origin,Object.freeze({...fields,scope:actual.scope,ownerId:actual.ownerId,
+    bindingDigest:actual.bindingDigest,origin:actual.origin,current,
+    observeSameSession:(session:LocalAuthSession)=>current()?actual.observeSameSession(session):null,
+    uses:(accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController)=>current()&&actual.uses(accounts,controller),
+  }));
+  westOriginPairs.set(origin,pair);
+  westOrigins.set(pair,origin);
+  return readOriginalDawnTwoWaterlinesOwner(origin)?origin:null;
 }
