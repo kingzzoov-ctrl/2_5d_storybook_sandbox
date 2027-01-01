@@ -197,6 +197,7 @@ import { createAudio, type AudioHandle } from './audio_out.ts';
 /* task-67 阶段 3:玩家位置改由**权威状态**提供(不再从 `pan` 抄,见 S1 注释)。
    这两个模块都**纯**(零三方、零 DOM)⇒ 可被 WS-12 直接 import 断言。 */
 import { ClientStateStore } from '../net/state_store.ts';
+import type { TerrainDisplayChunks } from '../net/chunk_store.ts';
 import type { BossState } from '../../../shared/types/wire.ts';
 import { telegraphCenterOf } from '../net/telegraph_center.ts';
 /* ★ 第十轮(WS-FND-138):提示条要把**两张键位表**都报出来(`#hint` 的 `keysHint`)。
@@ -1065,6 +1066,12 @@ export function boot(container: HTMLElement): BootHandle {
 
   /* ── 立牌表:key → 块数据(立牌的**来源**)与 key → 已建的 Sprite ── */
   const propChunks = new Map<string, ChunkInput>();
+  const designPropKeys = new Set<string>();
+  let preserveUnprovedDesignProps = false;
+  // Original design provenance survives atlas rebuild and budget rebalance;
+  // only the actual terrain replacement entry consumes it for a key.
+  const propDecorFor = (key: string): readonly number[] =>
+    (preserveUnprovedDesignProps ? designPropKeys.has(key) : !terrainFromServer) ? VEGETATION_IDS : [];
   const propsByChunk = new Map<string, THREE.Sprite[]>();
   /** key → 屏幕上这一块立牌的签名(`propItemsSig`);缺省 = 没有立牌。`rebalancePropsAround` 靠它只动变了的块。 */
   const propSigByChunk = new Map<string, string>();
@@ -1203,7 +1210,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* 服务器地形到了之后,草 / 浆果 / 树都是服务端按群系摆的真资源(可采、会再生);
        客户端再随机撒一遍装饰植被,就是在真资源旁边多画一批采不到的假东西,还白占预算。
        ⇒ 只在设计图占位阶段(还没有服务器地形)才撒。 */
-    const decorIds = terrainFromServer ? [] : VEGETATION_IDS;
+    const decorIds = propDecorFor(chunk.key);
     const placed: ObjSpriteInput[] = [];
     for (const it of planChunkProps(chunk, decorIds, VEG_SEED)) {
       const verdict = admitPropItem(it, propSpriteTotal, propVegTotal, PROP_ADMIT_LIMITS, isBuildingObj);
@@ -1217,7 +1224,21 @@ export function boot(container: HTMLElement): BootHandle {
   };
 
   /** 登记(或重建)一块 —— `applyTerrainChunks` 与首帧占位共用**这一个**入口。 */
-  const addPropsForChunk = (chunk: ChunkInput): number => buildPropsOf(chunk);
+  const addPropsForChunk = (chunk: ChunkInput): number => {
+    // Only the chunk store's current pending draw records carry this optional
+    // display marker; accepted V1 chunks keep the original global decor rule.
+    if (!terrainFromServer) designPropKeys.add(chunk.key);
+    else {
+      preserveUnprovedDesignProps = 'ordinaryScopedReplace' in chunk && chunk.ordinaryScopedReplace === true;
+      if (preserveUnprovedDesignProps) designPropKeys.delete(chunk.key);
+      else designPropKeys.clear();
+    }
+    if ('displayOnlyEmpty' in chunk && chunk.displayOnlyEmpty === true) {
+      removePropsForChunk(chunk.key);
+      return 0;
+    }
+    return buildPropsOf(chunk);
+  };
 
   /**
    * 立牌预算按**离焦点块的距离**分配(总数仍封顶 `PROP_SPRITE_BUDGET`)。
@@ -1240,10 +1261,9 @@ export function boot(container: HTMLElement): BootHandle {
     const all = [...propChunks.values()];
     const dist = (c: ChunkInput): number => Math.hypot(c.cx - fcx, c.cy - fcy);
     all.sort((a, b) => dist(a) - dist(b) || (a.key < b.key ? -1 : 1));
-    const decorIds = terrainFromServer ? [] : VEGETATION_IDS;
     const layout = planPropLayout(
       all,
-      (c) => planChunkProps(c, decorIds, VEG_SEED),
+      (c) => planChunkProps(c, propDecorFor(c.key), VEG_SEED),
       PROP_ADMIT_LIMITS,
       isBuildingObj,
     );
@@ -2256,7 +2276,11 @@ export function boot(container: HTMLElement): BootHandle {
     dirtyKeys: readonly string[],
   ): { rebuilt: number; total: number; full: boolean; fallback: boolean } => {
     terrainApplyCalls += 1;
-    const plan = planTerrainRebuild(next, dirtyKeys, terrainFromServer);
+    const display = next as Readonly<TerrainDisplayChunks>;
+    const scoped = display.ordinaryDirtyOnly === true;
+    // Only proved dirty keys may replace a retained ordinary map, even on
+    // its first scoped batch. The old three-argument pure planner stays shared.
+    const plan = ((terrainFromServer: boolean) => planTerrainRebuild(next, dirtyKeys, terrainFromServer))(terrainFromServer || scoped);
     if (plan.fallback) {
       /* ★ 回落**必须留痕**:静默回落会让「服务器地形没到」与「设计图本来长这样」完全同形。 */
       if (!designFallbackWarned) {
@@ -2267,36 +2291,31 @@ export function boot(container: HTMLElement): BootHandle {
       hud.setWorld(worldCells, meshes.size, TERRAIN_SOURCE_DESIGN);
       return { rebuilt: 0, total: meshes.size, full: false, fallback: true };
     }
-    /* ── ★ WS-FND-188:立牌**跟着同一批块走**(计划由 `planPropApply` 算)──
-     *
-     * 复用 `plan.rebuild`(而不是自己再算一次"哪些块脏了"):那就是**第二份口径**,
-     * 两份迟早漂,而漂的表现是"地形换了一半、立牌换了一片"(画面看着像随机,不报错)。
-     * 每次**先摘后建**:拆掉墙之后同块的立牌列表会变,只加会留下幽灵立牌。 */
-    /* 先置「地形来自服务器」,再重建立牌:`buildPropsOf` 据此决定要不要撒装饰植被,
-       放在后面的话第一批服务器地形落地时还会撒一次假植被。 */
+    // WS-FND-188: use this same rebuild plan; remove before add. Scoped
+    // source changes affect only the replaced keys, not unknown design props.
     if (next.length > 0) terrainFromServer = true;
     const propPlan = planPropApply([...propChunks.keys()], plan.rebuild);
     for (const key of propPlan.remove) removePropsForChunk(key);
     for (const chunk of propPlan.add) addPropsForChunk(chunk);
     propFocusDirty = true;   /* 块变了 ⇒ 预算分配要按玩家位置重排(主循环里节流执行) */
-    /* ★ WS-FND-256:地面高度表跟着同一批块走(与上面的立牌、下面的地形用同一份 `plan.rebuild`,不另算一份「哪些块变了」)。
-       修前这张表只在启动时按设计图占位块建一次,这里没人写它 ⇒ 主世界 x ≥ 192 或 y ≥ 192 的格(占 85.9%)查空后兜底成 0,
-       Boss 立牌 / 脚底阴影落在 z=0,而台地的地形顶面是 1。必须在摘旧块之前写:后面任何一帧读表都已是新高度。 */
+    // WS-FND-256/299/281: the same plan refreshes true ground heights,
+    // blueprint tiles and affected ground sprites before the meshes are replaced.
     fillGroundZ(zAt, plan.rebuild);
-    /* ★ WS-FND-299:蓝图框选的块表跟着同一份 `plan.rebuild` 走(整块覆盖,不合并;回落时上面已 return,表保持设计图占位)。
-       修前 `tileAt` 读启动时拼的本地 64 宽 `roofMask`,服务器块落地后它不会变。 */
     putBlueprintChunks(bpTable, plan.rebuild);
-    /* ★ WS-FND-281:地面掉落物立牌的 z 在建出时只算一次(`refreshGroundSprites`),而服务器块是后到的 ——
-       建出时表往往还是设计图占位(192×192),立牌就停在占位读数上不再动(真浏览器 25 秒不变)。
-       这里在表写完之后,只回头改**落在本批重建块里**的立牌:取高口径与建立时同一个 `groundItemZ`,
-       立牌清单取自同一份 `planGroundSprites(groundList)`(键与坐标同源)。只在块落地时跑一次,不进每帧。 */
+    // Known absent packed GROUND+VOID is nonzero, not a capturable cell.
+    for (const empty of plan.rebuild) {
+      if ('displayOnlyEmpty' in empty && empty.displayOnlyEmpty === true) bpTable.delete(empty.key);
+    }
     for (const [key, z] of regroundItemsZ(zAt, plan.rebuild, planGroundSprites(groundList))) {
       const sp = groundSprites.get(key);
       if (sp !== undefined) sp.position.z = z;
     }
     for (const chunk of plan.rebuild) {
       removeTerrainMesh(chunk.key);   /* 先摘旧的(含 dispose) */
-      addTerrainMesh(chunk);          /* 再建新的 */
+      if ('displayOnlyEmpty' in chunk && chunk.displayOnlyEmpty === true) {
+        // Its stale blueprint slot is already gone; only render geometry remains to dispose.
+        removeBuildingMesh(chunk.key);
+      } else addTerrainMesh(chunk);          /* 再建新的 */
     }
     if (next.length > 0) terrainFromServer = true;
     terrainRebuiltChunks += plan.rebuild.length;
@@ -2305,7 +2324,10 @@ export function boot(container: HTMLElement): BootHandle {
        建,而服务器世界可以更大(主世界 512)⇒ 不更新就会把相机夹在 192-8,
        玩家在镇里时画面停在镇子西北的野地上空。 */
     {
-      const cells = terrainCellsNow();
+      const meshExtent = terrainCellsNow();
+      // Camera-only limit. Unknown current coverage cannot shrink the old view.
+      const cells = !scoped ? meshExtent : display.ordinaryCompleteSide
+        ?? Math.max(CAMERA_BOUNDS.maxX, CAMERA_BOUNDS.maxY, meshExtent);
       if (cells > 0) { CAMERA_BOUNDS.maxX = cells; CAMERA_BOUNDS.maxY = cells; }
     }
     return { rebuilt: plan.rebuild.length, total: meshes.size, full: plan.full, fallback: false };
@@ -4402,6 +4424,7 @@ export function boot(container: HTMLElement): BootHandle {
       propsByChunk.clear();
       propSigByChunk.clear();
       propChunks.clear();
+      designPropKeys.clear();
       propSpriteTotal = 0;
       for (const sp of npcSprites.values()) scene.remove(sp);
       npcSprites.clear();

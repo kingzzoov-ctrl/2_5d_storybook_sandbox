@@ -48,13 +48,14 @@ import {
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
 import type { OrchardCropColdCell } from '../net/r2_orchard_private_crop_checkpoint.ts';
-import { installNativeWorldPort } from '../net/native_world_port.ts';
+import { installNativeWorldPort, type NativeOrdinaryTerrainChunk, type NativeOrdinaryTerrainGeneration }
+  from '../net/native_world_port.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
    存档写一侧用它编码、读档一侧用它解码,不在本文件另写一份 RLE。 */
-import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, floorIdOfSlot } from '../world/chunk.ts';
+import { Chunk, CHUNK_W, EMPTY_TILE, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, floorIdOfSlot } from '../world/chunk.ts';
 /* ★ WS-FND-77 / D-19:四个房间系统 + 料理 3 字段的**世界侧单一装配点**。
    `systems/**` 里那四个模块在此之前**零生产调用点**(只有 tests/WS-FND-75 在用),
    于是「牧场日结 / 温室生长 / 炼金首创陈列 / 百货购买」在运行期一件都不发生。
@@ -532,7 +533,7 @@ import { isActualOriginalOwn711MountedRoomPrototype, originalOrdinaryPlayWriterW
 import { isOriginalOwn711InstallingRaw, isOriginalOwn711SelectedRaw, ownsOriginalOwn711FileRoot,
   ownsOriginalOwn711FileWorldSection, readOriginalNodeSqliteNativeTransactionActive, readOriginalOwn711NativeAssetMode,
   SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 /*
  * ── 炼金炉(WS-06)—— 2026-11-12 接线 ──
  *
@@ -965,6 +966,46 @@ const ordinaryV1TimedSkillLifeWorlds = new WeakSet<WorldSim>();
 export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPlay=false): void {
   ordinaryV1BasicWhiffGuardWorlds.add(world);
   if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
+}
+
+type OrdinaryTerrainRoot = Readonly<{ grid: WorldGrid; chunks: WorldGrid['chunks'] }>;
+type OrdinaryTerrainPublication = {
+  root: OrdinaryTerrainRoot; generation: string; revision: number; keys: Set<string>;
+};
+type OrdinaryTerrainMount = {
+  db: DbLike | null;
+  observedGrid: WorldGrid;
+  ready: OrdinaryTerrainRoot | null;
+  pendingReset: Readonly<{ before: WorldGrid; after: OrdinaryTerrainRoot }> | null;
+  namespace: string | null;
+  ordinal: number;
+  last: OrdinaryTerrainPublication | null;
+  lastGeneration: string | null;
+};
+const ordinaryTerrainByWorld = new WeakMap<WorldSim, OrdinaryTerrainMount>();
+const ORDINARY_TERRAIN_SIDE = 512;
+const ORDINARY_TERRAIN_SPAN = 32;
+const ORDINARY_TERRAIN_MAX = ORDINARY_TERRAIN_SPAN ** 2;
+const ORDINARY_TERRAIN_U32 = 0xffffffff;
+
+function pinOrdinaryTerrainRoot(grid: WorldGrid): OrdinaryTerrainRoot | null {
+  return Object.getPrototypeOf(grid) === WorldGrid.prototype &&
+    Object.getPrototypeOf(grid.chunks) === Map.prototype
+    ? Object.freeze({ grid, chunks: grid.chunks }) : null;
+}
+
+/** The original play assembler alone supplies this read-only mount. Nothing
+ * here selects a world, calls reset, changes the map, or writes a save. */
+export function bindOriginalOrdinaryTerrainGenerationWorld(world: WorldSim, db: DbLike | null,
+  initial: WorldGrid | null): void {
+  if (Object.getPrototypeOf(world) !== WorldSim.prototype || world.roomId !== 'play' ||
+      world.sizeCells !== ORDINARY_TERRAIN_SIDE || world.playerCount !== 0 ||
+      ordinaryTerrainByWorld.has(world)) return;
+  ordinaryTerrainByWorld.set(world, {
+    db, observedGrid: world.grid,
+    ready: initial !== null && initial === world.grid ? pinOrdinaryTerrainRoot(initial) : null,
+    pendingReset: null, namespace: null, ordinal: 0, last: null, lastGeneration: null,
+  });
 }
 
 const originalOrdinarySpawnLightGrids=new WeakMap<WorldSim,WorldGrid>();
@@ -3070,6 +3111,121 @@ export class WorldSim {
       out.push({ cx: c.cx, cy: c.cy, version: c.version, tiles: c.cells });
     }
     return out;
+  }
+
+  /** A native fixed-domain capture from the actual finite original play grid.
+   * Callers must copy or serialize live tiles without yielding, and recheck
+   * the capture before dispatch. Missing is a fact only within a ready root. */
+  captureOriginalOrdinaryTerrainGeneration(db: DbLike | null): NativeOrdinaryTerrainGeneration | null {
+    const mount = ordinaryTerrainByWorld.get(this);
+    if (mount === undefined || mount.db !== db) return null;
+    const unavailable = (reason: Extract<NativeOrdinaryTerrainGeneration, {kind:'unavailable'}>['reason']):
+      NativeOrdinaryTerrainGeneration => {
+      const grid = this.grid, chunks = grid.chunks, proof = mount.ready;
+      const nominal = pinOrdinaryTerrainRoot(grid);
+      // This proves only the actual physical observation. No absent page
+      // becomes authoritative, and an uncertain asset root exposes no read.
+      const rootCurrent = () => nominal !== null && nominal.chunks === chunks &&
+        ordinaryTerrainByWorld.get(this) === mount && mount.db === db &&
+        this.roomId === 'play' && this.sizeCells === ORDINARY_TERRAIN_SIDE &&
+        this.grid === grid && this.grid.chunks === chunks && mount.ready === proof &&
+        !this.ordinaryAssetCommitUnknown;
+      const pinLegacyPresent = (): (() => boolean) | null => {
+        // Unknown completeness never licenses malformed native present rows.
+        // Validate the actual map key and Chunk incarnation, not just the
+        // coordinate shape produced by legacy terrainChunks().
+        if (!rootCurrent() || CHUNK_W !== 16 || chunks.size > ORDINARY_TERRAIN_MAX) return null;
+        const actual: { key: string; chunk: Chunk; cx: number; cy: number; version: number; tiles: Uint32Array }[] = [];
+        for (const [key, chunk] of chunks) {
+          if (!(chunk instanceof Chunk) || Object.getPrototypeOf(chunk) !== Chunk.prototype) return null;
+          const { cx, cy, version, cells: tiles } = chunk;
+          if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 ||
+              cx >= ORDINARY_TERRAIN_SPAN || cy >= ORDINARY_TERRAIN_SPAN || key !== chunkKey(cx, cy) ||
+              !Number.isInteger(version) || version < 0 || version > ORDINARY_TERRAIN_U32 ||
+              !(tiles instanceof Uint32Array) || tiles.length !== 256) return null;
+          actual.push({ key, chunk, cx, cy, version, tiles });
+        }
+        const current = () => rootCurrent() && chunks.size === actual.length && actual.every(p =>
+          chunks.get(p.key) === p.chunk && Object.getPrototypeOf(p.chunk) === Chunk.prototype &&
+          p.chunk.cx === p.cx && p.chunk.cy === p.cy && p.chunk.version === p.version &&
+          p.chunk.cells === p.tiles && p.tiles.length === 256) && rootCurrent();
+        return current() ? current : null;
+      };
+      return { kind: 'unavailable', generation: mount.lastGeneration, reason, rootCurrent, pinLegacyPresent };
+    };
+    const ready = mount.ready;
+    if (ready === null) {
+      return unavailable(this.grid === mount.observedGrid ? 'unknown-scope' : 'changed-root');
+    }
+    const rootCurrent = (): boolean => ordinaryTerrainByWorld.get(this) === mount &&
+      mount.ready === ready && mount.db === db && this.roomId === 'play' &&
+      this.sizeCells === ORDINARY_TERRAIN_SIDE && this.grid === ready.grid &&
+      this.grid.chunks === ready.chunks && !this.ordinaryAssetCommitUnknown;
+    if (!rootCurrent()) {
+      // An unqualified physical rebuild never inherits an older proof.
+      if (this.grid !== ready.grid || this.grid.chunks !== ready.chunks) {
+        mount.ready = null;
+        mount.last = null;
+        mount.pendingReset = null;
+      }
+      return unavailable('changed-root');
+    }
+
+    if (CHUNK_W !== 16 || ready.chunks.size > ORDINARY_TERRAIN_MAX) return unavailable('unknown-scope');
+    const pages: NativeOrdinaryTerrainChunk[] = [];
+    const previous = mount.last;
+    let changed = previous === null || previous.root !== ready || previous.keys.size !== ready.chunks.size;
+    for (const [key, c] of ready.chunks) {
+      if (!(c instanceof Chunk) || Object.getPrototypeOf(c) !== Chunk.prototype) return unavailable('unknown-scope');
+      const { cx, cy, version, cells } = c;
+      if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 ||
+          cx >= ORDINARY_TERRAIN_SPAN || cy >= ORDINARY_TERRAIN_SPAN || key !== chunkKey(cx, cy) ||
+          !Number.isInteger(version) || version < 0 || version > ORDINARY_TERRAIN_U32 ||
+          !(cells instanceof Uint32Array) || cells.length !== CHUNK_W ** 2) return unavailable('unknown-scope');
+      if (!changed && previous !== null && !previous.keys.has(key)) changed = true;
+      pages.push({ cx, cy, version, tiles: cells, identity: c });
+    }
+    if (!rootCurrent() || pages.length !== ready.chunks.size) return unavailable('changed-root');
+
+    if (previous === null || previous.root !== ready) {
+      if (mount.ordinal >= ORDINARY_TERRAIN_U32) return unavailable('unknown-scope');
+      mount.namespace ??= randomBytes(12).toString('hex');
+      const ordinal = ++mount.ordinal;
+      const generation = mount.namespace + ordinal.toString(16).padStart(8, '0');
+      mount.last = { root: ready, generation, revision: 1, keys: new Set(pages.map(p => chunkKey(p.cx, p.cy))) };
+      mount.lastGeneration = generation;
+    } else if (changed) {
+      if (previous.revision >= ORDINARY_TERRAIN_U32) return unavailable('unknown-scope');
+      mount.last = {
+        root: ready, generation: previous.generation, revision: previous.revision + 1,
+        keys: new Set(pages.map(p => chunkKey(p.cx, p.cy))),
+      };
+    }
+    const published = mount.last;
+    if (published === null) return unavailable('no-source');
+    const current = (): boolean => {
+      if (!rootCurrent() || mount.last !== published || ready.chunks.size !== pages.length) return false;
+      for (const p of pages) {
+        const c = ready.chunks.get(chunkKey(p.cx, p.cy));
+        if (c === undefined || c !== p.identity || c.cx !== p.cx || c.cy !== p.cy ||
+            c.version !== p.version || c.cells !== p.tiles || c.cells.length !== CHUNK_W ** 2) return false;
+      }
+      return rootCurrent();
+    };
+    return { kind: 'ready', generation: published.generation, revision: published.revision,
+      emptyPacked: EMPTY_TILE, chunks: pages, rootCurrent, current };
+  }
+
+  /** Only the original accepted Room reset can promote the native rebuild.
+   * A failed save, an archive restore, and other grid swaps cannot do so. */
+  confirmOriginalOrdinaryTerrainReset(db: DbLike | null, before: WorldGrid, ready: WorldGrid | null): void {
+    const mount = ordinaryTerrainByWorld.get(this), pending = mount?.pendingReset;
+    if (mount === undefined || mount.db !== db || pending == null || pending.before !== before ||
+        pending.after.grid !== this.grid || pending.after.chunks !== this.grid.chunks) return;
+    mount.pendingReset = null;
+    mount.last = null;
+    mount.observedGrid = this.grid;
+    mount.ready = ready === this.grid && !this.ordinaryAssetCommitUnknown ? pending.after : null;
   }
 
   /**
@@ -11534,6 +11690,14 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
 
     const out: WorldResetResult = { applied: true, seed, archive: archived.archive };
     if (archived.error !== null) out.archiveError = archived.error;
+    const terrain = ordinaryTerrainByWorld.get(this);
+    if (terrain !== undefined && this.grid !== beforeGrid && this.fluid !== beforeFluid &&
+        this.worldSeed === seed && this.frameCount === 0) {
+      const after = pinOrdinaryTerrainRoot(this.grid);
+      // Room separately confirms the successful handler and existing save;
+      // the mere fact that this method rebuilt a Grid is not a wire grant.
+      terrain.pendingReset = after === null ? null : { before: beforeGrid, after };
+    }
     return out;
   }
 
