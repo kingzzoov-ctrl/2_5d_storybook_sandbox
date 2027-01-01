@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-**最新交件：三地本人独立地方链源码 3/3 已合、待验。** 回页 16:17:21 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1`；绯樱 16:33:18 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`；糖汐 16:35:22 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`（2027-01-01，UTC+8）。上批六路已交件并释放认领；现两完整模块六路执行中（见下）；原镇 #502 报价另待。
+**最新交件：19:32 批准的两完整模块源码 2/2 已合、待验。** 四区同档连续主线 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`（19:58:00）；原普通 V1 首猎与果茶成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`（20:02:30，2027-01-01，UTC+8）。本批六路已交件并释放；其他原认领保留；原镇 #502 报价另待。
 
 **计数分开看：** 编号任务 **9/58** 勾选（另有三项提交前检查）；**9/9** 区至少有一条本人私档地方实操链源码合入；普通玩家入口 **0/9**。三者不是同一个指标；没有可据此推算的项目完成百分比。
 
@@ -14,7 +14,8 @@
 | 前一批两整包 2/2 | 既有账号完整私有入口 [#1340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1340)；晨曦↔溪湾首次同档去返 [#1344](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1344) | 尚未运行验收；首趟去返没有开放溪湾全章或河原 |
 | 溪湾/河原首入整包 1/1 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) @5 同本人同新选档 F/I、D1/D2/D3 三条原链择一、个人章末、原三房首趟去返及冷续源码 | 河原首入不接其独立首磨私档；不等于实际走过、全区开放或正式普通章 |
 | 有地方原链 9/9 | 晨曦；溪湾 [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348)（独立旧 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233) 保留）；河原本地 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)；夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)；潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)；云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310)；回页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；绯樱 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；糖汐 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) | 仅至少一条各自私档地方链源码，不是九区全内容完成、正式九章、跨区贯通或统一冷续验收 |
-| 本批三地地方链 3/3 | 回页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)：双原案/本地继电签回；绯樱 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)：双栏/异相班签/W8 原封核收；糖汐 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354)：原两尺四麦、两磨一炉、同件北/南干封路径及原席接收；各自同档冷续源码 | 均待运行验收；不等于正式因果、中央改令或跨区交通 |
+| 上批三地地方链 3/3 | 回页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)：双原案/本地继电签回；绯樱 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)：双栏/异相班签/W8 原封核收；糖汐 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354)：原两尺四麦、两磨一炉、同件北/南干封路径及原席接收；各自同档冷续源码 | 均待运行验收；不等于正式因果、中央改令或跨区交通 |
+| 本批两完整模块 2/2 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) 四区同档本人原主线及私有入口、原路往返和冷续；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) 原普通 V1 本人首猎、首级成长及果茶私档完整源码 | 未运行验收、非正式九章、普通 R2 入口或普通 V1 默认开放 |
 | 正常入口与发布 | 普通 R2 入口未开放；开发仅做源码和独立静审 | 未验真机、多人、运行性能或正式发布；测试与美术后置 |
 
 **勾选分组：** INT 0/5 · WLD 1/8 · QUE 1/8 · ECO 1/8 · CMB 0/4 · UX 3/4 · NPC 1/5 · ART 0/13 · ENV 1/1 · REL 1/2。版本与合并证据以[交付板](DELIVERY-BOARD.md)及对应 PR 为准；本页记任务状态、认领及交接。
@@ -23,27 +24,27 @@
 
 | 顺位 | 状态 | 下一道明确门槛 |
 | --- | --- | --- |
-| 四区同档连续主线 | 19:32 已批准，三路执行中 | 晨曦→溪湾本人整章→夜窑双册及实箱→原 K9/P0 回页本人案卷/继电和原差异对照→同档原路返镇；原未交箱可本人归还原槽，不开放其他路线。 |
-| 原普通 V1 首猎与果茶成长 | 19:32 已批准，三路执行中 | 显式新本人档，原七件首入一次、真实取得木剑、原果冻战斗与掉落/亲拾、原锅果茶/真实饮用、原经验首级成长和安全冷续；非原普通默认开放。 |
+| 四区同档连续主线 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb` 源码已合、待验 | 晨曦→溪湾择一路原章→夜窑实箱双册→K9/P0 回页原案/真实继电与原两地对照→同档原路返镇；可原位归还未交箱。只限新私档，不借旧据；运行验收后置。 |
+| 原普通 V1 首猎与果茶成长 | [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945` 源码已合、待验 | 显式新本人档、原七件首入一次，实际原 #711 取得/装备、首猎原战果/亲拾/经验账与原锅果茶/本人饮用、同档安全冷续；原普通默认入口不开放，运行验收后置。 |
 | 溪湾整章＋河原首趟往返 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) 源码已合、待验 | 保留三条原路线择一、真实首水与本人见证及前三地原门；运行、实际选档和真机均后置。[溪湾章末](#r2-que-03) · [前三地接缝](#r2-wld-01) |
-| 本批三地地方链 | [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) / [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) / [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) 均源码已合、待验 | 本批原专档已交件；后续正式九章及跨区因果仍须按原章条件逐项核真实前置与授权，不能以地方回执代替。[九章主线](DESIGN-R2-MAINLINE-SPINE.md) |
+| 上批三地地方链 | [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) / [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) / [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) 均源码已合、待验 | 上批原专档已交件；后续正式九章及跨区因果仍须按原章条件逐项核真实前置与授权，不能以地方回执代替。[九章主线](DESIGN-R2-MAINLINE-SPINE.md) |
 | 晨曦镇 #502 木板工单 | 同档账与冷续候选待审；原两板真实报价待裁 | 原镇人与溪湾地方工料分开。无真实报价先不扣料、不发物、不提交普通工单。[工坊](#r2-que-01) · [库存提交](#r2-eco-03) |
 | 共享路径、普通入口、验收 | 保留已有认领；普通入口、测试、美术、启用及部署后置 | 仅在前置明确且同号、同文件不冲突时接未认领项；共享路径须原负责人确认交还，主干能核到交件。完成独立复审、获准后真机与真人多人验收才进入发布。[收尾认领](#收尾认领) · [发布门](#r2-rel-01) |
 
 ## 当前六路认领
 
-2027-01-01 19:32 批准；19:33–19:34（UTC+8）六路实际承接，基线 `5da6846a`，Dot 原生 GPT-6.2 Sol / XHigh。只做源码，不启用、测试、美术或部署。
+2027-01-01 19:32 批准；19:33–19:34（UTC+8）六路承接，基线 `5da6846a`，Dot 原生 GPT-6.2 Sol / XHigh。本批六路已交件并释放认领；下列为接手证据，并非当前施工中的认领。只合源码，均未实际选档、启用、测试、美术或部署。
 
-| 原卡 | 当前执行 | 独占子项 |
+| 原卡 | 交付状态／负责人 | 原独占子项 |
 | --- | --- | --- |
-| [WLD-03](#r2-wld-03) / WLD-05、WLD-06、INT-03 | `nightarchive_native_x_0101`（执行中） | 四房真实地图、原门脚、原生身体/来回过界与 crossing journal；仅新 native/layout 叶 |
-| [QUE-03](#r2-que-03) / QUE-05、QUE-06 | `nightarchive_story_x_0101`（执行中） | 本人晨曦溪湾章、夜窑实箱双册（未交箱可原位归还）、回页原案与继电及原两地规矩对照；新业务叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05 | `nightarchive_entry_x_0101`（执行中） | 四房新选择本人账号、唯一物理档案、真实入口/手机/冷续及原号回执；新 File/actor/entry 叶 |
-| [CMB-01](#r2-cmb-01) / CMB-02 | `growth_combat_x_0101`（执行中） | 原草甸果冻真实生命、原普攻/死果、原掉落和实际经验；新来源/战果叶 |
-| [ECO-03](#r2-eco-03) / CMB-02 | `growth_econ_x_0101`（执行中） | 真拾取、#506 原锅两莓制 #601、本人真饮及原食效同档；新物料/回执叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-02 | `growth_entry_x_0101`（执行中） | 新显式原普通 V1 本人选档、首入原七件仅一次、真 #711 取得/装备、实际入口与安全冷续；新 File/actor/entry 叶 |
+| [WLD-03](#r2-wld-03) / WLD-05、WLD-06、INT-03 | `nightarchive_native_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房真实地图、原门脚、原生身体/来回过界与 crossing journal；仅新 native/layout 叶 |
+| [QUE-03](#r2-que-03) / QUE-05、QUE-06 | `nightarchive_story_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 本人晨曦溪湾章、夜窑实箱双册（未交箱可原位归还）、回页原案与继电及原两地规矩对照；新业务叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05 | `nightarchive_entry_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房新选择本人账号、唯一物理档案、真实入口/手机/冷续及原号回执；新 File/actor/entry 叶 |
+| [CMB-01](#r2-cmb-01) / CMB-02 | `growth_combat_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 原草甸果冻真实生命、原普攻/死果、原掉落和实际经验；新来源/战果叶 |
+| [ECO-03](#r2-eco-03) / CMB-02 | `growth_econ_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 真拾取、#506 原锅两莓制 #601、本人真饮及原食效同档；新物料/回执叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-02 | `growth_entry_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 新显式原普通 V1 本人选档、首入原七件仅一次、真 #711 取得/装备、实际入口与安全冷续；新 File/actor/entry 叶 |
 
-**总装边界：** 仅这两个批准的独立完整源码链，勿借旧档/正式公共通行；所有必要共享 Room / Driver / World / port 窄接线由总装串行复核。其他组原独占与 END 认领保留。上一批三地六路已交件，详见 [#1356 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/4e52ea936927d4a4ba8da964c8f80c17d1fa8f14/docs/R2-TASK-BOARD.md#当前六路认领)。
+**总装边界：** 仅这两个批准的独立完整源码链，勿借旧档/正式公共通行；所有必要共享 Room / Driver / World / port 窄接线由总装串行复核。其他组原独占与 END 认领保留。本批两个模块均通过独立源审并实合；其他原认领不释放。上一批三地六路已交件，详见 [#1356 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/4e52ea936927d4a4ba8da964c8f80c17d1fa8f14/docs/R2-TASK-BOARD.md#当前六路认领)。
 
 ## 认领、勾选和交接
 

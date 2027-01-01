@@ -154,7 +154,7 @@
 
 ## R2-QUE-03
 
-> 执行中：`nightarchive_story_x_0101`｜晨曦溪湾原章、夜窑实箱双册及原位归还、回页原案继电和两地原规矩对照｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_story_x_0101`：同档本人晨曦原开篇、溪湾三路择一真首水/章末、夜窑原实箱双册（未交可原位还箱）、回页原案与实继电和原两地规矩对照；保原路返镇及冷续。不借独立旧档/旧回执，不勾整卡，不是正式九章。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_chapter_x_0101`、`creek_terrain_x_0101`。本人 F/I、D1/D2/D3 三路线择一、真实首水 V5/FLV1、真实河狸原站逐次持久、原苗圃本人见证及章末；不借旧档或他人原据。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
 
@@ -328,7 +328,7 @@
 
 ## R2-QUE-05
 
-> 执行中：`nightarchive_story_x_0101`｜晨曦溪湾原章、夜窑实箱双册及原位归还、回页原案继电和两地原规矩对照｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_story_x_0101`：同档本人晨曦原开篇、溪湾三路择一真首水/章末、夜窑原实箱双册（未交可原位还箱）、回页原案与实继电和原两地规矩对照；保原路返镇及冷续。不借独立旧档/旧回执，不勾整卡，不是正式九章。
 
 > 已交件：wind_native_x_0101 / wind_entry_x_0101｜[#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`（16:33:18（UTC+8））**源码已合、待验，整卡不勾**。真本人同一原单双栏独立实签、W1 真复核后两原岗异相记录、W8 当班原封核收及原号回查。不同档/夜窑/旧原练习不借，不发运、不授奖或开门；[实际六路](R2-TASK-BOARD.md#当前六路认领)。未运行。
 
@@ -383,7 +383,7 @@
 
 ## R2-QUE-06
 
-> 执行中：`nightarchive_story_x_0101`｜晨曦溪湾原章、夜窑实箱双册及原位归还、回页原案继电和两地原规矩对照｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_story_x_0101`：同档本人晨曦原开篇、溪湾三路择一真首水/章末、夜窑原实箱双册（未交可原位还箱）、回页原案与实继电和原两地规矩对照；保原路返镇及冷续。不借独立旧档/旧回执，不勾整卡，不是正式九章。
 
 > 本批已交件、源码合入待验，整卡不勾：archive_native_x_0101 / archive_entry_x_0101｜双独立原案及本地继电签回 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；sugar_native_x_0101 / sugar_entry_x_0101｜原两尺四麦、两磨一炉、本人同批北/南干封路径及真原席签收 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`（16:35:22（UTC+8））。[实际六路](R2-TASK-BOARD.md#当前六路认领)，本批认领释放；未运行，不冒正式因果、中央改令、运输或全章。
 

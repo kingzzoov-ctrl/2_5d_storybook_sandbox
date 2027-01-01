@@ -138,7 +138,7 @@
 
 ## R2-WLD-03
 
-> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
 
 > [#835](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/835) 按用户窄批准已合：仅既有新专库同一真实 W0 本人沿原16格干路到竹棚、读取原 #516 牌框及原路返脚；同合法 MEMBER 或 OWNER，未授权者不新增步进，已授权者撤权仅保原已走的安全返路。原 W0/K、W2、任务、借具、奖励、普通入口不改，未启用或运行。
 >
@@ -270,7 +270,7 @@
 
 ## R2-WLD-05
 
-> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
 
 > 已交件：archive_native_x_0101｜回页原公厅/继电工位 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 图、两名原生成年居民五分岗及原步行/休息回路 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`（16:33:18（UTC+8））。各自源码已合、待验；[实际六路](R2-TASK-BOARD.md#当前六路认领)，未运行、不启用跨区交通。
 
@@ -372,7 +372,7 @@
 
 ## R2-WLD-06
 
-> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
 
 > 本批已交件并合入、待验：archive_native_x_0101｜回页 64²/16 原页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 80²/25 页、原站脚与岩栅 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐两尺、四株麦、原两磨/炉/三处真箱槽及遮雨/干封本地场景 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地仍只地方链，未运行，本批认领释放。
 
