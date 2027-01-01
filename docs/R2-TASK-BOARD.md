@@ -137,6 +137,8 @@ G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回�
 
 G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 交[触屏丢下的按下与松开](WS-12-client-net-wiring.md#触屏丢下的按下与松开)。cross_review 在原 END-03 中查到换包误丢、绕过确认和遮盖，复核至 `8c4b659a` 通过。bench_review 发现隐式捕获下的滑出误丢，修正后复审至 `dfd80607` 通过。补 942-2、11 的钮内滑动及副键反例。未运行测试。基线 `ec4ea443`，另认领 END-02 已交还的 `client/index.html` 快捷栏右侧丢下位置，配套 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
 
+INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix/ts1317-native-guards` · [原生入口的类型与身份复核](WS-07-net-persist.md#原生入口的类型与身份复核)，代码 `12e18818` 经 cold_review 与 cross_review 独立静审，叠加 #1322 后类型错误为零，未运行测试 · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 原木剑 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
+
 ## 当前六路认领
 
 **2027-01-01 08:30（UTC+8）｜现行六路（Dot 原生 GPT-6.2 Sol / XHigh）｜实际基线 `0a2747b5`。** 用户 08:18 已分别批准普通房重置/重连地形代次、原镇 #502 同档账及冷续接线、actor 三处过时登记和计数；不新增通行、公开入口、物权或奖励。六路实际认领，只做相互独立段，原外组 END-01/03/04 认领保留。未测试、未启用。

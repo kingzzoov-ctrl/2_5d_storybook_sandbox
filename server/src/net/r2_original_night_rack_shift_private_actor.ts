@@ -92,13 +92,15 @@ function holdEqual(a:NightOwnHold,b:NightOwnHold){
 }
 
 export function makeOriginalNightOwnRackShiftActorRoom(selected:OriginalNightOwnRackShiftSelectedFile,clock:RoomRuntimeOptions['clock']){
-  const {file}=selected,native=readOriginalNightOwnRackShiftFile(file);
-  if(!native||bodies.has(file)||native.db!==selected.db||selected.raw!==native.raw||
-      !(native.mode==='create'?native.installingCurrent('idle'):native.coldCurrent('idle')))
+  const {file}=selected,selectedNative=readOriginalNightOwnRackShiftFile(file);
+  if(!selectedNative||bodies.has(file)||selectedNative.db!==selected.db||selected.raw!==selectedNative.raw||
+      !(selectedNative.mode==='create'?selectedNative.installingCurrent('idle'):selectedNative.coldCurrent('idle')))
     throw Error('The original Night Kiln actor requires one selected native file');
+  const native=selectedNative;
   const {db,raw,ownerId,roomId,installation}=native;
-  const world=selected.createWorld();
-  if(!world)throw Error('The selected Night Kiln original World was not born');
+  const createdWorld=selected.createWorld();
+  if(!createdWorld)throw Error('The selected Night Kiln original World was not born');
+  const world=createdWorld;
   function roomRow(){
     const rows=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick FROM main.rooms LIMIT 2',[]),r=rows[0];
     return rows.length===1&&r?.id===roomId&&r.owner_id===ownerId&&r.status===RoomStatus.CLOSED&&

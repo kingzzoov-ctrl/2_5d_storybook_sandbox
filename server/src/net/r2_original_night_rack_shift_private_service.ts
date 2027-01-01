@@ -100,11 +100,12 @@ export async function prepareOriginalNightOwnRackShiftPhone(choice:Choice,accoun
 
 export function chooseOriginalNightOwnRackShiftPhoneService(preparation:PreparedOriginalNightOwnRackShiftPhone,
     app:OriginalNightOwnRackShiftNativeApplication,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
-  const prep=preparedPhones.get(preparation),f=readOriginalNightOwnRackShiftFile(app.file);
-  const owner=f===null?null:readOriginalNightOwnRackShiftOwner(f.owner),room=app.room,world=app.world;
-  if(!prep||!f||!owner||!owner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
-     !f.ownsRoom(room,world)||!f.current('idle')||!ownsOriginalNightOwnRackShiftNativeApplication(app,app.file,room,world))
+  const prep=preparedPhones.get(preparation),selectedFile=readOriginalNightOwnRackShiftFile(app.file);
+  const selectedOwner=selectedFile===null?null:readOriginalNightOwnRackShiftOwner(selectedFile.owner),room=app.room,world=app.world;
+  if(!prep||!selectedFile||!selectedOwner||!selectedOwner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
+     !selectedFile.ownsRoom(room,world)||!selectedFile.current('idle')||!ownsOriginalNightOwnRackShiftNativeApplication(app,app.file,room,world))
     throw Error('The original Night Kiln private application and actual C configuration are not paired');
+  const f=selectedFile,owner=selectedOwner;
   preparedPhones.delete(preparation);
   const {origin,pagePath,modulePath,socketPath,script,transport}=prep;
   // Correlation only; the separate native binding never travels on the wire.

@@ -11,7 +11,7 @@ import { bindOriginalSaltBeaconMechanics,readOriginalSaltBeaconStoredMechanics }
 import { bindOriginalSaltOwnBeaconGeometry } from '../world/r2_salt_own_beacon_geometry.ts';
 import { createOriginalSaltOwnBeaconTerrain } from '../world/r2_salt_own_beacon_terrain.ts';
 import { captureOriginalSaltOwnBeaconArchive,checkOriginalSaltOwnBeaconArchiveResume,readOriginalSaltOwnBeaconArchive,
-  applyOriginalSaltOwnBeaconArchive,verifyOriginalSaltOwnBeaconArchiveActive,confirmOriginalSaltOwnBeaconArchive,
+  type OriginalSaltOwnBeaconArchiveCommit,applyOriginalSaltOwnBeaconArchive,verifyOriginalSaltOwnBeaconArchiveActive,confirmOriginalSaltOwnBeaconArchive,
   originalSaltOwnBeaconArchiveRef,readOriginalSaltOwnBeaconArchiveResult,preflightOriginalSaltOwnBeaconArchiveResume }
   from '../quests/r2_original_salt_own_beacon_archive.ts';
 import { makeOriginalSaltOwnBeaconActorRoom,checkpointOriginalSaltOwnBeaconActorInRoot,pinOriginalSaltOwnBeaconActor,
@@ -143,7 +143,7 @@ function assemble(selected:Selected,clock:RoomRuntimeOptions['clock']){
       const offered=readOriginalSaltOwnBeaconAttempt(file,h,attempt,'idle');
       if(!offered||freshOffered(h,offered.command)!=='offered')return 'unconfirmed';
       if(isOriginalSaltBeaconMechanicalOperation(offered.command.op))return mechanics.act(h,attempt).outcome;
-      const done=runOriginalSaltOwnBeaconTurn(file,h,attempt,root=>{
+      const done=runOriginalSaltOwnBeaconTurn<OriginalSaltOwnBeaconArchiveCommit>(file,h,attempt,root=>{
         const r=readOriginalSaltOwnBeaconWorldRoot(root,'turn',world,raw);
         if(!r||r.turn?.attempt!==attempt||r.turn.handle!==h||!equalOriginalSaltOwnCommand(r.turn.command,offered.command))return null;
         const staged=applyOriginalSaltOwnBeaconArchive(root,file,room,world);

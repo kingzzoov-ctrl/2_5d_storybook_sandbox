@@ -150,7 +150,7 @@ export function sameNativeWorldMethod(value: object, key: NativeWorldMethodKey):
 
 /** The few direct original-method invocations are after native identity
  * checks; if the provider is missing, never substitute an instance method. */
-export function nativeWorldOriginalMethod<K extends NativeWorldMethodKey>(key: K): NativeWorld[K] {
+export function nativeWorldOriginalMethod<K extends NativeWorldMethodKey>(key: K): Pick<NativeWorld, NativeWorldMethodKey>[K] {
   if (installed === null) throw Error('Native world provider unavailable');
   const original = installed.originalMethods()[key];
   if (typeof original !== 'function') throw Error('Native world method unavailable');
