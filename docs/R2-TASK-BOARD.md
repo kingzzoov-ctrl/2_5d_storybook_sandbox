@@ -158,9 +158,9 @@ INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix
 
 INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 静审通过 · Codex / `fix/int02-long-save-skipped` · [长短保存的跳过数](WS-07-net-persist.md#长短保存的跳过数)，session_review 静审 `12126a5e` 通过，163 注入说明已修，已合 [#1327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1327) `4357dfae`，未执行测试 · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
 
-END-02 / G105 · 01-01 09:36（UTC+8） · 进行中 · Codex / `fix/end02-panel-frame` · 基线 `216b9051`。接两位复审员的 500ms 切换延迟，独占 `client/src/three/boot.ts`、`client/src/three/ui_binding.ts` 画布面板通知与 `client/src/main.ts` 面板触屏状态更新、`client/src/ui/touch_bar.ts` 同面板失败重排、943 追加判据。其余 UI、地形和主线规则照旧。
+END-02 / G105 · 01-01 09:36（UTC+8） · 静审通过 · Codex / `fix/end02-panel-frame` · [面板切换与触点同步](WS-12-client-net-wiring.md#面板切换与触点同步)，visit_review 复核 `295da541` 通过，未执行测试 · 基线 `216b9051`。接两位复审员的 500ms 切换延迟，独占 `client/src/three/boot.ts`、`client/src/three/ui_binding.ts` 画布面板通知与 `client/src/main.ts` 面板触屏状态更新、`client/src/ui/touch_bar.ts` 同面板失败重排、943 追加判据。其余 UI、地形和主线规则照旧。
 
-INT-02 / QUE-06 · 01-01 14:51（UTC+8） · 静审通过 · Codex / `fix/dawn1340-view-scope` · [晨曦三版待核回执](WS-07-net-persist.md#晨曦三版待核回执)，cold_review、cross_review 发现首版别名重名，复核 `7bbcf545` 通过，未执行测试 · 基线 `914f866a`。仅复核并修复截至 #1340 的 @1–3 晨曦 `view` 重名、原生驱动与选档及水线登记的局部引用，保留 WEST 的新 @4 事务与组装。
+INT-02 / QUE-06 · 01-01 14:51（UTC+8） · 静审通过 · Codex / `fix/dawn1340-view-scope` · [晨曦三版待核回执](WS-07-net-persist.md#晨曦三版待核回执)，cold_review、cross_review 发现首版别名重名，复核 `7bbcf545` 通过，已合 [#1343](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1343) `d8942cb5`，未执行测试 · 基线 `914f866a`。仅复核并修复截至 #1340 的 @1–3 晨曦 `view` 重名、原生驱动与选档及水线登记的局部引用，保留 WEST 的新 @4 事务与组装。
 
 ## 增量交付看板
 
