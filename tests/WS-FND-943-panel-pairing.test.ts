@@ -173,4 +173,23 @@ test('FND943-6 真实画布这一帧切换触屏栏与网页标记,无需等诊�
   });
 });
 
+test('FND943-7 触屏重排中断后,下一帧同一面板仍须补齐布局', () => {
+  withCanvas((ui) => {
+    const bar = createTouchBar(() => {});
+    let attempts = 0;
+    bar.relayout = () => {
+      attempts++;
+      if (attempts === 1) throw new Error('一次性重排中断');
+    };
+    ui.setPaintedPanelSink(panel => bar.setActivePanel(panel));
+    const s = state(UiPanel.RECIPE_TREE);
+    ui.draw(s);
+    eq(attempts, 1, '首次失败仍画完');
+    ui.draw(s);
+    eq(attempts, 2, '下一帧补排');
+    ui.draw(s);
+    eq(attempts, 2, '成功后同一面板不再重排');
+  });
+});
+
 report('WS-FND-943');
