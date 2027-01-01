@@ -84,6 +84,8 @@
 
 ## R2-INT-02
 
+> 01-01 20:41（UTC+8） · Codex / `fix/integration-1364-native` · 基线 `22983d3b` · 接 #1363 已释放主线，先修复 #1361 的 `server/src/sim/r2_dawn_creek_kiln_archive_native.ts` 地形核对未闭合，再按严格类型清单核对 #1344 至 #1362 新交付源码。不动普通入口与其他组在途文件。
+
 > **本批两个入口子项源码均已合、待验。** 四区 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜`nightarchive_entry_x_0101`；原普通 V1 成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`｜`growth_entry_x_0101`。各自独立新选物理档、真实既有账号/唯一原生写者、手机入口及冷续；实际旧连接退场、未知原号只读、不复发物。两路已交件释放；不代正式/默认入口或整卡验收。
 
 > 本批已交件并合入、待验：archive_native_x_0101｜回页同档 File [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原生 V5/V6、两真人五岗/章账冷续 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐同档原地形、工料/真箱槽/冷续 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`（16:35:22（UTC+8））。彼此独立唯一写者，不互借权限，[实际六路](R2-TASK-BOARD.md#当前六路认领)；本批认领释放，三地均未运行。
