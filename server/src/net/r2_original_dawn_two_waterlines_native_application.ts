@@ -624,10 +624,10 @@ export async function selectDawnBookmarkOperatorPrivatePlay(selection:DawnBookma
     if(choice.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||phone.format!==choice.format)
       throw Error('Private Dawn operator and phone need the identical explicit @3 format');
     const {edition,roomId,worldSaveId,saveEpoch,path,format}=choice;
-    const head={edition,roomId,worldSaveId,saveEpoch,path,format};
+    const head={edition,roomId,worldSaveId,saveEpoch,path,format} as const;
     const fixed:Choice=choice.mode==='create'
-      ?Object.freeze({...head,mode:'create',displayName:choice.displayName})
-      :Object.freeze({...head,mode:'reopen',installation:choice.previousTerminal.installation});
+      ?Object.freeze({...head,mode:'create',displayName:choice.displayName} as const)
+      :Object.freeze({...head,mode:'reopen',installation:choice.previousTerminal.installation} as const);
     demand();
     const owner=await selectOriginalDawnTwoWaterlinesOwner({edition,roomId,worldSaveId,saveEpoch},accounts,controller,session);
     demand();

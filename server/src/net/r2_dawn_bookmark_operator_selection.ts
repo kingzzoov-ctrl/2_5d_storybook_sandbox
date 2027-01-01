@@ -44,7 +44,7 @@ export function parseDawnBookmarkOperatorTerminalReceipt(value:unknown):DawnBook
        !scalar(x.worldSaveId)||!scalar(x.saveEpoch)||!uuid(x.installation)||!hex(x.physicalDigest)||
        !hex(x.terminalChecksum)||!wholeFrame(x.frame)||!wholeFrame(x.tick)||x.tick!==x.frame)return null;
     return Object.freeze({format:x.format,edition:x.edition,worldSaveId:x.worldSaveId,saveEpoch:x.saveEpoch,
-      installation:x.installation,physicalDigest:x.physicalDigest,terminalChecksum:x.terminalChecksum,frame:x.frame,tick:x.tick});
+      installation:x.installation,physicalDigest:x.physicalDigest,terminalChecksum:x.terminalChecksum,frame:x.frame,tick:x.tick} as const);
   }catch{return null;}
 }
 export function parseDawnBookmarkOperatorChoice(x:unknown):DawnBookmarkOperatorChoice|null{
@@ -59,17 +59,17 @@ export function parseDawnBookmarkOperatorChoice(x:unknown):DawnBookmarkOperatorC
        !scalar(worldSaveId)||!scalar(saveEpoch)||typeof path!=='string'||path.length>4096||
        /[\u0000-\u001f\u007f]/u.test(path)||!isAbsolute(path)||
        originalDawnTwoWaterlinesCustodyScope({edition,roomId,worldSaveId,saveEpoch})===null)return null;
-    const head={format,edition,roomId,worldSaveId,saveEpoch,path};
+    const head={format,edition,roomId,worldSaveId,saveEpoch,path} as const;
     if(create&&mode==='create'){
       const displayName=d.displayName;
       if(typeof displayName!=='string'||!displayName||displayName.length>120||displayName.trim()!==displayName||
          /[\u0000-\u001f\u007f]/u.test(displayName)||Buffer.from(displayName,'utf8').toString('utf8')!==displayName)return null;
-      return Object.freeze({...head,mode,displayName});
+      return Object.freeze({...head,mode,displayName} as const);
     }
     if(reopen&&mode==='reopen'){
       const previousTerminal=parseDawnBookmarkOperatorTerminalReceipt(d.previousTerminal);
       if(!previousTerminal||previousTerminal.worldSaveId!==worldSaveId||previousTerminal.saveEpoch!==saveEpoch)return null;
-      return Object.freeze({...head,mode,previousTerminal});
+      return Object.freeze({...head,mode,previousTerminal} as const);
     }
     return null;
   }catch{return null;}
