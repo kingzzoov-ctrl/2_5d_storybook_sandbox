@@ -167,7 +167,7 @@ import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orch
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { claimOriginalNightWhiteBrickInventory,originalNightWhiteBrickRecipe } from './r2_night_own_white_brick_scope.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter,isOriginalSugarOwnLocalNativeConnection,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isOriginalDawnTwoWaterlinesPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
+  hasOriginalNodeSqliteAdapter,isOriginalSugarOwnLocalNativeConnection,isOriginalDawnCreekKilnArchivePrivateNativeRaw,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isOriginalDawnTwoWaterlinesPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
   isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,
   ownsOriginalOwn711FileRoot,ownsOriginalOwn711FilePlayerSection,ORIGINAL_OWN_711_FILE_EDITION,
   type SqlConnection } from '../db/driver.sqlite.ts';
@@ -193,6 +193,7 @@ import { readDawnTwoWaterlinesFile,readDawnTwoWaterlinesRoot,type DawnTwoWaterli
   from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { readDawnWestRoundtripRoomRoot } from '../db/r2_original_dawn_west_roundtrip_private_file.ts';
 import { readDawnCreekOrchardRoomRoot } from '../db/r2_original_dawn_creek_orchard_private_file.ts';
+import { readDawnCreekKilnArchiveRoomRoot } from '../db/r2_original_dawn_creek_kiln_archive_private_file.ts';
 import {readSugarOwnLocalRoot,type SugarOwnLocalRoot} from '../db/r2_original_sugar_own_local_private_file.ts';
 import {ownsSugarOwnLocalBagTurn} from './r2_original_sugar_own_local_inventory.ts';
 import type {SugarOwnLocalAction} from '../../../shared/types/r2_original_sugar_own_local_private_play.ts';
@@ -2913,6 +2914,11 @@ export class RoomRuntime {
     previous:Uint8Array|null;world:NativeWorld}>|null=null;
   #dawnCreekOrchardJoin:Readonly<{root:object;kind:'resume'|'stage';landing:TrustedVisitLanding;
     previous:Uint8Array|null;world:NativeWorld}>|null=null;
+  #dawnCreekKilnArchiveJoin:Readonly<{root:object;kind:'admit'|'resume'|'stage';landing:TrustedVisitLanding;
+    previous:Uint8Array|null;world:NativeWorld}>|null=null;
+  #dawnCreekKilnArchiveMoving=false;
+  #dawnCreekKilnArchiveStepping=false;
+  #dawnCreekKilnArchiveCheckpointing=false;
   private originalNightRackShiftJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:object|null;
     file:OriginalNightOwnRackShiftFile;world:NativeWorld}>|null=null;
   private originalNightRackShiftStepping=false;
@@ -3311,7 +3317,7 @@ export class RoomRuntime {
     this.lastPlayerSnapshotAtMs = this.lastActivityMs;
     /* ★ WS-FND-450:短周期落库轨的水位,建房即「刚存过」(理由同上:否则首帧就会写一次库)。 */
     this.lastLedgerTrackAtMs = this.lastActivityMs;
-    if(!this.isSugarOwnLocalRoom()&&!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom()&&!this.isDawnTwoWaterlinesRoom()&&!this.isOriginalArchiveCaseRelayRoom()&&!this.isOriginalWindShiftOrderRoom())this.restoreRoomSystems();
+    if(!this.isDawnCreekKilnArchiveRoom()&&!this.isSugarOwnLocalRoom()&&!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom()&&!this.isDawnTwoWaterlinesRoom()&&!this.isOriginalArchiveCaseRelayRoom()&&!this.isOriginalWindShiftOrderRoom())this.restoreRoomSystems();
   }
 
   /* ══════════════ ★ WS-FND-155:起始背包(只与入场段有关)══════════════
@@ -4039,6 +4045,177 @@ export class RoomRuntime {
     }catch{return false;}finally{this.#dawnTwoWaterlinesStepping=false;}
   }
 
+  /** Only the separately branded four-room File can authorize one exact
+   * role, room, operation, phase and physical world. */
+  private dawnCreekKilnArchiveScope(root:object,world:NativeWorld,operation:
+      'move'|'pin'|'checkpoint'|'stage'|'capture'|'settle'|'admit'|'resume',phase:'idle'|'active'){
+    if(!(this.db instanceof SqliteDb)||!this.isDawnCreekKilnArchiveRoom()||!isNativeWorld(world)||
+       this.worldSaveHost!==world||this.id!==world.roomId||this.state.roomId!==this.id||
+       this.status!==RoomStatus.OPEN)return null;
+    const raw=SqliteDb.prototype.connection.call(this.db);
+    if(readOriginalNodeSqliteNativeTransactionActive(raw)!==(phase==='active'))return null;
+    const v=readDawnCreekKilnArchiveRoomRoot(root,operation,this,world,raw,phase);
+    return v?.ownerId===this.ownerId&&v.db===this.db&&v.rooms[v.region].room===this&&
+      v.rooms[v.region].world===world&&v.current()?v:null;
+  }
+
+  /** A candidate seat is observable during staging, not writable by a
+   * transport. The native generation is distinct even after returning. */
+  pinDawnCreekKilnArchiveActor(root:object,world:NativeWorld){
+    if(!(this.db instanceof SqliteDb))return null;
+    const raw=SqliteDb.prototype.connection.call(this.db),active=readOriginalNodeSqliteNativeTransactionActive(raw);
+    if(active!==true&&active!==false)return null;
+    const phase=active?'active':'idle',v=this.dawnCreekKilnArchiveScope(root,world,'pin',phase);
+    if(!v||this.members.size!==1||this.visitLedgers.size!==1||this.memberGens.size!==1||
+       this.pendingWorldRemovals.size!==0||this.state.players.length!==1||world.playerCount!==1)return null;
+    const actor=v.ownerId,seat=this.members.get(actor),generation=this.memberGens.get(actor),
+      actual=RoomRuntime.prototype.pinOriginalNativeStoryActor.call(this,v.db,world,actor),
+      body=world.physics.bodies.get(actor),frame=world.frame;
+    if(!seat||seat.role!==RoomRole.OWNER||generation===undefined||!actual?.()||!body||body.id!==actor||
+       this.state.meta.tick!==frame||!Number.isSafeInteger(frame)||frame<0||frame>0xffffffff)return null;
+    const bodyRef=createHmac('sha256',this.authSecret).update(JSON.stringify([
+      'dawn-creek-kiln-archive-native-seat@1',v.worldSaveId,v.saveEpoch,v.installation,this.id,v.terrainEpochRef,v.region,v.visit,actor,generation,
+    ])).digest('hex');
+    const current=()=>!!this.dawnCreekKilnArchiveScope(root,world,'pin',phase)&&v.current()&&actual()&&
+       this.members.size===1&&this.visitLedgers.size===1&&this.memberGens.size===1&&this.pendingWorldRemovals.size===0&&
+       this.state.players.length===1&&world.playerCount===1&&this.members.get(actor)===seat&&seat.role===RoomRole.OWNER&&
+       this.memberGens.get(actor)===generation&&world.physics.bodies.get(actor)===body&&
+       world.frame===frame&&this.state.meta.tick===frame;
+    return current()?Object.freeze({body,bodyRef,frame,afk:seat.afkSinceMs!==null,current}):null;
+  }
+
+  confirmsDawnCreekKilnArchiveRoomAbsent(root:object,world:NativeWorld):boolean{
+    if(!(this.db instanceof SqliteDb))return false;
+    const phase=readOriginalNodeSqliteNativeTransactionActive(SqliteDb.prototype.connection.call(this.db));
+    if(phase!==true&&phase!==false)return false;
+    const v=this.dawnCreekKilnArchiveScope(root,world,'pin',phase?'active':'idle');
+    if(!v)return false;
+    const actor=v.ownerId;
+    return this.members.size===0&&this.visitLedgers.size===0&&this.memberGens.size===0&&
+      this.pendingWorldRemovals.size===0&&this.state.players.length===0&&world.playerCount===0&&
+      !this.itemCounts.has(actor)&&!this.inventoryTotals.has(actor)&&!world.physics.bodies.has(actor)&&
+      !world.vitalsOf(actor)&&world.exportPlayerSnapshots().length===0&&v.current();
+  }
+
+  /** Same real native V6/ledger/FULL writer as a local checkpoint. No plain
+   * callback can select the room; the root is live for this exact phase only. */
+  checkpointDawnCreekKilnArchiveActor(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekKilnArchiveScope(root,world,'checkpoint','active')??
+      this.dawnCreekKilnArchiveScope(root,world,'stage','active')??
+      this.dawnCreekKilnArchiveScope(root,world,'admit','active')??
+      this.dawnCreekKilnArchiveScope(root,world,'capture','active');
+    const p=RoomRuntime.prototype.pinDawnCreekKilnArchiveActor.call(this,root,world);
+    if(!v||!v.mayCheckpointPlayer()||!p?.current()||p.frame!==v.frame||p.frame!==v.tick||
+       this.#dawnCreekKilnArchiveCheckpointing)return false;
+    this.#dawnCreekKilnArchiveCheckpointing=true;
+    try{
+      RoomRuntime.prototype.checkpointVisit.call(this,v.db,v.ownerId);
+      const q=v.raw.run('UPDATE main.rooms SET world_tick=? WHERE id=? AND owner_id=? AND status=?',
+        [v.tick,this.id,v.ownerId,RoomStatus.CLOSED]);
+      return q.changes===1&&p.current()&&v.current()&&v.mayCheckpointPlayer();
+    }catch{return false;}finally{this.#dawnCreekKilnArchiveCheckpointing=false;}
+  }
+
+  /** First staged target or terminal same-room resume. The ordinary join
+   * body/profile machinery is reached only inside the actual scoped file
+   * transaction, with no starter branch and no caller-supplied room identity. */
+  joinDawnCreekKilnArchiveSelected(root:object,world:NativeWorld,landing:TrustedVisitLanding,
+      saved:Readonly<{tick:number;snapshot:Uint8Array}>|null):JoinResult{
+    const no=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'四地同档原生本人访次待核'});
+    const kind=saved?'resume':landing.profileRoom===null?'admit':'stage';
+    const v=this.dawnCreekKilnArchiveScope(root,world,kind,'active');
+    if(!v||!saved&&!v.mayCheckpointPlayer()||this.#dawnCreekKilnArchiveJoin!==null||
+       this.#dawnCreekOrchardJoin!==null||this.#dawnTwoWaterlinesJoin!==null||this.#dawnWestRoundtripJoin!==null||
+       !RoomRuntime.prototype.confirmsDawnCreekKilnArchiveRoomAbsent.call(this,root,world)||
+       landing.actorId!==v.ownerId||!v.current())return no();
+    try{
+      let prior:Uint8Array|null=null;
+      const tick=this.state.meta.tick;
+      if(saved){
+        if(v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit)return no();
+        const old=loadReconnectSnapshot(v.db,this.id,v.ownerId);
+        if(landing.profileRoom!==this.id||(tick!==0&&tick!==saved.tick)||v.tick!==v.frame||v.frame!==world.frame||
+           saved.tick!==v.tick||!old||!(saved.snapshot instanceof Uint8Array)||old.length!==saved.snapshot.length||
+           !old.every((b,i)=>b===saved.snapshot[i])||
+           v.db.get('room_players',{room_id:this.id,user_id:v.ownerId})?.role!==RoomRole.OWNER)return no();
+        const full=decodePacket(old),people=full.upserts.filter(x=>x.kind===EntityKind.PLAYER),owner=people[0];
+        if(full.op!==PacketOp.FULL||full.bytesConsumed!==old.length||full.tick!==saved.tick||people.length!==1||
+           owner?.id!==v.ownerId||owner.fields.x!==dequantizePos(quantizePos(landing.x))||
+           owner.fields.y!==dequantizePos(quantizePos(landing.y))||owner.fields.z!==0||
+           owner.fields.weaponId!==0||owner.fields.heldItemId!==0)return no();
+        prior=old;
+      }else if(kind==='admit'){
+        if(v.visit!==0||v.region!=='dawn'||v.writerGeneration!==0||v.journal.active.visit!==0||
+           v.journal.active.region!=='dawn'||v.journal.receipts.length!==0||world.frame!==0||tick!==0||
+           landing.profileRoom!==null||landing.x!==4.5||landing.y!==12.5||
+           v.db.get('room_players',{room_id:this.id,user_id:v.ownerId})!==undefined)return no();
+      }else{
+        const staged=v.stageLanding;
+        if(!staged||landing.profileRoom!==staged.fromRoomId||tick!==world.frame||
+           landing.x!==staged.x||landing.y!==staged.y||
+           !loadReconnectSnapshot(v.db,staged.fromRoomId,v.ownerId))return no();
+      }
+      const bag=observePlayerLedger(v.db,v.ownerId);
+      if(bag.kind!=='canonical-empty'||bag.ledger.total!==0||bag.ledger.counts.size!==0||!v.current())return no();
+      if(saved)this.state.meta.tick=saved.tick;
+      this.#dawnCreekKilnArchiveJoin=Object.freeze({root,kind,landing,previous:prior,world});
+      const joined=RoomRuntime.prototype.join.call(this,{userId:v.ownerId},landing);
+      return v.current()&&(saved||v.mayCheckpointPlayer())?joined:no();
+    }catch{return no();}finally{this.#dawnCreekKilnArchiveJoin=null;}
+  }
+
+  /** Only for the File's real closed-room cold terrain cut, never a public
+   * setter. Restore the other room's real saved clock without adding a body. */
+  syncDawnCreekKilnArchiveRoomTick(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekKilnArchiveScope(root,world,'resume','active');
+    if(!v||!RoomRuntime.prototype.confirmsDawnCreekKilnArchiveRoomAbsent.call(this,root,world)||
+       v.frame!==v.tick||world.frame!==v.tick||(this.state.meta.tick!==0&&this.state.meta.tick!==v.tick))return false;
+    this.state.meta.tick=v.tick;
+    return v.current()&&this.state.meta.tick===world.frame;
+  }
+
+  /** This only applies once an actual idle File verdict has selected which
+   * side may be removed. It never leaves via the ordinary save-again path. */
+  settleDawnCreekKilnArchiveRemoval(root:object,world:NativeWorld,expectedBodyRef:string|null):boolean{
+    const v=this.dawnCreekKilnArchiveScope(root,world,'settle','idle');
+    if(!v)return false;
+    if(expectedBodyRef===null)return RoomRuntime.prototype.confirmsDawnCreekKilnArchiveRoomAbsent.call(this,root,world);
+    const p=RoomRuntime.prototype.pinDawnCreekKilnArchiveActor.call(this,root,world);
+    if(!p?.current()||p.bodyRef!==expectedBodyRef||!v.current()||
+       (this.itemCounts.get(v.ownerId)?.size??0)!==0||(this.inventoryTotals.get(v.ownerId)??0)!==0)return false;
+    try{
+      this.itemCounts.delete(v.ownerId);
+      this.inventoryTotals.delete(v.ownerId);
+      this.purgeSeat(v.ownerId);
+      return v.current()&&RoomRuntime.prototype.confirmsDawnCreekKilnArchiveRoomAbsent.call(this,root,world);
+    }catch{return false;}
+  }
+
+  moveDawnCreekKilnArchiveSelected(root:object,world:NativeWorld,intent:Omit<MoveIntent,'playerId'>):Verdict{
+    const v=this.dawnCreekKilnArchiveScope(root,world,'move','idle'),
+      p=RoomRuntime.prototype.pinDawnCreekKilnArchiveActor.call(this,root,world);
+    if(!v||v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit||!p?.current()||this.#dawnCreekKilnArchiveMoving)
+      return {allowed:false,worldRejected:true};
+    this.#dawnCreekKilnArchiveMoving=true;
+    try{return RoomRuntime.prototype.applyMove.call(this,v.ownerId,intent);}
+    finally{this.#dawnCreekKilnArchiveMoving=false;}
+  }
+
+  advanceDawnCreekKilnArchiveSelected(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekKilnArchiveScope(root,world,'move','idle'),
+      p=RoomRuntime.prototype.pinDawnCreekKilnArchiveActor.call(this,root,world);
+    if(!v||v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit||!p?.current()||
+       this.#dawnCreekKilnArchiveStepping||world.frame>=0xffffffff)return false;
+    const prev=world.frame,body=p.body;
+    this.#dawnCreekKilnArchiveStepping=true;
+    try{
+      RoomRuntime.prototype.step.call(this,null);
+      return world.frame===prev+1&&this.state.meta.tick===prev+1&&
+        world.physics.bodies.get(v.ownerId)===body&&world.playerCount===1&&this.members.size===1&&
+        this.members.get(v.ownerId)?.role===RoomRole.OWNER;
+    }catch{return false;}finally{this.#dawnCreekKilnArchiveStepping=false;}
+  }
+
   /** The new owner-only archive File has no ordinary role, route, command or frame authority. */
   private isOriginalArchiveCaseRelayRoom():boolean{
     return this.db instanceof SqliteDb&&isOriginalArchiveCaseRelayPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
@@ -4155,6 +4332,9 @@ export class RoomRuntime {
 
   private isSugarOwnLocalRoom():boolean{
     return this.db instanceof SqliteDb&&isOriginalSugarOwnLocalNativeConnection(SqliteDb.prototype.connection.call(this.db));
+  }
+  private isDawnCreekKilnArchiveRoom():boolean{
+    return this.db instanceof SqliteDb&&isOriginalDawnCreekKilnArchivePrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
   }
 
   private sugarOwnLocalScope(root:SugarOwnLocalRoot,world:NativeWorld,phase:'active'|'idle'){
@@ -4554,6 +4734,14 @@ export class RoomRuntime {
       return {ok:false,code:'JOIN_FAILED',reason:'原云缆只支持已核本人新私档进场'};
     const twoWaterlines=this.#dawnTwoWaterlinesJoin,westRoundtrip=this.#dawnWestRoundtripJoin;
     const creekOrchard=this.#dawnCreekOrchardJoin;
+    const creekKilnArchive=this.#dawnCreekKilnArchiveJoin;
+    if(this.isDawnCreekKilnArchiveRoom()&&(!creekKilnArchive||landing===undefined||
+       creekKilnArchive.landing!==landing||twoWaterlines!==null||westRoundtrip!==null||creekOrchard!==null||
+       input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined||
+       !this.dawnCreekKilnArchiveScope(creekKilnArchive.root,creekKilnArchive.world,creekKilnArchive.kind,'active')||
+       creekKilnArchive.kind!=='resume'&&
+         !this.dawnCreekKilnArchiveScope(creekKilnArchive.root,creekKilnArchive.world,creekKilnArchive.kind,'active')?.mayCheckpointPlayer()))
+      return {ok:false,code:'JOIN_FAILED',reason:'四地同档只支持已核本人原生入席'};
     if(this.isDawnTwoWaterlinesRoom()&&(landing===undefined||
        (creekOrchard!==null?twoWaterlines!==null||westRoundtrip!==null||creekOrchard.landing!==landing||
          !this.dawnCreekOrchardScope(creekOrchard.root,creekOrchard.world,creekOrchard.kind,'active')||
@@ -5088,8 +5276,8 @@ export class RoomRuntime {
         // The first stored snapshot itself must contain the admitted foot. A
         // later movement or second save cannot correct a false first receipt.
         const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
-        const savedX=(privateSugar?.previous||privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
-        const savedY=(privateSugar?.previous||privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
+        const savedX=(privateSugar?.previous||privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||creekKilnArchive?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
+        const savedY=(privateSugar?.previous||privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||privateWindShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous||creekKilnArchive?.previous||archiveCaseRelay?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
         if (own.length !== 1 || own[0]!.fields.x !== savedX || own[0]!.fields.y !== savedY ||
             own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
         if(privateOrchard?.previous&&privateOrchard.root){
@@ -5122,6 +5310,13 @@ export class RoomRuntime {
              !ownsOriginalCloudOwnEmptyKitWorldRoot(privateCloudEmptyKit.root,'resume',privateCloudEmptyKit.world,selected.raw)||
              !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==privateCloudEmptyKit.previous.length||
              !old.every((v,i)=>v===privateCloudEmptyKit.previous?.[i]))throw Error('原云缆冷席原生快照没有确认');
+          requireLanding('written');
+        }else if(creekKilnArchive?.previous){
+          const selected=this.dawnCreekKilnArchiveScope(creekKilnArchive.root,creekKilnArchive.world,'resume','active');
+          const prior=loadReconnectSnapshot(db,this.id,starterUserId);
+          if(!selected||!starter.hasVisitLedger||role!==RoomRole.OWNER||!prior||
+             prior.length!==creekKilnArchive.previous.length||!prior.every((v,i)=>v===creekKilnArchive.previous?.[i]))
+            throw Error('四地同档冷席原生快照没有确认');
           requireLanding('written');
         }else if(creekOrchard?.previous){
           const selected=this.dawnCreekOrchardScope(creekOrchard.root,creekOrchard.world,'resume','active');
@@ -5489,6 +5684,7 @@ export class RoomRuntime {
     const base: Omit<StartingInventoryReport, 'verdict' | 'reason'> = {
       userId, granted: [], truncated: [], total: 0, capacity, rolledBack: false,
     };
+    if(this.isDawnCreekKilnArchiveRoom())return record({...base,verdict:'SKIPPED',reason:'四区本人主线不发起始物'});
     if(this.isSugarOwnLocalRoom())return record({...base,verdict:'SKIPPED',reason:'糖汐滩本人专档不发起始物'});
     if(this.isOriginalOwn711Room())
       return record({...base,verdict:'SKIPPED',reason:'原本人 #711 当前未授权初次材料发放'});
@@ -6436,6 +6632,7 @@ export class RoomRuntime {
   wake(): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6452,6 +6649,7 @@ export class RoomRuntime {
   sleep(): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6473,6 +6671,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6517,6 +6716,7 @@ export class RoomRuntime {
   closeSavedEmptyVisit(db: DbLike): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6762,6 +6962,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6772,6 +6973,7 @@ export class RoomRuntime {
   leaveRawSocket(userId: string, rawSeatUse: symbol): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -6933,6 +7135,7 @@ export class RoomRuntime {
    * may invoke the returned release, once it has a positive commit receipt.
    * A normal leave here would save a second time under the previous visit. */
   checkpointVisit(db: DbLike, userId: string): () => boolean {
+    if(this.isDawnCreekKilnArchiveRoom()&&!this.#dawnCreekKilnArchiveCheckpointing)throw Error('四区本人冷存根未选定');
     if(this.isSugarOwnLocalRoom()&&!this.#sugarOwnLocalCheckpointing)throw Error('糖汐滩本人冷存根未选定');
     const s = this.visitLedgers.get(userId);
     const host = this.worldSaveHost;
@@ -7556,6 +7759,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -7647,6 +7851,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return {ok:false,reason:'回页本人私档不接普通操作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通角色变更'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通角色变更'};
+    if(this.isDawnCreekKilnArchiveRoom())return {ok:false,reason:'四区本人主线没有普通角色变更'};
     if(this.isSugarOwnLocalRoom())return {ok:false,reason:'糖汐滩本人私档没有普通角色变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通角色变更'};
     if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有普通角色变更'};
@@ -7683,6 +7888,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return {ok:false,reason:'回页本人私档不接普通操作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通入席权限变更'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通入席权限变更'};
+    if(this.isDawnCreekKilnArchiveRoom())return {ok:false,reason:'四区本人主线没有普通入席权限变更'};
     if(this.isSugarOwnLocalRoom())return {ok:false,reason:'糖汐滩本人私档没有普通入席权限变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通入席权限变更'};
     if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有普通入席权限变更'};
@@ -7704,6 +7910,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return {ok:false,reason:'回页本人私档不接普通操作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有派对模式'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有派对模式'};
+    if(this.isDawnCreekKilnArchiveRoom())return {ok:false,reason:'四区本人主线没有派对模式'};
     if(this.isSugarOwnLocalRoom())return {ok:false,reason:'糖汐滩本人私档没有派对模式'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有派对模式'};
     if(this.isOriginalWindShiftOrderRoom())return {ok:false,reason:'绯樱本人私档没有派对模式'};
@@ -7828,6 +8035,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return {ok:false,kind:'INVALID',reason:'回页本人私档不接普通操作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人空检具不接普通用料与交易'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通用料与交易'};
+    if(this.isDawnCreekKilnArchiveRoom())return {ok:false,kind:'INVALID',reason:'四区本人主线不接普通用料与交易'};
     if(this.isSugarOwnLocalRoom())return {ok:false,kind:'INVALID',reason:'糖汐滩本人地方链不接普通用料与交易'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人空箱交班不接普通用料与交易'};
     if(this.isOriginalWindShiftOrderRoom())return {ok:false,kind:'INVALID',reason:'绯樱本人原班单不接普通用料与交易'};
@@ -7909,6 +8117,7 @@ export class RoomRuntime {
     if(this.isOriginalArchiveCaseRelayRoom())return {ok:false,kind:'INVALID',reason:'回页本人私档不接普通操作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人私档不接普通玩法动作'};
     if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通玩法动作'};
+    if(this.isDawnCreekKilnArchiveRoom())return {ok:false,kind:'INVALID',reason:'四区本人主线不接普通玩法动作'};
     if(this.isSugarOwnLocalRoom())return {ok:false,kind:'INVALID',reason:'糖汐滩本人私档不接普通玩法动作'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人私档不接普通玩法动作'};
     if(this.isOriginalWindShiftOrderRoom())return {ok:false,kind:'INVALID',reason:'绯樱本人私档不接普通玩法动作'};
@@ -8603,6 +8812,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()&&!this.originalCloudEmptyKitMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalArchiveCaseRelayRoom()&&!this.#archiveCaseRelayMoving)return {allowed:false,worldRejected:true};
     if(this.isDawnTwoWaterlinesRoom()&&!this.#dawnTwoWaterlinesMoving)return {allowed:false,worldRejected:true};
+    if(this.isDawnCreekKilnArchiveRoom()&&!this.#dawnCreekKilnArchiveMoving)return {allowed:false,worldRejected:true};
     if(this.isSugarOwnLocalRoom()&&!this.#sugarOwnLocalMoving||this.isOriginalOwnNightRackShiftRoom()&&!this.originalNightRackShiftMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalWindShiftOrderRoom()&&!this.#windShiftOrderMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711MoveInvocation(this,userId,intent,rawSeatUse))
@@ -8948,6 +9158,7 @@ export class RoomRuntime {
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return {allowed:false,worldRejected:true};
     if(this.isDawnTwoWaterlinesRoom())return {allowed:false,worldRejected:true};
+    if(this.isDawnCreekKilnArchiveRoom())return {allowed:false,worldRejected:true};
     if(this.isSugarOwnLocalRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalWindShiftOrderRoom())return {allowed:false,worldRejected:true};
@@ -9192,6 +9403,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isDawnTwoWaterlinesRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
+    if(this.isDawnCreekKilnArchiveRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isSugarOwnLocalRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalWindShiftOrderRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
@@ -11856,7 +12068,7 @@ export class RoomRuntime {
    *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
-    if(this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom()||this.isOriginalOwnNightRackShiftRoom()||this.isSugarOwnLocalRoom()||this.isDawnTwoWaterlinesRoom()||this.isOriginalWindShiftOrderRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom()||this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom()||this.isOriginalOwnNightRackShiftRoom()||this.isSugarOwnLocalRoom()||this.isDawnTwoWaterlinesRoom()||this.isOriginalWindShiftOrderRoom())return false;
     return this.attemptWorldSave(reason) === 'saved';
   }
 
@@ -12204,6 +12416,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -12450,6 +12663,7 @@ export class RoomRuntime {
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
@@ -12773,9 +12987,10 @@ export class RoomRuntime {
     const ownOrchard=this.isOriginalOwnOrchardRoom(),own711=this.isOriginalOwn711Room(),ownSaltBeacon=this.isOriginalOwnSaltBeaconRoom(),ownCloudEmptyKit=this.isOriginalOwnCloudEmptyKitRoom(),ownNightRackShift=this.isOriginalOwnNightRackShiftRoom();
     const ownWindShift=this.isOriginalWindShiftOrderRoom();
     const twoWaterlines=this.isDawnTwoWaterlinesRoom();
+    const creekKilnArchive=this.isDawnCreekKilnArchiveRoom();
     const archiveCaseRelay=this.isOriginalArchiveCaseRelayRoom();
-    const selectedCut=this.isSugarOwnLocalRoom()||archiveCaseRelay||twoWaterlines||ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift||ownWindShift;
-    if(archiveCaseRelay&&!this.#archiveCaseRelayStepping||twoWaterlines&&!this.#dawnTwoWaterlinesStepping||ownOrchard&&!this.originalOrchardStepping||own711&&!isActualOriginalOwn711FrameInvocation(this)||
+    const selectedCut=this.isSugarOwnLocalRoom()||archiveCaseRelay||twoWaterlines||creekKilnArchive||ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift||ownWindShift;
+    if(creekKilnArchive&&!this.#dawnCreekKilnArchiveStepping||archiveCaseRelay&&!this.#archiveCaseRelayStepping||twoWaterlines&&!this.#dawnTwoWaterlinesStepping||ownOrchard&&!this.originalOrchardStepping||own711&&!isActualOriginalOwn711FrameInvocation(this)||
         ownSaltBeacon&&!this.originalSaltBeaconStepping||ownCloudEmptyKit&&!this.originalCloudEmptyKitStepping||ownNightRackShift&&!this.originalNightRackShiftStepping||
         ownWindShift&&!this.#windShiftOrderStepping||this.isSugarOwnLocalRoom()&&!this.#sugarOwnLocalStepping||!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
@@ -13711,6 +13926,7 @@ export class RoomRuntime {
   setAfk(userId: string, afk: boolean): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return false;
     if(this.isDawnTwoWaterlinesRoom())return false;
+    if(this.isDawnCreekKilnArchiveRoom())return false;
     if(this.isSugarOwnLocalRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalWindShiftOrderRoom())return false;
