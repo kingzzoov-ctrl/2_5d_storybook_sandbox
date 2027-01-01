@@ -32,6 +32,12 @@ import {
   type DawnWestRoundtripOriginAttempt,type DawnWestRoundtripOriginBinding,
 } from './r2_original_dawn_west_roundtrip_private_service.ts';
 
+import {ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT} from '../auth/r2_original_dawn_creek_orchard_owner.ts';
+import {
+  observedCreekOrchardDawnOriginBindingClose,readCreekOrchardDawnOriginAttempt,readCreekOrchardDawnOriginBinding,
+  type DawnCreekOrchardOriginAttempt,type DawnCreekOrchardOriginBinding,
+} from './r2_original_dawn_creek_orchard_private_service.ts';
+
 type Phase='idle'|'active';
 const bindingBrand:unique symbol=Symbol('real selected Dawn direct accepted binding');
 export type DawnTwoWaterlinesPhoneBinding=Readonly<{
@@ -502,4 +508,51 @@ export function retireWestDawnOriginPhoneBinding(file:DawnTwoWaterlinesFile,actu
   if(westDawnOriginBindings.get(b)!==actual||bindings.get(b)!==file||
      !observedWestDawnOriginBindingClose(actual,file))return false;
   bindings.delete(b);westDawnOriginBindings.delete(b);westDawnOriginByActual.delete(actual);return true;
+}
+
+/** The Creek chapter @5 service's exact real, active origin link may reuse the
+ * original owner-local journal machinery. These nominal minting adapters
+ * are not used by @1–@4 preparations, and never accept an old file or a
+ * caller-provided structural current/close callback. */
+const creekOrchardDawnOriginBindings=new WeakMap<DawnTwoWaterlinesPhoneBinding,DawnCreekOrchardOriginBinding>();
+const creekOrchardDawnOriginByActual=new WeakMap<DawnCreekOrchardOriginBinding,DawnTwoWaterlinesPhoneBinding>();
+const creekOrchardDawnOriginTurns=new WeakMap<DawnTwoWaterlinesAttempt,DawnCreekOrchardOriginAttempt>();
+const creekOrchardDawnTurnByActual=new WeakMap<DawnCreekOrchardOriginAttempt,DawnTwoWaterlinesAttempt>();
+export function selectCreekOrchardDawnOriginPhoneBinding(file:DawnTwoWaterlinesFile,actual:DawnCreekOrchardOriginBinding){
+  const on=readCreekOrchardDawnOriginBinding(actual,'idle'),f=readDawnTwoWaterlinesFile(file);
+  if(creekOrchardDawnOriginByActual.has(actual)||!on||on.file!==file||!f||f.format!==ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT||f.visit!==DAWN_OWN_WATER_VISIT||
+     f.raw!==on.raw||f.ownerId!==on.ownerId||f.installation!==on.installation)return null;
+  const b:DawnTwoWaterlinesPhoneBinding=Object.freeze({[bindingBrand]:true as const,raw:on.raw,physical:on.physical,
+    epoch:on.epoch,ownerId:on.ownerId,visit:DAWN_OWN_WATER_VISIT,installation:on.installation,
+    current(phase:Phase){
+      return creekOrchardDawnOriginBindings.get(b)===actual&&bindings.get(b)===file&&readCreekOrchardDawnOriginBinding(actual,phase)===on;
+    },
+    observedClosed(){
+      return creekOrchardDawnOriginBindings.get(b)===actual&&bindings.get(b)===file&&observedCreekOrchardDawnOriginBindingClose(actual,file);
+    },
+  });
+  bindings.set(b,file);creekOrchardDawnOriginBindings.set(b,actual);creekOrchardDawnOriginByActual.set(actual,b);return b;
+}
+export function issueCreekOrchardDawnOriginAttempt(file:DawnTwoWaterlinesFile,actual:DawnCreekOrchardOriginBinding,
+    binding:DawnTwoWaterlinesPhoneBinding,h:H,turn:DawnCreekOrchardOriginAttempt){
+  if(creekOrchardDawnOriginBindings.get(binding)!==actual||bindings.get(binding)!==file||!binding.current('idle'))return null;
+  const fact=readCreekOrchardDawnOriginAttempt(actual,turn,'idle');
+  if(creekOrchardDawnTurnByActual.has(turn)||!fact||fact.attemptEpoch!==binding.epoch)return null;
+  const t=Object.freeze({[turnBrand]:true as const});
+  const current=(phase:Phase)=>creekOrchardDawnOriginTurns.get(t)===turn&&binding.current(phase)&&
+    readCreekOrchardDawnOriginAttempt(actual,turn,phase)===fact;
+  attempts.set(t,Object.freeze({file,handle:h,fact,current}));creekOrchardDawnOriginTurns.set(t,turn);creekOrchardDawnTurnByActual.set(turn,t);
+  if(current('idle'))return t;
+  retireCreekOrchardDawnOriginAttempt(turn,t);return null;
+}
+export function retireCreekOrchardDawnOriginAttempt(turn:DawnCreekOrchardOriginAttempt,t:DawnTwoWaterlinesAttempt):void{
+  if(creekOrchardDawnOriginTurns.get(t)===turn&&creekOrchardDawnTurnByActual.get(turn)===t){
+    attempts.delete(t);creekOrchardDawnOriginTurns.delete(t);creekOrchardDawnTurnByActual.delete(turn);
+  }
+}
+export function retireCreekOrchardDawnOriginPhoneBinding(file:DawnTwoWaterlinesFile,actual:DawnCreekOrchardOriginBinding,
+    b:DawnTwoWaterlinesPhoneBinding):boolean{
+  if(creekOrchardDawnOriginBindings.get(b)!==actual||bindings.get(b)!==file||
+     !observedCreekOrchardDawnOriginBindingClose(actual,file))return false;
+  bindings.delete(b);creekOrchardDawnOriginBindings.delete(b);creekOrchardDawnOriginByActual.delete(actual);return true;
 }

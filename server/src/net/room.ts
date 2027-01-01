@@ -192,6 +192,7 @@ import { CLOUD_OWN_EMPTY_KIT_LANDING } from '../world/r2_cloud_own_empty_kit_lay
 import { readDawnTwoWaterlinesFile,readDawnTwoWaterlinesRoot,type DawnTwoWaterlinesFile,type DawnTwoWaterlinesRoot }
   from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { readDawnWestRoundtripRoomRoot } from '../db/r2_original_dawn_west_roundtrip_private_file.ts';
+import { readDawnCreekOrchardRoomRoot } from '../db/r2_original_dawn_creek_orchard_private_file.ts';
 import { ownsDawnTwoWaterlinesPhoneBinding,type DawnTwoWaterlinesPhoneBinding }
   from './r2_original_dawn_two_waterlines_private_service.ts';
 import { ownsOriginalNightOwnRackShiftWorldRoot,readOriginalNightOwnRackShiftFile,type OriginalNightOwnRackShiftFile }
@@ -2896,6 +2897,8 @@ export class RoomRuntime {
   #dawnTwoWaterlinesStepping=false;
   #dawnWestRoundtripJoin:Readonly<{root:object;kind:'resume'|'stage';landing:TrustedVisitLanding;
     previous:Uint8Array|null;world:NativeWorld}>|null=null;
+  #dawnCreekOrchardJoin:Readonly<{root:object;kind:'resume'|'stage';landing:TrustedVisitLanding;
+    previous:Uint8Array|null;world:NativeWorld}>|null=null;
   private originalNightRackShiftJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:object|null;
     file:OriginalNightOwnRackShiftFile;world:NativeWorld}>|null=null;
   private originalNightRackShiftStepping=false;
@@ -3852,6 +3855,168 @@ export class RoomRuntime {
     }catch{return false;}finally{this.#dawnTwoWaterlinesStepping=false;}
   }
 
+  /** The v5 selected trio retains the existing Dawn raw negative gates.
+   * Only its independently branded File can authorize one role, room, phase
+   * and physical world. No v4 root or ordinary visitor can use this branch. */
+  private dawnCreekOrchardScope(root:object,world:NativeWorld,operation:
+      'move'|'pin'|'checkpoint'|'stage'|'capture'|'settle'|'resume',phase:'idle'|'active'){
+    if(!(this.db instanceof SqliteDb)||!this.isDawnTwoWaterlinesRoom()||!isNativeWorld(world)||
+       this.worldSaveHost!==world||this.id!==world.roomId||this.state.roomId!==this.id||
+       this.status!==RoomStatus.OPEN)return null;
+    const raw=SqliteDb.prototype.connection.call(this.db);
+    if(readOriginalNodeSqliteNativeTransactionActive(raw)!==(phase==='active'))return null;
+    const v=readDawnCreekOrchardRoomRoot(root,operation,this,world,raw,phase);
+    return v?.ownerId===this.ownerId&&v.db===this.db&&v.rooms[v.region].room===this&&
+      v.rooms[v.region].world===world&&v.current()?v:null;
+  }
+
+  /** A candidate seat is observable during staging, not writable by a
+   * transport. The native generation is distinct even after returning. */
+  pinDawnCreekOrchardActor(root:object,world:NativeWorld){
+    if(!(this.db instanceof SqliteDb))return null;
+    const raw=SqliteDb.prototype.connection.call(this.db),active=readOriginalNodeSqliteNativeTransactionActive(raw);
+    if(active!==true&&active!==false)return null;
+    const phase=active?'active':'idle',v=this.dawnCreekOrchardScope(root,world,'pin',phase);
+    if(!v||this.members.size!==1||this.visitLedgers.size!==1||this.memberGens.size!==1||
+       this.pendingWorldRemovals.size!==0||this.state.players.length!==1||world.playerCount!==1)return null;
+    const actor=v.ownerId,seat=this.members.get(actor),generation=this.memberGens.get(actor),
+      actual=RoomRuntime.prototype.pinOriginalNativeStoryActor.call(this,v.db,world,actor),
+      body=world.physics.bodies.get(actor),frame=world.frame;
+    if(!seat||seat.role!==RoomRole.OWNER||generation===undefined||!actual?.()||!body||body.id!==actor||
+       this.state.meta.tick!==frame||!Number.isSafeInteger(frame)||frame<0||frame>0xffffffff)return null;
+    const bodyRef=createHmac('sha256',this.authSecret).update(JSON.stringify([
+      'dawn-creek-orchard-native-seat@1',v.worldSaveId,v.saveEpoch,v.installation,this.id,v.terrainEpochRef,v.region,v.visit,actor,generation,
+    ])).digest('hex');
+    const current=()=>!!this.dawnCreekOrchardScope(root,world,'pin',phase)&&v.current()&&actual()&&
+       this.members.size===1&&this.visitLedgers.size===1&&this.memberGens.size===1&&this.pendingWorldRemovals.size===0&&
+       this.state.players.length===1&&world.playerCount===1&&this.members.get(actor)===seat&&seat.role===RoomRole.OWNER&&
+       this.memberGens.get(actor)===generation&&world.physics.bodies.get(actor)===body&&
+       world.frame===frame&&this.state.meta.tick===frame;
+    return current()?Object.freeze({body,bodyRef,frame,afk:seat.afkSinceMs!==null,current}):null;
+  }
+
+  confirmsDawnCreekOrchardRoomAbsent(root:object,world:NativeWorld):boolean{
+    if(!(this.db instanceof SqliteDb))return false;
+    const phase=readOriginalNodeSqliteNativeTransactionActive(SqliteDb.prototype.connection.call(this.db));
+    if(phase!==true&&phase!==false)return false;
+    const v=this.dawnCreekOrchardScope(root,world,'pin',phase?'active':'idle');
+    if(!v)return false;
+    const actor=v.ownerId;
+    return this.members.size===0&&this.visitLedgers.size===0&&this.memberGens.size===0&&
+      this.pendingWorldRemovals.size===0&&this.state.players.length===0&&world.playerCount===0&&
+      !this.itemCounts.has(actor)&&!this.inventoryTotals.has(actor)&&!world.physics.bodies.has(actor)&&
+      !world.vitalsOf(actor)&&world.exportPlayerSnapshots().length===0&&v.current();
+  }
+
+  /** Same real native V6/ledger/FULL writer as a local checkpoint. No plain
+   * callback can select the room; the root is live for this exact phase only. */
+  checkpointDawnCreekOrchardActor(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekOrchardScope(root,world,'checkpoint','active')??
+      this.dawnCreekOrchardScope(root,world,'stage','active')??
+      this.dawnCreekOrchardScope(root,world,'capture','active');
+    const p=RoomRuntime.prototype.pinDawnCreekOrchardActor.call(this,root,world);
+    if(!v||!v.mayCheckpointPlayer()||!p?.current()||p.frame!==v.frame||p.frame!==v.tick)return false;
+    try{
+      RoomRuntime.prototype.checkpointVisit.call(this,v.db,v.ownerId);
+      const q=v.raw.run('UPDATE main.rooms SET world_tick=? WHERE id=? AND owner_id=? AND status=?',
+        [v.tick,this.id,v.ownerId,RoomStatus.CLOSED]);
+      return q.changes===1&&p.current()&&v.current()&&v.mayCheckpointPlayer();
+    }catch{return false;}
+  }
+
+  /** First staged target or terminal same-room resume. The ordinary join
+   * body/profile machinery is reached only inside the actual scoped file
+   * transaction, with no starter branch and no caller-supplied room identity. */
+  joinDawnCreekOrchardSelected(root:object,world:NativeWorld,landing:TrustedVisitLanding,
+      saved:Readonly<{tick:number;snapshot:Uint8Array}>|null):JoinResult{
+    const no=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'溪湾河原首趟原生本人访次待核'});
+    const kind=saved?'resume':'stage',v=this.dawnCreekOrchardScope(root,world,kind,'active');
+    if(!v||!saved&&!v.mayCheckpointPlayer()||this.#dawnCreekOrchardJoin!==null||this.#dawnTwoWaterlinesJoin!==null||this.#dawnWestRoundtripJoin!==null||
+       !RoomRuntime.prototype.confirmsDawnCreekOrchardRoomAbsent.call(this,root,world)||
+       landing.actorId!==v.ownerId||!v.current())return no();
+    try{
+      let prior:Uint8Array|null=null;
+      const tick=this.state.meta.tick;
+      if(saved){
+        if(v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit)return no();
+        const old=loadReconnectSnapshot(v.db,this.id,v.ownerId);
+        if(landing.profileRoom!==this.id||(tick!==0&&tick!==saved.tick)||v.tick!==v.frame||v.frame!==world.frame||
+           saved.tick!==v.tick||!old||!(saved.snapshot instanceof Uint8Array)||old.length!==saved.snapshot.length||
+           !old.every((b,i)=>b===saved.snapshot[i])||
+           v.db.get('room_players',{room_id:this.id,user_id:v.ownerId})?.role!==RoomRole.OWNER)return no();
+        const full=decodePacket(old),people=full.upserts.filter(x=>x.kind===EntityKind.PLAYER),owner=people[0];
+        if(full.op!==PacketOp.FULL||full.bytesConsumed!==old.length||full.tick!==saved.tick||people.length!==1||
+           owner?.id!==v.ownerId||owner.fields.x!==dequantizePos(quantizePos(landing.x))||
+           owner.fields.y!==dequantizePos(quantizePos(landing.y))||owner.fields.z!==0||
+           owner.fields.weaponId!==0||owner.fields.heldItemId!==0)return no();
+        prior=old;
+      }else{
+        const staged=v.stageLanding;
+        if(!staged||landing.profileRoom!==staged.fromRoomId||tick!==world.frame||
+           landing.x!==staged.x||landing.y!==staged.y||
+           !loadReconnectSnapshot(v.db,staged.fromRoomId,v.ownerId))return no();
+      }
+      const bag=observePlayerLedger(v.db,v.ownerId);
+      if(bag.kind!=='canonical-empty'||bag.ledger.total!==0||bag.ledger.counts.size!==0||!v.current())return no();
+      if(saved)this.state.meta.tick=saved.tick;
+      this.#dawnCreekOrchardJoin=Object.freeze({root,kind,landing,previous:prior,world});
+      const joined=RoomRuntime.prototype.join.call(this,{userId:v.ownerId},landing);
+      return v.current()&&(saved||v.mayCheckpointPlayer())?joined:no();
+    }catch{return no();}finally{this.#dawnCreekOrchardJoin=null;}
+  }
+
+  /** Only for the File's real closed-room cold terrain cut, never a public
+   * setter. Restore the other room's real saved clock without adding a body. */
+  syncDawnCreekOrchardRoomTick(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekOrchardScope(root,world,'resume','active');
+    if(!v||!RoomRuntime.prototype.confirmsDawnCreekOrchardRoomAbsent.call(this,root,world)||
+       v.frame!==v.tick||world.frame!==v.tick||(this.state.meta.tick!==0&&this.state.meta.tick!==v.tick))return false;
+    this.state.meta.tick=v.tick;
+    return v.current()&&this.state.meta.tick===world.frame;
+  }
+
+  /** This only applies once an actual idle File verdict has selected which
+   * side may be removed. It never leaves via the ordinary save-again path. */
+  settleDawnCreekOrchardRemoval(root:object,world:NativeWorld,expectedBodyRef:string|null):boolean{
+    const v=this.dawnCreekOrchardScope(root,world,'settle','idle');
+    if(!v)return false;
+    if(expectedBodyRef===null)return RoomRuntime.prototype.confirmsDawnCreekOrchardRoomAbsent.call(this,root,world);
+    const p=RoomRuntime.prototype.pinDawnCreekOrchardActor.call(this,root,world);
+    if(!p?.current()||p.bodyRef!==expectedBodyRef||!v.current()||
+       (this.itemCounts.get(v.ownerId)?.size??0)!==0||(this.inventoryTotals.get(v.ownerId)??0)!==0)return false;
+    try{
+      this.itemCounts.delete(v.ownerId);
+      this.inventoryTotals.delete(v.ownerId);
+      this.purgeSeat(v.ownerId);
+      return v.current()&&RoomRuntime.prototype.confirmsDawnCreekOrchardRoomAbsent.call(this,root,world);
+    }catch{return false;}
+  }
+
+  moveDawnCreekOrchardSelected(root:object,world:NativeWorld,intent:Omit<MoveIntent,'playerId'>):Verdict{
+    const v=this.dawnCreekOrchardScope(root,world,'move','idle'),
+      p=RoomRuntime.prototype.pinDawnCreekOrchardActor.call(this,root,world);
+    if(!v||v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit||!p?.current()||this.#dawnTwoWaterlinesMoving)
+      return {allowed:false,worldRejected:true};
+    this.#dawnTwoWaterlinesMoving=true;
+    try{return RoomRuntime.prototype.applyMove.call(this,v.ownerId,intent);}
+    finally{this.#dawnTwoWaterlinesMoving=false;}
+  }
+
+  advanceDawnCreekOrchardSelected(root:object,world:NativeWorld):boolean{
+    const v=this.dawnCreekOrchardScope(root,world,'move','idle'),
+      p=RoomRuntime.prototype.pinDawnCreekOrchardActor.call(this,root,world);
+    if(!v||v.journal.active.visit!==v.visit||v.journal.active.region!==v.region||v.writerGeneration!==v.visit||!p?.current()||
+       this.#dawnTwoWaterlinesStepping||world.frame>=0xffffffff)return false;
+    const prev=world.frame,body=p.body;
+    this.#dawnTwoWaterlinesStepping=true;
+    try{
+      RoomRuntime.prototype.step.call(this,null);
+      return world.frame===prev+1&&this.state.meta.tick===prev+1&&
+        world.physics.bodies.get(v.ownerId)===body&&world.playerCount===1&&this.members.size===1&&
+        this.members.get(v.ownerId)?.role===RoomRole.OWNER;
+    }catch{return false;}finally{this.#dawnTwoWaterlinesStepping=false;}
+  }
+
   private isOriginalOwnNightRackShiftRoom():boolean{
     return this.db instanceof SqliteDb&&isOriginalNightOwnRackShiftPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
   }
@@ -3978,8 +4143,12 @@ export class RoomRuntime {
        privateCloudEmptyKit.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
       return {ok:false,code:'JOIN_FAILED',reason:'原云缆只支持已核本人新私档进场'};
     const twoWaterlines=this.#dawnTwoWaterlinesJoin,westRoundtrip=this.#dawnWestRoundtripJoin;
+    const creekOrchard=this.#dawnCreekOrchardJoin;
     if(this.isDawnTwoWaterlinesRoom()&&(landing===undefined||
-       (westRoundtrip===null?twoWaterlines?.landing!==landing:
+       (creekOrchard!==null?twoWaterlines!==null||westRoundtrip!==null||creekOrchard.landing!==landing||
+         !this.dawnCreekOrchardScope(creekOrchard.root,creekOrchard.world,creekOrchard.kind,'active')||
+         creekOrchard.kind==='stage'&&!this.dawnCreekOrchardScope(creekOrchard.root,creekOrchard.world,'stage','active')?.mayCheckpointPlayer():
+       westRoundtrip===null?twoWaterlines?.landing!==landing:
          westRoundtrip.landing!==landing||!this.dawnWestRoundtripScope(westRoundtrip.root,westRoundtrip.world,westRoundtrip.kind,'active')||
          westRoundtrip.kind==='stage'&&!this.dawnWestRoundtripScope(westRoundtrip.root,westRoundtrip.world,'stage','active')?.mayCheckpointPlayer())||
        input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
@@ -4487,8 +4656,8 @@ export class RoomRuntime {
         // The first stored snapshot itself must contain the admitted foot. A
         // later movement or second save cannot correct a false first receipt.
         const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
-        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
-        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
+        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
+        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous||westRoundtrip?.previous||creekOrchard?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
         if (own.length !== 1 || own[0]!.fields.x !== savedX || own[0]!.fields.y !== savedY ||
             own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
         if(privateOrchard?.previous&&privateOrchard.root){
@@ -4514,6 +4683,13 @@ export class RoomRuntime {
              !ownsOriginalCloudOwnEmptyKitWorldRoot(privateCloudEmptyKit.root,'resume',privateCloudEmptyKit.world,selected.raw)||
              !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==privateCloudEmptyKit.previous.length||
              !old.every((v,i)=>v===privateCloudEmptyKit.previous?.[i]))throw Error('原云缆冷席原生快照没有确认');
+          requireLanding('written');
+        }else if(creekOrchard?.previous){
+          const selected=this.dawnCreekOrchardScope(creekOrchard.root,creekOrchard.world,'resume','active');
+          const prior=loadReconnectSnapshot(db,this.id,starterUserId);
+          if(!selected||!starter.hasVisitLedger||role!==RoomRole.OWNER||!prior||
+             prior.length!==creekOrchard.previous.length||!prior.every((v,i)=>v===creekOrchard.previous?.[i]))
+            throw Error('溪湾河原冷席原生快照没有确认');
           requireLanding('written');
         }else if(westRoundtrip?.previous){
           const selected=this.dawnWestRoundtripScope(westRoundtrip.root,westRoundtrip.world,'resume','active');

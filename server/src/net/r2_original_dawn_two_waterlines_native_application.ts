@@ -17,6 +17,7 @@ import { DAWN_OWN_WATER_FIXED,DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_VISIT,
   type DawnOwnBookmarkCommand,type DawnOwnBookmarkOp }
   from '../../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
 import { readOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesWestOriginOwner,isOriginalDawnTwoWaterlinesWestOriginOwner,
+  selectOriginalDawnTwoWaterlinesCreekOrchardOriginOwner,isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner,
   type OriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwnerChoice }
   from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/original_local_accounts.ts';
@@ -61,12 +62,25 @@ import {
 import {captureDawnWestRoundtripPlayer,resumeDawnWestRoundtripPlayer,ownsDawnWestRoundtripActorTransport,
   type prepareDawnWestRoundtripActor} from './r2_dawn_west_roundtrip_actor.ts';
 
+import {ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT,readOriginalDawnCreekOrchardOwner,type OriginalDawnCreekOrchardOwner}
+  from '../auth/r2_original_dawn_creek_orchard_owner.ts';
+import type {DawnCreekOrchardTerminalReceipt} from '../db/r2_original_dawn_creek_orchard_private_file.ts';
+import {
+  consumeDawnCreekOrchardOperatorSelection,currentDawnCreekOrchardOperatorConstruction,
+  markDawnCreekOrchardOperatorFileTouched,holdDawnCreekOrchardOperatorConstruction,type DawnCreekOrchardOperatorSelection,
+} from './r2_dawn_creek_orchard_operator_selection.ts';
+import {captureDawnCreekOrchardPlayer,resumeDawnCreekOrchardPlayer,ownsDawnCreekOrchardActorTransport,
+  type prepareDawnCreekOrchardActor} from './r2_dawn_creek_orchard_actor.ts';
+
 const nativeSelectionBrand:unique symbol=Symbol('Dawn same-owner fixed application one-use construction');
 export type DawnTwoWaterlinesNativeSelection=Readonly<{[nativeSelectionBrand]:true}>;
 export type DawnWestRoundtripSelectionScope=Readonly<{owner:OriginalDawnWestRoundtripOwner;
   current():boolean;previousTerminal:DawnWestRoundtripTerminalReceipt|null}>;
+export type DawnCreekOrchardSelectionScope=Readonly<{owner:OriginalDawnCreekOrchardOwner;
+  current():boolean;markTouched():boolean;previousTerminal:DawnCreekOrchardTerminalReceipt|null}>;
 type NativeSelectionMark=Readonly<{owner:OriginalDawnTwoWaterlinesOwner;choice:object;
-  operator:DawnBookmarkOperatorConstruction|null;west?:DawnWestRoundtripSelectionScope}>;
+  operator:DawnBookmarkOperatorConstruction|null;west?:DawnWestRoundtripSelectionScope;
+   creekOrchard?:DawnCreekOrchardSelectionScope}>;
 const nativeSelections=new WeakMap<DawnTwoWaterlinesNativeSelection,NativeSelectionMark>();
 /** File-only consume; no exported issuer, alternate callbacks or registration. */
 export function consumeDawnTwoWaterlinesNativeSelection(selection:DawnTwoWaterlinesNativeSelection,
@@ -74,9 +88,13 @@ export function consumeDawnTwoWaterlinesNativeSelection(selection:DawnTwoWaterli
   const mark=nativeSelections.get(selection);
   if(!mark||mark.owner!==owner||mark.choice!==choice||!Object.isFrozen(choice)||!readOriginalDawnTwoWaterlinesOwner(owner))return null;
   nativeSelections.delete(selection);
-  if(mark.west)return mark.operator===null&&isOriginalDawnTwoWaterlinesWestOriginOwner(owner,mark.west.owner)&&
+  if(mark.west)return mark.operator===null&&mark.creekOrchard===undefined&&
+    isOriginalDawnTwoWaterlinesWestOriginOwner(owner,mark.west.owner)&&
     mark.west.current()?mark:null;
-  if(isOriginalDawnTwoWaterlinesWestOriginOwner(owner))return null;
+  if(mark.creekOrchard)return mark.operator===null&&mark.west===undefined&&
+    isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(owner,mark.creekOrchard.owner)&&mark.creekOrchard.current()?mark:null;
+  if(isOriginalDawnTwoWaterlinesWestOriginOwner(owner)||
+     isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(owner))return null;
   return mark.operator===null||currentDawnBookmarkOperatorConstruction(mark.operator)?mark:null;
 }
 const apps=new WeakMap<DawnTwoWaterlinesNativeApplication,Readonly<{
@@ -94,6 +112,12 @@ type Choice=OriginalDawnTwoWaterlinesOwnerChoice&Readonly<{path:string;
   {mode:'create';displayName:string}|{mode:'reopen';installation:string}
 )>;
 type WestActor=ReturnType<typeof prepareDawnWestRoundtripActor>;
+type CreekOrchardActor=ReturnType<typeof prepareDawnCreekOrchardActor>;
+const creekOrchardOriginOps=new WeakMap<DawnTwoWaterlinesNativeApplication,Readonly<{
+  allowsDeparture(b:DawnTwoWaterlinesPhoneBinding,h:object):boolean;
+  retire(b:DawnTwoWaterlinesPhoneBinding,h:object):boolean;
+  capture(actor:CreekOrchardActor,proof:OwnedDirectPlayDrain):boolean;
+}>>();
 const westOriginOps=new WeakMap<DawnTwoWaterlinesNativeApplication,Readonly<{
   allowsDeparture(b:DawnTwoWaterlinesPhoneBinding,h:object):boolean;
   retire(b:DawnTwoWaterlinesPhoneBinding,h:object):boolean;
@@ -118,7 +142,7 @@ const postalActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnPostalAc
 const bookmarkActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnBookmarkAction|null=>
   dawnOwnBookmarkOp(c.op)?{ref:c.ref,attemptEpoch,action:c.op}:null;
 
-function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope):DawnTwoWaterlinesNativeApplication {
+function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope,creekOrchard?:DawnCreekOrchardSelectionScope):DawnTwoWaterlinesNativeApplication {
   const {file,db,raw,world}=selected,f=readDawnTwoWaterlinesFile(file);
   if(!f)throw Error('Cannot compose an unknown private Dawn file');
   const westPair=west&&readOriginalDawnWestRoundtripOwner(west.owner);
@@ -126,7 +150,12 @@ function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope):DawnT
   if(withWest?(!west||!westPair||!selected.westRoundtrip||
       !isOriginalDawnTwoWaterlinesWestOriginOwner(f.owner,west.owner)||!west.current()):!!west)
     throw Error('An actual explicit WEST selection is required for the paired Dawn origin');
-  const withBookmark=f.format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||withWest,
+  const withCreekOrchard=f.format===ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT,
+    trio=creekOrchard&&readOriginalDawnCreekOrchardOwner(creekOrchard.owner);
+  if(withCreekOrchard?(!creekOrchard||!trio||!selected.creekOrchard||!!west||
+      !isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(f.owner,creekOrchard.owner)||!creekOrchard.current()):!!creekOrchard)
+    throw Error('An exact @5 native selection is required for the creek chapter Dawn origin');
+  const withBookmark=f.format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||withWest||withCreekOrchard,
     withPostal=withBookmark||f.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
   const {ownerId,roomId}=f;
   function actualRoom():RoomRuntime {
@@ -145,15 +174,18 @@ function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope):DawnT
     const users=raw.all('SELECT '+profile+' FROM main.users LIMIT 2',[]),u=users[0],
       members=raw.all('SELECT room_id,user_id,role,joined_at,last_seen_at,snapshot_blob FROM main.room_players LIMIT 2',[]),v=members[0],
       equip=raw.all('SELECT user_id,equipment_json,saved_at FROM main.player_equipment_state LIMIT 2',[]),g=equip[0],
-      rooms=raw.all('SELECT id,owner_id,status,world_tick FROM main.rooms '+(withWest?'LIMIT 3':'LIMIT 2'),[]),
-      r=withWest?rooms.find(x=>x.id===roomId):rooms[0];
+      rooms=raw.all('SELECT id,owner_id,status,world_tick FROM main.rooms '+(withCreekOrchard?'LIMIT 4':withWest?'LIMIT 3':'LIMIT 2'),[]),
+      r=withWest||withCreekOrchard?rooms.find(x=>x.id===roomId):rooms[0];
+    if(withCreekOrchard&&(!trio||rooms.length!==3||
+      ![trio.creekRoomId,trio.orchardRoomId].every(id=>rooms.some(x=>x.id===id&&
+        x.owner_id===ownerId&&x.status===RoomStatus.CLOSED&&frame(x.world_tick)))))return null;
     if(withWest&&(!westPair||rooms.length!==2||!rooms.some(x=>x.id===westPair.creekRoomId&&x.owner_id===ownerId&&
        x.status===RoomStatus.CLOSED&&frame(x.world_tick))))return null;
     if(users.length!==1||u?.id!==ownerId||members.length!==1||v?.room_id!==roomId||v.user_id!==ownerId||
        v.role!==RoomRole.OWNER||!whole(v.joined_at)||!whole(v.last_seen_at)||v.last_seen_at<v.joined_at||
        !(v.snapshot_blob instanceof Uint8Array)||v.snapshot_blob.length===0||v.snapshot_blob.length>65536||
        equip.length!==1||g?.user_id!==ownerId||!whole(g.saved_at)||g.equipment_json!=='{"$v":1,"data":{"equipment":[]}}'||
-       rooms.length!==(withWest?2:1)||r?.id!==roomId||r.owner_id!==ownerId||r.status!==RoomStatus.CLOSED||!frame(r.world_tick)||
+       rooms.length!==(withCreekOrchard?3:withWest?2:1)||r?.id!==roomId||r.owner_id!==ownerId||r.status!==RoomStatus.CLOSED||!frame(r.world_tick)||
        u.level!==1||u.exp!==0||!whole(u.hp)||u.hp===0||!whole(u.max_hp)||u.hp>u.max_hp||
        !finite(u.pos_x)||!finite(u.pos_y)||u.pos_z!==0||requireDry&&!dry(u.pos_x,u.pos_y)||!whole(u.dir)||u.dir>3||
        u.state_flag!==0||u.carrying_entity_id!==null||u.held_item_id!==0&&u.held_item_id!==null||
@@ -215,6 +247,7 @@ function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope):DawnT
     if(!selected.resume({mount,terrain:r=>resumeDawnTwoWaterlinesTerrain(r,world,raw),
       incumbent:r=>validateDawnTwoWaterlineIncumbentResume(r,world,raw),
       ...(withWest?{westPlayer:resumeDawnWestRoundtripPlayer}:{}),
+      ...(withCreekOrchard?{coPlayer:resumeDawnCreekOrchardPlayer}:{}),
       player(root){
         const v=readDawnTwoWaterlinesRoot(root,'resume',world,raw,'active'),room=actualRoom(),saved=readProfile();
         if(!v||!saved||saved.image!==v.sections?.player||saved.frame!==v.frame||world.frame!==v.frame||
@@ -606,8 +639,29 @@ function assemble(selected:Selected,west?:DawnWestRoundtripSelectionScope):DawnT
         player:r=>checkpoint(r,'capture'),incumbent:r=>captureDawnTwoWaterlineIncumbent(r,world,raw)});
     },
   });
-  if(!withWest)apps.set(app,Object.freeze({file,room,world}));
-  else westOriginOps.set(app,Object.freeze({
+  if(!withWest&&!withCreekOrchard)apps.set(app,Object.freeze({file,room,world}));
+  if(withCreekOrchard)creekOrchardOriginOps.set(app,Object.freeze({
+    allowsDeparture(b:DawnTwoWaterlinesPhoneBinding,h:object){
+      const active=selected.creekOrchard?.read();
+      return active?.visit===0&&active.region==='dawn'&&native(h,b,'idle')&&
+        !locked()&&unresolved()===null&&waiting===null&&waitTimer===null;
+    },
+    retire(b:DawnTwoWaterlinesPhoneBinding,h:object){
+      const active=selected.creekOrchard?.read();
+      if(active?.visit!==1||active.region!=='creek'||link!==b||handle!==h||!ownsDawnTwoWaterlinesPhoneBinding(b,file)||
+         !b.observedClosed()||!sameWestOriginAbsence()||unresolved()!==null||motionHold||
+         waiting!==null||waitTimer!==null)return false;
+      handle=null;link=null;verified=null;reported=null;seenPhysicalClose=true;return true;
+    },
+    capture(actor:CreekOrchardActor,proof:OwnedDirectPlayDrain){
+      const drained=()=>actor!==null&&link===null&&handle===null&&waiting===null&&waitTimer===null&&
+        transportRetained===null&&!locked()&&ownsDawnCreekOrchardActorTransport(selected,actor,proof);
+      return drained()&&selected.capture({drained,terrain:r=>captureDawnTwoWaterlinesWater(r,world,raw),
+        player:r=>checkpoint(r,'capture'),coPlayer:captureDawnCreekOrchardPlayer,
+        incumbent:r=>captureDawnTwoWaterlineIncumbent(r,world,raw)});
+    },
+  }));
+  if(withWest)westOriginOps.set(app,Object.freeze({
     allowsDeparture(b:DawnTwoWaterlinesPhoneBinding,h:object){
       // A true WEST turn cannot overtake any local journal or office tick.
       return selected.westRoundtrip?.read()?.visit===0&&native(h,b,'idle')&&
@@ -753,6 +807,41 @@ export async function selectDawnWestRoundtripOriginApplication(grant:DawnWestRou
   }catch(e){
     selected?.holdOperatorSelection();
     holdDawnWestRoundtripOperatorConstruction(construction);
+    throw e;
+  }
+}
+
+/** Mount only the Dawn predecessor on the selected new @5 physical file
+ * and only via the actual control C/S. This never selects an @4 pair. */
+export async function selectDawnCreekOrchardOriginApplication(grant:DawnCreekOrchardOperatorSelection){
+  const pending=consumeDawnCreekOrchardOperatorSelection(grant);
+  if(!pending)throw Error('Creek chapter control selection unavailable');
+  const {owner,choice,construction}=pending;
+  let selected:Selected|null=null;
+  const current=()=>currentDawnCreekOrchardOperatorConstruction(construction);
+  try{
+    const original=readOriginalDawnCreekOrchardOwner(owner),
+      originOwner=selectOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(owner);
+    if(!original||!originOwner||!current())throw Error('Selected trio is not current');
+    const head={path:choice.path,format:ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT} as const;
+    const fixed=choice.mode==='create'?Object.freeze({...head,mode:'create',displayName:choice.displayName} as const):
+      Object.freeze({...head,mode:'reopen',installation:choice.previousTerminal.installation} as const);
+    const creekOrchard:DawnCreekOrchardSelectionScope=Object.freeze({owner,current,
+      markTouched:()=>markDawnCreekOrchardOperatorFileTouched(construction),
+      previousTerminal:choice.mode==='reopen'?choice.previousTerminal:null});
+    const ticket=Object.freeze({[nativeSelectionBrand]:true as const});
+    nativeSelections.set(ticket,Object.freeze({owner:originOwner,choice:fixed,operator:null,creekOrchard}));
+    try{
+      if(!current())throw Error('Creek chapter selection became stale before open');
+      selected=await selectOriginalDawnTwoWaterlinesFile(originOwner,fixed,ticket);
+    }finally{nativeSelections.delete(ticket);}
+    if(!current()||!selected.creekOrchard)throw Error('Actual selected trio native file was not proved');
+    const app=assemble(selected,undefined,creekOrchard),ops=creekOrchardOriginOps.get(app);
+    if(!ops||!current())throw Error('The original Dawn predecessor did not mount on @5');
+    return Object.freeze({...pending,selected,app,ops});
+  }catch(e){
+    selected?.holdOperatorSelection();
+    holdDawnCreekOrchardOperatorConstruction(construction);
     throw e;
   }
 }
