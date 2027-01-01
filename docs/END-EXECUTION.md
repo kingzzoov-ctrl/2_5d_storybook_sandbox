@@ -182,6 +182,8 @@
 
 ## END-14
 
+先看[翻页后的物品与提示](WS-12-client-net-wiring.md#翻页后的物品与提示)。906 第 11 项走画布完整绘制，保留原第 9 项对单独查询方法的核对。
+
 1. 先获取认领板上的现有候选。比对[背包分页](../client/src/ui/inventory.ts)、[布局](../client/src/ui/panel_layout.ts)、[画布](../client/src/three/ui_binding.ts)与[命中](../client/src/ui/panel_hit.ts)。确认全局格号使用同一页容量，已分页的数据按页内下标读。勿重复改写已有分页实现。
 2. 在 [906](../tests/WS-FND-906-mobile-bag-panel.test.ts) 对照第二页可见图标、触点返回的全局格号及提示框内容。单独检测硬编码乘数，避免恰好等于现行页容量时漏报。以 [943](../tests/WS-FND-943-panel-pairing.test.ts) 交叉核对转屏前后的首末格。
 3. 校正[急行准备度](../client/src/ui/rush_readiness.ts)注释。未知项不计入已满足数，分母保持全部条件数。保留 [151](../tests/WS-FND-151-party-ui.test.ts) 和 [646](../tests/WS-FND-646-rush-readiness-matrix.test.ts) 行为断言。分别恢复硬编码、重复翻页和错位提示，核实判据能抓到。交候选、合并结果和独立复审证据。
