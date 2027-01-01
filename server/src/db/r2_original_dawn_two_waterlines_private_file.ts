@@ -485,8 +485,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function originatingColdProof(raw:SqlConnection,physical:Physical){
     if(!selecting())return null;
     const saved=coldProof(raw,physical);
-    if(!saved||previous!==null&&(previous.format!==format||previous.edition!==source.edition||
-       previous.worldSaveId!==source.worldSaveId||previous.saveEpoch!==source.saveEpoch||
+    if(!saved||previous!==null&&(previous.format!==format||previous.edition!==selectedOwner.edition||
+       previous.worldSaveId!==selectedOwner.worldSaveId||previous.saveEpoch!==selectedOwner.saveEpoch||
        previous.installation!==installation||previous.physicalDigest!==receiptPhysical(physical)||
        previous.terminalChecksum!==saved.h.checksum||previous.frame!==saved.h.frame||previous.tick!==saved.h.tick)||
        !selecting())return null;
