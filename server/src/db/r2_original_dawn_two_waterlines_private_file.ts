@@ -7,7 +7,7 @@ import { Buffer } from 'node:buffer';
 import { readOriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwner } from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import { openOriginalDawnTwoWaterlinesNativeRoot,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER as waterMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,
-  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,DAWN_POSTAL_STATION_TABLE,
+  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER,DAWN_POSTAL_STATION_TABLE,
   isOriginalDawnTwoWaterlinesPrivateNativeRaw,SqliteDb,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from './driver.sqlite.ts';
 import { checksumOf,createUser,readSchemaSql,readRoomSystemsSql,readWorldPersistenceSql,readRoomRuntimeSql,
   migrateRoomSystems,migrateWorldPersistence,migrateRoomRuntime,AccessMode,RoomStatus,RoomRole,
@@ -20,6 +20,9 @@ import { DAWN_TWO_WATERLINE_JOURNAL_TABLE as journal, DAWN_TWO_WATERLINE_JOURNAL
 import { DAWN_POSTAL_TABLE, DAWN_POSTAL_DDL, DAWN_POSTAL_EMPTY_BODY, dawnPostalExactRequest,
   hasDawnPostalFirstCurtain, parseDawnPostalJournal, type DawnPostalAction, type DawnPostalActionName,
   type DawnPostalJournal } from './r2_dawn_postal_shift_journal.ts';
+import { DAWN_BOOKMARK_TABLE, DAWN_BOOKMARK_DDL, DAWN_BOOKMARK_EMPTY_BODY, dawnBookmarkExactRequest,
+  hasDawnBookmarkPrerequisites, parseDawnBookmarkJournal, type DawnBookmarkAction, type DawnBookmarkActionName,
+  type DawnBookmarkJournal } from './r2_dawn_return_bookmark_journal.ts';
 import type { RoomRuntime } from '../net/room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { DT,TICK_HZ,type DynamicBody } from '../../../shared/types/physics.ts';
@@ -31,11 +34,14 @@ import type { DawnTwoWaterlinesNativeSelection } from '../net/r2_original_dawn_t
 const uuid=(x:unknown):x is string=>typeof x==='string'&&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x)&&x.length===36;
 export const DAWN_TWO_WATERLINES_POSTAL_FORMAT='two-waterlines-postal-v1' as const;
-export type DawnTwoWaterlinesFileFormat='two-waterlines-v1'|typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT;
-export type DawnTwoWaterlinesTurnAction=DawnTwoWaterlineAction|DawnPostalAction;
+export const DAWN_TWO_WATERLINES_BOOKMARK_FORMAT='two-waterlines-postal-bookmark-v1' as const;
+export type DawnTwoWaterlinesExtendedFormat=typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT|typeof DAWN_TWO_WATERLINES_BOOKMARK_FORMAT;
+export type DawnTwoWaterlinesFileFormat='two-waterlines-v1'|DawnTwoWaterlinesExtendedFormat;
+export type DawnTwoWaterlinesTurnAction=DawnTwoWaterlineAction|DawnPostalAction|DawnBookmarkAction;
 export type DawnPostalStations=Readonly<{dispatch:string;relay:string}>;
 const isPostalOp=(op:unknown):op is DawnPostalActionName=>
   op==='choose-postal'||op==='take-postal'||op==='deliver-postal'||op==='return-postal';
+const isBookmarkOp=(op:unknown):op is DawnBookmarkActionName=>op==='read-lamp'||op==='keep-bookmark';
 const driverSelectionBrand:unique symbol=Symbol('Dawn verified one-use physical file construction');
 export type DawnTwoWaterlinesDriverSelection=Readonly<{[driverSelectionBrand]:true}>;
 export type DawnTwoWaterlinesDriverOpenInput=Readonly<{
@@ -63,14 +69,16 @@ type Owner=NonNullable<ReturnType<typeof readOriginalDawnTwoWaterlinesOwner>>;
 type Identity=Readonly<Pick<Owner,'edition'|'ownerId'|'roomId'|'worldSaveId'|'saveEpoch'|'bindingDigest'|'mapVersion'|'visit'>&{
   installation:string;fileScope:string;terrainEpochRef:string;format:DawnTwoWaterlinesFileFormat;
 }>;
-type Choice=Readonly<{path:string;format?:typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT}&
+type Choice=Readonly<{path:string;format?:DawnTwoWaterlinesExtendedFormat}&
   ({mode:'create';displayName:string}|{mode:'reopen';installation:string})>;
 const waterSections=['terrain','player','journal','incumbent'] as const;
 const postalSections=[...waterSections,'postal'] as const;
+const bookmarkSections=[...postalSections,'bookmark'] as const;
 type WaterSection=typeof waterSections[number];
-type Section=typeof postalSections[number];
-export type DawnTwoWaterlinesSections=Readonly<Record<WaterSection,string> & {postal?:string}>;
-const sectionNames=(format:DawnTwoWaterlinesFileFormat)=>format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?postalSections:waterSections;
+type Section=typeof bookmarkSections[number];
+export type DawnTwoWaterlinesSections=Readonly<Record<WaterSection,string> & {postal?:string;bookmark?:string}>;
+const sectionNames=(format:DawnTwoWaterlinesFileFormat)=>format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT?bookmarkSections:
+  format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?postalSections:waterSections;
 export type DawnTwoWaterlinesCut=Readonly<{frame:number;tick:number;image:string;sections:DawnTwoWaterlinesSections}>;
 type Header=Readonly<{state:'installing'|'live'|'terminal';boot:string;frame:number|null;tick:number|null;capsule:string|null;checksum:string|null}>;
 type Actor=Readonly<{body:DynamicBody;bodyRef:string;turnRef:string;attemptEpoch:string;requestRef:string;
@@ -86,6 +94,7 @@ export type DawnTwoWaterlinesRootView=Identity&Readonly<{
   casJournal(expect:string,next:string):boolean;
   readPostalStations():DawnPostalStations|null;
   casPostal(expect:string,next:string):boolean;
+  casBookmark(expect:string,next:string):boolean;
 }>;
 const files=new WeakMap<DawnTwoWaterlinesFile,FileView>();
 const bornWorlds=new WeakMap<WorldSim,DawnTwoWaterlinesFile>();
@@ -116,7 +125,7 @@ const postalStationDDL='CREATE TABLE '+DAWN_POSTAL_STATION_TABLE+' ('+
   ' terrain_epoch TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit=0), x INTEGER NOT NULL, y INTEGER NOT NULL,'+
   ' item_id INTEGER NOT NULL CHECK(item_id=516),'+
   " CHECK((slot=1 AND role='dispatch' AND x=26 AND y=4) OR (slot=2 AND role='relay' AND x=16 AND y=15))) STRICT";
-const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768,postal:512});
+const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768,postal:512,bookmark:512});
 const normalBaselinePragmas=[
   'PRAGMA journal_mode = WAL;', 'PRAGMA synchronous = NORMAL;', 'PRAGMA foreign_keys = ON;',
   'PRAGMA busy_timeout = 5000;', 'PRAGMA temp_store = MEMORY;', 'PRAGMA cache_size = -16000;',
@@ -129,7 +138,7 @@ const sha=(bytes:string)=>createHash('sha256').update(bytes).digest('hex');
 const terminalChecksum=(id:Identity,boot:string,frame:number,tick:number,capsule:string,physical:Readonly<{device:string;inode:string}>)=>
   sha(JSON.stringify([id.edition,id.installation,id.ownerId,id.roomId,id.worldSaveId,id.saveEpoch,id.bindingDigest,id.mapVersion,
     id.visit,physical.device,physical.inode,boot,frame,tick,capsule,
-    ...(id.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?[id.format]:[])]));
+    ...(id.format!=='two-waterlines-v1'?[id.format]:[])]));
 function readCut(frame:number,tick:number,capsule:string,format:DawnTwoWaterlinesFileFormat):DawnTwoWaterlinesCut|null{
   try{
     const sections=sectionNames(format);
@@ -224,9 +233,10 @@ function catalogExact(raw:SqlConnection,expected:ReadonlyMap<string,CatalogRow>)
 // table in the selected format has exactly its isolated one-owner bounds.
 const captureTables=['schema_migrations','users','rooms','room_players','room_chunks','room_chunk_roofs','room_world_state',
   'room_runtime_state','room_systems_state','player_equipment_state','room_events','sqlite_sequence','npcs',incumbent,journal,regional] as const;
-function readImage(raw:SqlConnection,postal:boolean):string|null {
+function readImage(raw:SqlConnection,postal:boolean,bookmark:boolean):string|null {
   try {
-    const tables=postal?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE]:captureTables;
+    const tables=bookmark?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE]:
+      postal?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE]:captureTables;
     const out=tables.map(n=>{
       const rows=raw.all('SELECT * FROM main.'+n+' LIMIT 65',[]);
       if(rows.length>64)throw Error('Private Dawn bounded cold rows refused');
@@ -238,6 +248,11 @@ function readImage(raw:SqlConnection,postal:boolean):string|null {
         if(postal&&n===DAWN_POSTAL_TABLE&&key==='body'){
           if(typeof v!=='string')throw Error('Private Dawn postal body is not a native scalar');
           return [key,'postal-body-sha256',Buffer.byteLength(v,'utf8'),sha(v)];
+        }
+        if(bookmark&&n===DAWN_BOOKMARK_TABLE&&key==='body'){
+          if(typeof v!=='string'||Buffer.from(v,'utf8').toString('utf8')!==v)
+            throw Error('Private Dawn bookmark body is not a native UTF-8 scalar');
+          return [key,'bookmark-body-sha256',Buffer.byteLength(v,'utf8'),sha(v)];
         }
         if(v instanceof Uint8Array)return [key,'blob',Buffer.from(v).toString('base64')];
         if(v===null||typeof v==='string'||typeof v==='number'&&Number.isFinite(v))return [key,'scalar',v];
@@ -271,7 +286,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const choiceCopy=Object.freeze({...choice});
   const clock=Object.freeze({nowMs:()=>Date.now()});
   if(source.edition!==DAWN_TOWN_TWO_WATERLINES_VERSION||
-     (choiceCopy.format!==undefined&&choiceCopy.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)||
+     (choiceCopy.format!==undefined&&choiceCopy.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT&&
+      choiceCopy.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT)||
      (choiceCopy.mode==='create'?typeof choiceCopy.displayName!=='string'||choiceCopy.displayName.length<1||
       choiceCopy.displayName.length>120||choiceCopy.displayName.trim()!==choiceCopy.displayName||
       /[\u0000-\u001f\u007f]/u.test(choiceCopy.displayName)||
@@ -284,8 +300,9 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const pinNativeOwner=RoomRuntime.prototype.pinDawnTwoWaterlinesActor;
   const installation=choiceCopy.mode==='create'?randomUUID():choiceCopy.installation;
   const selectedOwner=source;
-  const format=choiceCopy.format??'two-waterlines-v1',postal=format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
-  const marker=postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:waterMarker;
+  const format=choiceCopy.format??'two-waterlines-v1',bookmark=format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,
+    postal=bookmark||format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
+  const marker=bookmark?R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER:postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:waterMarker;
   const ownerDDL=ownerTableDDL(marker),ownerTable='main.'+marker;
   const getId=(physical:Readonly<{device:string;inode:string}>):Identity=>{
     const fileScope=sha(JSON.stringify([selectedOwner.scope,selectedOwner.bindingDigest,physical.device,physical.inode,installation,
@@ -307,6 +324,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     addExactTable(catalog,DAWN_POSTAL_STATION_TABLE,postalStationDDL);
     addExactTable(catalog,DAWN_POSTAL_TABLE,DAWN_POSTAL_DDL);
   }
+  if(bookmark)addExactTable(catalog,DAWN_BOOKMARK_TABLE,DAWN_BOOKMARK_DDL);
   const preIncumbentCatalog=new Map(catalog);
   addExactTable(catalog,incumbent,incumbentDDL);
   addExactTable(catalog,'npcs',npcDDL);
@@ -333,7 +351,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     return decoded?Object.freeze({body:r.body,decoded}):null;
   }
   function postalStations(raw:SqlConnection,id:Identity):DawnPostalStations|null {
-    if(!postal||id.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)return null;
+    if(!postal||id.format!==format)return null;
     const rows=raw.all('SELECT slot,role,station_ref,world_save,save_epoch,owner_id,installation,terrain_epoch,visit,x,y,item_id '+
       'FROM main.'+DAWN_POSTAL_STATION_TABLE+' ORDER BY slot LIMIT 3',[]);
     const [dispatch,relay]=rows;
@@ -392,6 +410,26 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function postalSection(found:NonNullable<ReturnType<typeof postalBody>>):string{
     return JSON.stringify({stations:found.stations,bodyHash:sha(found.body)});
   }
+  type PostalCut=NonNullable<ReturnType<typeof postalBody>>;
+  function bookmarkBound(decoded:DawnBookmarkJournal,post:PostalCut,id:Identity,frame:number,tick:number):boolean{
+    return hasDawnBookmarkPrerequisites(decoded,post.curtain,post.body,{
+      frame,tick,terrainEpochRef:id.terrainEpochRef,dispatchStationRef:post.stations.dispatch,relayStationRef:post.stations.relay,
+    });
+  }
+  function bookmarkBody(raw:SqlConnection,id:Identity,frame:number,tick:number,post=postalBody(raw,id,frame,tick)){
+    if(!bookmark||id.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||!post)return null;
+    const all=raw.all('SELECT slot,world_save,save_epoch,owner_id,installation,visit,body FROM main.'+DAWN_BOOKMARK_TABLE+' LIMIT 2',[]),r=all[0];
+    if(all.length!==1||!r||r.slot!==1||r.world_save!==id.worldSaveId||r.save_epoch!==id.saveEpoch||
+       r.owner_id!==id.ownerId||r.installation!==id.installation||r.visit!==0||typeof r.body!=='string'||
+       Buffer.from(r.body,'utf8').toString('utf8')!==r.body)return null;
+    const decoded=parseDawnBookmarkJournal(r.body);
+    return decoded&&bookmarkBound(decoded,post,id,frame,tick)?Object.freeze({body:r.body,decoded,post}):null;
+  }
+  const samePostalCut=(a:PostalCut,b:PostalCut)=>a.body===b.body&&a.curtain===b.curtain&&
+    a.stations.dispatch===b.stations.dispatch&&a.stations.relay===b.stations.relay;
+  function bookmarkSection(found:NonNullable<ReturnType<typeof bookmarkBody>>):string{
+    return JSON.stringify({bytes:Buffer.byteLength(found.body,'utf8'),bodyHash:sha(found.body)});
+  }
   function exactRows(raw:SqlConnection,id:Identity,frame:number|null,preIncumbent=false) {
     if(!catalogExact(raw,catalog)&&(!preIncumbent||!catalogExact(raw,preIncumbentCatalog)))return false;
     if(postal&&!postalStations(raw,id))return false;
@@ -421,8 +459,12 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       if(postal){
         const p=postalBody(raw,id,cut.frame,cut.tick);
         if(!p||p.curtain!==j.body||p.decoded.pending!==null||postalSection(p)!==cut.sections.postal)return null;
+        if(bookmark){
+          const b=bookmarkBody(raw,id,cut.frame,cut.tick,p);
+          if(!b||b.decoded.pending!==null||bookmarkSection(b)!==cut.sections.bookmark)return null;
+        }
       }
-      return readImage(raw,postal)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut}):null;
+      return readImage(raw,postal,bookmark)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut}):null;
     }catch{return null;}
   }
   const driverChoice:DawnTwoWaterlinesDriverOpenInput=Object.freeze({path:choiceCopy.path,mode:choiceCopy.mode,owner,installation,format,
@@ -501,7 +543,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     };
     let casUsed=false;
     const casJournal=(expected:string,next:string)=>{
-      if(use!=='turn'||p!=='active'||!actor||isPostalOp(actor.action)||!journalGate||!permit())return false;
+      if(use!=='turn'||p!=='active'||!actor||isPostalOp(actor.action)||isBookmarkOp(actor.action)||!journalGate||!permit())return false;
       if(casUsed){journalGate.noteRejectedRepeat();return false;}
       if(expected!==journalGate.before)return false;
       // This lexical capability is consumed before any native call.
@@ -518,6 +560,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       const postBefore=postal?postalBody(raw,id,frame,tick):null;
       if(postal&&(!postBefore||postBefore.curtain!==expected||
           postBefore.decoded.events.length!==0||postBefore.decoded.pending!==null))return false;
+      const bookmarkBefore=bookmark&&postBefore?bookmarkBody(raw,id,frame,tick,postBefore):null;
+      if(bookmark&&bookmarkBefore?.body!==DAWN_BOOKMARK_EMPTY_BODY)return false;
       if(journalGate.stage==='prepare-live'?
         before.decoded.pending!==null||!after.pending||!dawnTwoWaterlineExactRequest(after.pending,actual):
         !before.decoded.pending||!dawnTwoWaterlineExactRequest(before.decoded.pending,actual)||after.pending!==null)return false;
@@ -530,6 +574,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         const postAfter=postalBody(raw,id,frame,tick);
         if(!postAfter||postAfter.curtain!==next||postAfter.body!==postBefore.body||
            postAfter.stations.dispatch!==postBefore.stations.dispatch||postAfter.stations.relay!==postBefore.stations.relay||!permit())return false;
+        if(bookmark&&bookmarkBody(raw,id,frame,tick,postAfter)?.body!==bookmarkBefore?.body)return false;
       }
       journalGate.noteCommitted(next);
       return true;
@@ -551,6 +596,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       const actual:DawnPostalAction={ref:actor.requestRef,attemptEpoch:actor.attemptEpoch,action:actor.action};
       const before=postalBody(raw,id,frame,tick),after=parseDawnPostalJournal(next);
       if(!before||before.body!==expected||!after||!postalBound(after,before.curtain,before.stations,id,frame,tick))return false;
+      const bookmarkBefore=bookmark?bookmarkBody(raw,id,frame,tick,before):null;
+      if(bookmark&&bookmarkBefore?.body!==DAWN_BOOKMARK_EMPTY_BODY)return false;
       const append=journalGate.stage==='append-live',intent=append?before.decoded.pending:after.pending;
       if(!intent||!dawnPostalExactRequest(intent,actual)||(append?after.pending!==null:before.decoded.pending!==null)||
          intent.frame!==frame||intent.tick!==tick||intent.turnRef!==actor.turnRef||
@@ -560,11 +607,32 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       const actualAfter=postalBody(raw,id,frame,tick);
       if(!actualAfter||actualAfter.body!==next||actualAfter.curtain!==before.curtain||
          actualAfter.stations.dispatch!==before.stations.dispatch||actualAfter.stations.relay!==before.stations.relay||!permit())return false;
+      if(bookmark&&bookmarkBody(raw,id,frame,tick,actualAfter)?.body!==bookmarkBefore?.body)return false;
+      journalGate.noteCommitted(next);
+      return true;
+    };
+    const casBookmark=(expected:string,next:string)=>{
+      if(!bookmark||use!=='turn'||p!=='active'||!actor||!isBookmarkOp(actor.action)||!journalGate||
+         roots.get(root)?.current!==permit||!permit())return false;
+      if(casUsed){journalGate.noteRejectedRepeat();return false;}
+      if(expected!==journalGate.before)return false;
+      casUsed=true;
+      const actual:DawnBookmarkAction={ref:actor.requestRef,attemptEpoch:actor.attemptEpoch,action:actor.action};
+      const before=bookmarkBody(raw,id,frame,tick),after=parseDawnBookmarkJournal(next);
+      if(!before||before.body!==expected||!after||!bookmarkBound(after,before.post,id,frame,tick))return false;
+      const append=journalGate.stage==='append-live',intent=append?before.decoded.pending:after.pending;
+      if(!intent||!dawnBookmarkExactRequest(intent,actual)||(append?after.pending!==null:before.decoded.pending!==null)||
+         intent.frame!==frame||intent.tick!==tick||intent.turnRef!==actor.turnRef||
+         intent.bodyRef!==actor.bodyRef||intent.terrainEpochRef!==id.terrainEpochRef)return false;
+      casObserved=true;
+      if(!native.casBookmark(expected,next,actual))return false;
+      const actualAfter=bookmarkBody(raw,id,frame,tick);
+      if(!actualAfter||actualAfter.body!==next||!samePostalCut(actualAfter.post,before.post)||!permit())return false;
       journalGate.noteCommitted(next);
       return true;
     };
     const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,
-      pinCurrentOwnerMember,casJournal,readPostalStations,casPostal});
+      pinCurrentOwnerMember,casJournal,readPostalStations,casPostal,casBookmark});
     roots.set(root,Object.freeze({use,view,current:permit}));
     try{return run(root);}finally{roots.delete(root);}
   }
@@ -594,7 +662,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
            readBack.ledger.total!==0||readBack.ledger.counts.size!==0)throw Error('Fresh private Dawn exact empty owner ledger was not stored');
         if(!migrateRoomSystems(db,now).applied||!migrateWorldPersistence(db,now).applied||!migrateRoomRuntime(db,now).applied)
           throw Error('Private Dawn true original native schema not written');
-        const declarations=postal?[regionalDDL,ownerDDL,journalDDL,postalStationDDL,DAWN_POSTAL_DDL]:[regionalDDL,ownerDDL,journalDDL];
+        const declarations=[regionalDDL,ownerDDL,journalDDL,
+          ...(postal?[postalStationDDL,DAWN_POSTAL_DDL]:[]),...(bookmark?[DAWN_BOOKMARK_DDL]:[])];
         for(const sql of declarations)raw.exec(sql.replace('CREATE TABLE ','CREATE TABLE main.'));
         if(raw.run('INSERT INTO main.'+regional+' VALUES(1,?)',[id.edition]).changes!==1||
            raw.run('INSERT INTO '+ownerTable+" VALUES(1,?,?,?,?,?,?,?,?,?,?,?,'installing',?,NULL,NULL,NULL,NULL)",
@@ -616,6 +685,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           if(!p||p.body!==DAWN_POSTAL_EMPTY_BODY||p.stations.dispatch!==dispatch||p.stations.relay!==relay)
             throw Error('Private Dawn installed postal slots did not read back');
         }
+        if(bookmark&&(raw.run('INSERT INTO main.'+DAWN_BOOKMARK_TABLE+' VALUES(1,?,?,?,?,0,?)',
+          [id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,DAWN_BOOKMARK_EMPTY_BODY]).changes!==1||
+          bookmarkBody(raw,id,0,0)?.body!==DAWN_BOOKMARK_EMPTY_BODY))
+          throw Error('Private Dawn exact empty bookmark installation failed');
         room=buildRoom();
         if(raw.run('UPDATE main.rooms SET status=? WHERE id=? AND owner_id=? AND status=?',
             [RoomStatus.CLOSED,id.roomId,id.ownerId,RoomStatus.OPEN]).changes!==1||!matches(installing,'active'))
@@ -625,9 +698,11 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           const terrain=opt.terrain(r),resident=opt.incumbent(r);
           if(!terrain||!resident||!readDawnTwoWaterlinesRoot(r,'install',world,raw))throw Error('Private Dawn physical starting roots failed');
           const p=postal?postalBody(raw,id,0,0):null;
-          if(postal&&(!p||p.body!==DAWN_POSTAL_EMPTY_BODY))throw Error('Private Dawn initial postal section unavailable');
+         if(postal&&(!p||p.body!==DAWN_POSTAL_EMPTY_BODY))throw Error('Private Dawn initial postal section unavailable');
+          const b=bookmark&&p?bookmarkBody(raw,id,0,0,p):null;
+          if(bookmark&&b?.body!==DAWN_BOOKMARK_EMPTY_BODY)throw Error('Private Dawn initial bookmark section unavailable');
           return Object.freeze({terrain,incumbent:resident,player:'unadmitted',journal:emptyJournal,
-            ...(p?{postal:postalSection(p)}:{})});
+            ...(p?{postal:postalSection(p)}:{}),...(b?{bookmark:bookmarkSection(b)}:{})});
         },null);
         if(!swap(installing,live))throw Error('Private Dawn live stamp not positively written');
       });
@@ -652,9 +727,9 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         const ok=scope('resume','active',before,r=>opt.terrain(r)&&opt.incumbent(r)&&opt.player(r)&&
           readDawnTwoWaterlinesRoot(r,'resume',world,raw)!==null,cut.sections,null,undefined,cut.frame);
         if(!ok||world.frame!==cut.frame||room?.state.meta.tick!==cut.tick||room.members.size!==1||world.playerCount!==1||
-           readImage(raw,postal)!==cut.image||!swap(before,live))throw Error('Private Dawn exact cold cut restore unconfirmed');
+           readImage(raw,postal,bookmark)!==cut.image||!swap(before,live))throw Error('Private Dawn exact cold cut restore unconfirmed');
       });
-      if(!matches(live,'idle')||readImage(raw,postal)!==cut.image)throw Error('Private Dawn cold commit did not retain exact verified rows');
+      if(!matches(live,'idle')||readImage(raw,postal,bookmark)!==cut.image)throw Error('Private Dawn cold commit did not retain exact verified rows');
       installed=cut.sections;h=live;
       if(!finishMount(opt.mount))throw Error('Private Dawn cold incumbent postcommit mount unconfirmed');
       return true;
@@ -689,6 +764,14 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         link.current(p)&&readDawnTwoWaterlinesAttempt(file,handle,attempt,p)===decoded;
       return runPostalTurn(action,{ref:command.ref,attemptEpoch:decoded.attemptEpoch,action:command.op},sameAttempt,work);
     }
+    if(isBookmarkOp(command.op)){
+      if(!bookmark)return unconfirmed;
+      const action=Object.freeze({body:member.body,bodyRef:member.bodyRef,turnRef:randomUUID(),
+        attemptEpoch:decoded.attemptEpoch,requestRef:command.ref,action:command.op});
+      const sameAttempt=(p:Phase)=>current(p)&&member.current()&&ownsDawnTwoWaterlinesPhoneBinding(link,file)&&
+        link.current(p)&&readDawnTwoWaterlinesAttempt(file,handle,attempt,p)===decoded;
+      return runBookmarkTurn(action,{ref:command.ref,attemptEpoch:decoded.attemptEpoch,action:command.op},sameAttempt,work);
+    }
     const action=Object.freeze({body:member.body,bodyRef:member.bodyRef,turnRef:randomUUID(),attemptEpoch:decoded.attemptEpoch,
       requestRef:command.ref,action:command.op,...(command.op==='report-at-office'?{aWet:command.aWet,bWet:command.bWet}:{})});
     const attempted:DawnTwoWaterlineAction=command.op==='report-at-office'?
@@ -703,7 +786,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           const exact=()=>current(p)&&member.current()&&ownsDawnTwoWaterlinesPhoneBinding(link,file)&&link.current(p)&&
             !!readDawnTwoWaterlinesAttempt(file,handle,attempt,p);
           const before=journalBody(raw,id),changes=raw.get('SELECT total_changes() AS n',[])?.n;
-          if(!before||!hasDawnTwoWaterlineJournalFrameBound(before.decoded,world.frame,world.frame)||!whole(changes)||!exact())
+          if(!before||!hasDawnTwoWaterlineJournalFrameBound(before.decoded,world.frame,world.frame)||!whole(changes)||!exact()||
+             bookmark&&bookmarkBody(raw,id,world.frame,world.frame)?.body!==DAWN_BOOKMARK_EMPTY_BODY)
             throw Error('Private Dawn native before-image missing');
           const previous=stage==='prepare-live'?null:stage==='confirm-append'?appendedBody:preparedBody;
           if(stage!=='prepare-live'&&before.body!==previous)throw Error('Private Dawn missing exact earlier durable stage');
@@ -714,6 +798,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           const ok=scope('turn',p,live,r=>work(stage,r)&&readDawnTwoWaterlinesRoot(r,'turn',world,raw)!==null,
             null,action,exact,undefined,guard);
           const after=journalBody(raw,id),afterChanges=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(bookmark&&bookmarkBody(raw,id,world.frame,world.frame)?.body!==DAWN_BOOKMARK_EMPTY_BODY)
+            throw Error('Private Dawn bookmark before-image changed during first curtain');
           if(!ok&&stage==='prepare-live'&&!casObserved&&before.decoded.pending===null&&
              after?.body===before.body&&afterChanges===changes&&exact())return false;
           if(!ok||!after||!hasDawnTwoWaterlineJournalFrameBound(after.decoded,world.frame,world.frame)||!exact()||actualCas.repeat)
@@ -756,7 +842,9 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         const apply=()=>{
           const exact=()=>world.frame===frame&&exactAt(p);
           const before=postalBody(raw,id,frame,frame),changes=raw.get('SELECT total_changes() AS n',[])?.n;
-          if(!before||!stable(before)||!whole(changes)||!exact())throw Error('Private Dawn native postal before-image missing');
+          if(!before||!stable(before)||!whole(changes)||!exact()||
+             bookmark&&bookmarkBody(raw,id,frame,frame,before)?.body!==DAWN_BOOKMARK_EMPTY_BODY)
+            throw Error('Private Dawn native postal before-image missing');
           pinned??=before;
           const earlier=stage==='confirm-append'?appendedBody:preparedBody;
           if(stage!=='prepare-live'&&before.body!==earlier)throw Error('Private Dawn preceding postal durability unknown');
@@ -767,6 +855,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           const ok=scope('turn',p,live,r=>work(stage,r)&&readDawnTwoWaterlinesRoot(r,'turn',world,raw)!==null,
             null,actor,exact,undefined,guard);
           const after=postalBody(raw,id,frame,frame),afterChanges=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(bookmark&&(!after||bookmarkBody(raw,id,frame,frame,after)?.body!==DAWN_BOOKMARK_EMPTY_BODY))
+            throw Error('Private Dawn bookmark before-image changed during postal turn');
           if(!ok&&stage==='prepare-live'&&!casObserved&&before.decoded.pending===null&&after&&after.body===before.body&&
              stable(after)&&afterChanges===changes&&exact())return false;
           if(!ok||!after||!stable(after)||!exact()||actualCas.repeat)throw Error('Private Dawn postal stage not confirmed');
@@ -789,6 +879,56 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         };
         const ok=p==='active'?native.run('turn',apply):apply();
         if(!ok){if(!current('idle')||casObserved)throw Error('Private Dawn postal refusal has uncertain readback');return notRun;}
+      }
+      return Object.freeze({status:'committed'} as const);
+    }catch{if(nativePhase('idle')&&matches(live,'idle'))retained=Object.freeze(attempted);else held=true;return unconfirmed;}
+    finally{working=false;casObserved=false;}
+  }
+  function runBookmarkTurn(actor:Actor,attempted:DawnBookmarkAction,exactAt:(p:Phase)=>boolean,
+      work:(stage:typeof stages[number],root:DawnTwoWaterlinesRoot)=>boolean){
+    const frame=world.frame;
+    working=true;casObserved=false;
+    let preparedBody:string|null=null,appendedBody:string|null=null,pinned:PostalCut|null=null;
+    const stable=(b:NonNullable<ReturnType<typeof bookmarkBody>>)=>pinned===null||samePostalCut(b.post,pinned);
+    try{
+      for(const stage of stages){
+        const p=stage.endsWith('live')?'active':'idle';
+        const apply=()=>{
+          const exact=()=>world.frame===frame&&exactAt(p);
+          const before=bookmarkBody(raw,id,frame,frame),changes=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(!before||!stable(before)||!whole(changes)||!exact())throw Error('Private Dawn native bookmark before-image missing');
+          pinned??=before.post;
+          const earlier=stage==='confirm-append'?appendedBody:preparedBody;
+          if(stage!=='prepare-live'&&before.body!==earlier)throw Error('Private Dawn preceding bookmark durability unknown');
+          const actualCas:{body:string|null;repeat:boolean}={body:null,repeat:false};
+          const guard:JournalCasGate|undefined=stage==='prepare-live'||stage==='append-live'?
+            Object.freeze({stage,before:before.body,noteCommitted(body:string){actualCas.body=body;},
+              noteRejectedRepeat(){actualCas.repeat=true;}}):undefined;
+          const ok=scope('turn',p,live,r=>work(stage,r)&&readDawnTwoWaterlinesRoot(r,'turn',world,raw)!==null,
+            null,actor,exact,undefined,guard);
+          const after=bookmarkBody(raw,id,frame,frame),afterChanges=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(!ok&&stage==='prepare-live'&&!casObserved&&before.decoded.pending===null&&after&&after.body===before.body&&
+             stable(after)&&afterChanges===changes&&exact())return false;
+          if(!ok||!after||!stable(after)||!exact()||actualCas.repeat)throw Error('Private Dawn bookmark stage not confirmed');
+          if(p==='active'){
+            if(actualCas.body===null||after.body!==actualCas.body||afterChanges!==changes+1)
+              throw Error('Private Dawn bookmark stage lacked its exact single CAS');
+            if(stage==='prepare-live'){
+              if(!after.decoded.pending||!dawnBookmarkExactRequest(after.decoded.pending,attempted))
+                throw Error('Private Dawn bookmark intent is not exact');
+              preparedBody=after.body;
+            }else{
+              const event=attempted.action==='read-lamp'?after.decoded.lamp:after.decoded.bookmark;
+              if(after.decoded.pending!==null||!event||!dawnBookmarkExactRequest(event,attempted))
+                throw Error('Private Dawn bookmark commit receipt is not exact');
+              appendedBody=after.body;
+            }
+          }else if(after.body!==before.body||afterChanges!==changes)
+            throw Error('Private Dawn idle bookmark readback wrote state');
+          return true;
+        };
+        const ok=p==='active'?native.run('turn',apply):apply();
+        if(!ok){if(!current('idle')||casObserved)throw Error('Private Dawn bookmark refusal has uncertain readback');return notRun;}
       }
       return Object.freeze({status:'committed'} as const);
     }catch{if(nativePhase('idle')&&matches(live,'idle'))retained=Object.freeze(attempted);else held=true;return unconfirmed;}
@@ -818,9 +958,12 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
              !readDawnTwoWaterlinesRoot(root,'capture',world,raw))throw Error('Private Dawn true cold sections unconfirmed');
           const p=postal?postalBody(raw,id,frame,frame):null;
           if(postal&&(!p||p.curtain!==j.body||p.decoded.pending!==null))throw Error('Private Dawn postal terminal proof missing');
-          return Object.freeze({terrain,player,incumbent:resident,journal:j.body,...(p?{postal:postalSection(p)}:{})});
+          const b=bookmark&&p?bookmarkBody(raw,id,frame,frame,p):null;
+          if(bookmark&&(!b||b.decoded.pending!==null))throw Error('Private Dawn bookmark terminal proof missing');
+          return Object.freeze({terrain,player,incumbent:resident,journal:j.body,
+            ...(p?{postal:postalSection(p)}:{}),...(b?{bookmark:bookmarkSection(b)}:{})});
         },installed,null,()=>member.current()&&opt.drained());
-        const image=readImage(raw,postal),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected},format);
+        const image=readImage(raw,postal,bookmark),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected},format);
         if(image===null||capsule===null)throw Error('Private Dawn stable native terminal image unconfirmed');
         const next:Header=Object.freeze({state:'terminal',boot,frame,tick:frame,capsule,
           checksum:terminalChecksum(id,boot,frame,frame,capsule,physical)});

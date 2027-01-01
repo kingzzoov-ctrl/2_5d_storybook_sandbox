@@ -2,11 +2,15 @@
  * account selector, gameplay authority, or a default connection. The selected
  * HTTPS composition must install the real server credential and this mount. */
 import {
-  DAWN_OWN_POSTAL_FORMAT,DAWN_OWN_POSTAL_INPUT,DAWN_OWN_WATER_INPUT,dawnOwnWaterActor,dawnOwnWaterRef,dawnOwnWaterScope,
+  DAWN_OWN_BOOKMARK_FORMAT,DAWN_OWN_BOOKMARK_INPUT,DAWN_OWN_POSTAL_FORMAT,DAWN_OWN_POSTAL_INPUT,DAWN_OWN_WATER_INPUT,
+  dawnOwnWaterActor,dawnOwnWaterRef,dawnOwnWaterScope,dawnOwnBookmarkOp,dawnOwnBookmarkSingleCommit,
   dawnOwnPostalOp,dawnOwnPostalSingleCommit,dawnOwnWaterReceiptMatches,dawnOwnWaterSingleCommit,
-  equalDawnOwnSelectedCommand,equalDawnOwnSelectedProgress,equalDawnOwnPostalProgress,isDawnOwnPostalCommand,
+  equalDawnOwnBookmarkProgress,equalDawnOwnSelectedCommand,equalDawnOwnSelectedProgress,equalDawnOwnPostalProgress,
+  isDawnOwnBookmarkCommand,isDawnOwnPostalCommand,
+  readDawnOwnBookmarkInput,readDawnOwnBookmarkOutput,readDawnOwnBookmarkCommand,
   readDawnOwnPostalInput,readDawnOwnPostalOutput,readDawnOwnSelectedCommand,
   readDawnOwnWaterInput,readDawnOwnWaterCommand,readDawnOwnWaterOutput,
+  type DawnOwnBookmarkOp,type DawnOwnBookmarkReceipt,type DawnOwnBookmarkView,
   type DawnOwnPostalOp,type DawnOwnPostalReceipt,type DawnOwnSelectedAttempt,type DawnOwnSelectedCommand,
   type DawnOwnSelectedOffer,type DawnOwnSelectedView,type DawnOwnWaterDirection,type DawnOwnWaterReading,
 } from '../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
@@ -23,27 +27,34 @@ type Pending=Readonly<{seq:number;ask:Ask;before:DawnOwnSelectedView}>;
 const route=/^\/r2\/dawn-two-waterlines\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/;
 const sameAttempt=(a:DawnOwnSelectedAttempt,b:DawnOwnSelectedAttempt)=>
   a.attemptEpoch===b.attemptEpoch&&equalDawnOwnSelectedCommand(a.command,b.command);
-const stored=(x:unknown,postal:boolean):Saved|null=>{
+const sameLocalBookmark=(a:DawnOwnSelectedView,b:DawnOwnSelectedView)=>
+  'returnBookmark' in a?'returnBookmark' in b&&equalDawnOwnBookmarkProgress(a.returnBookmark,b.returnBookmark):
+    !('returnBookmark' in b);
+type Format=typeof DAWN_OWN_POSTAL_FORMAT|typeof DAWN_OWN_BOOKMARK_FORMAT;
+const stored=(x:unknown,format:Format|undefined):Saved|null=>{
   if(!x||typeof x!=='object'||Object.getPrototypeOf(x)!==Object.prototype)return null;
   const o=x as Record<string,unknown>,ks=['scope','actor','command','attemptEpoch'];
   if(Object.keys(o).length!==ks.length||!ks.every(k=>Object.hasOwn(o,k))||
      !dawnOwnWaterScope(o.scope)||!dawnOwnWaterActor(o.actor)||!dawnOwnWaterRef(o.attemptEpoch))return null;
-  const command=postal?readDawnOwnSelectedCommand(o.command):readDawnOwnWaterCommand(o.command);
+  const command=format===DAWN_OWN_BOOKMARK_FORMAT?readDawnOwnBookmarkCommand(o.command):
+    format===DAWN_OWN_POSTAL_FORMAT?readDawnOwnSelectedCommand(o.command):readDawnOwnWaterCommand(o.command);
   return command?Object.freeze({scope:o.scope,actor:o.actor,command,attemptEpoch:o.attemptEpoch}):null;
 };
 
 /** One explicit server-served selected page. No global mounting, generic
  * reconnect registry, or transmitted client identity or pose. */
-export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string,format?:typeof DAWN_OWN_POSTAL_FORMAT):()=>void{
+export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string,format?:Format):()=>void{
   const page=window.location;
   if(!route.test(page.pathname)||page.protocol!=='https:'||path!==page.pathname+'/socket'||page.search||page.hash||
-     (format!==undefined&&format!==DAWN_OWN_POSTAL_FORMAT))throw Error('Selected own Dawn page required');
-  const postal=format===DAWN_OWN_POSTAL_FORMAT;
-  const input=postal?DAWN_OWN_POSTAL_INPUT:DAWN_OWN_WATER_INPUT;
-  const readInput=postal?readDawnOwnPostalInput:readDawnOwnWaterInput;
-  const readOutput=postal?readDawnOwnPostalOutput:readDawnOwnWaterOutput;
+     (format!==undefined&&format!==DAWN_OWN_POSTAL_FORMAT&&format!==DAWN_OWN_BOOKMARK_FORMAT))
+    throw Error('Selected own Dawn page required');
+  const postal=format!==undefined,bookmark=format===DAWN_OWN_BOOKMARK_FORMAT;
+  const input=bookmark?DAWN_OWN_BOOKMARK_INPUT:postal?DAWN_OWN_POSTAL_INPUT:DAWN_OWN_WATER_INPUT;
+  const readInput=bookmark?readDawnOwnBookmarkInput:postal?readDawnOwnPostalInput:readDawnOwnWaterInput;
+  const readOutput=bookmark?readDawnOwnBookmarkOutput:postal?readDawnOwnPostalOutput:readDawnOwnWaterOutput;
+  const readCommand=bookmark?readDawnOwnBookmarkCommand:postal?readDawnOwnSelectedCommand:readDawnOwnWaterCommand;
   const url=new URL(path,page.origin);url.protocol='wss:';
-  const cache=(scope:string)=>'r2-own-dawn-two-waterlines-pending@'+(postal?'2:':'1:')+page.pathname+':'+scope;
+  const cache=(scope:string)=>'r2-own-dawn-two-waterlines-pending@'+(bookmark?'3:':postal?'2:':'1:')+page.pathname+':'+scope;
   // Only exact already-positive original requests from this page, never
   // authority and never an alternative to the selected native read.
   const postalChecks=new Map<string,PostalLookup>();
@@ -74,7 +85,7 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
     saved=null;cacheBad=false;
     try{
       const raw=sessionStorage.getItem(cache(b.scope));if(raw===null)return;
-      const s=stored(JSON.parse(raw),postal);
+      const s=stored(JSON.parse(raw),format);
       if(!s||s.scope!==b.scope||s.actor!==b.actor){cacheBad=true;return;}
       saved=s;
     }catch{cacheBad=true;}
@@ -91,7 +102,7 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
   function forget(s:Saved):boolean{
     try{
       const k=cache(s.scope),raw=sessionStorage.getItem(k);
-      const got=raw===null?null:stored(JSON.parse(raw),postal);
+      const got=raw===null?null:stored(JSON.parse(raw),format);
       if(!got||got.scope!==s.scope||got.actor!==s.actor||!sameAttempt(s,got))return false;
       sessionStorage.removeItem(k);
       if(sessionStorage.getItem(k)!==null)return false;
@@ -116,6 +127,14 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
     'choose-postal':'在原公所亲选邮班','take-postal':'在原邮站领本人原封笺',
     'deliver-postal':'交同一封笺给原外圈站方','return-postal':'退未交原封笺给原邮站',
   });
+  const bookmarkLabel:Readonly<Record<DawnOwnBookmarkOp,string>>=Object.freeze({
+    'read-lamp':'亲核原归灯地标','keep-bookmark':'在原西门牌自记本地书签',
+  });
+  function checkKnownBookmark(v:DawnOwnBookmarkView,r:DawnOwnBookmarkReceipt){
+    if(!allowed(v)||(r.action==='read-lamp'?v.returnBookmark.lamp:v.returnBookmark.bookmark)!==r)return;
+    banner='只查这一笔原号，不重新执行。';
+    send({kind:'check',command:{op:r.action,ref:r.ref},attemptEpoch:r.attemptEpoch});
+  }
   function rememberPostal(r:DawnOwnPostalReceipt){
     const b=bound;
     if(!b)return;
@@ -136,7 +155,8 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
   function render(){
     if(disposed)return;
     const panel=document.createElement('section'),v=current();
-    const title=document.createElement('h1');title.textContent='晨曦镇 · 两条水线'+(postal?'与原邮班':'');panel.append(title);
+    const title=document.createElement('h1');title.textContent='晨曦镇 · 两条水线'+
+      (bookmark?'、原邮班与西门书签':postal?'与原邮班':'');panel.append(title);
     paragraph(banner,panel);
     panel.append(btn('连接本人晨曦档',connect,socket===null));
     if(!v){clearWaitPoll();root.replaceChildren(panel);return;}
@@ -172,6 +192,17 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
         panel.append(group);
       }
     }
+    if('returnBookmark' in v&&v.postal.firstShiftComplete){
+      if(hold||cacheBad)paragraph('原归灯与西门书签原号待核，不会重做。',panel);
+      else{
+        const {lamp,bookmark:kept}=v.returnBookmark;
+        if(kept)paragraph('本人折页已记，尚未离镇。',panel);
+        else if(lamp)paragraph('已亲核原归灯地标；可到原西门牌脚位（4,12）自记本地书签，尚未离镇。',panel);
+        else paragraph('请到原归灯脚位（25,16）亲核地标；这里只记本人到场，不判定灯是否点亮。',panel);
+        if(lamp)panel.append(btn('只查本人原归灯读据',()=>checkKnownBookmark(v,lamp),enable));
+        if(kept)panel.append(btn('只查本人原西门书签',()=>checkKnownBookmark(v,kept),enable));
+      }
+    }
     if(v.officeWait==='available'){
       paragraph('两条读据已齐，可在原公所等候核实当值。现任本人到场确认前不受理。',panel);
       panel.append(btn('在原公所等候',()=>{if(allowed(v)&&v.officeWait==='available')send({kind:'wait-office'});},enable));
@@ -187,7 +218,8 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
     panel.append(btn('核当前脚位与本人账',()=>{if(current()===v)send({kind:'view'});},pending===null));
     for(const o of v.offers){
       if(o.op!=='report-at-office'){
-        const label=dawnOwnPostalOp(o.op)?postalLabel[o.op]:o.op==='read-a'?'亲读 A 槽':'亲读 B 槽';
+        const label=dawnOwnBookmarkOp(o.op)?bookmarkLabel[o.op]:dawnOwnPostalOp(o.op)?postalLabel[o.op]:
+          o.op==='read-a'?'亲读 A 槽':'亲读 B 槽';
         panel.append(btn(label,()=>act(v,o),enable));
         continue;
       }
@@ -233,7 +265,7 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
     if(!b||!allowed(v)||!v.offers.some(shown=>shown===o)||(o.op==='report-at-office')!==(answer!==undefined))return;
     let command:DawnOwnSelectedCommand|null=null;
     try{const raw={op:o.op,ref:globalThis.crypto.randomUUID(),...answer};
-      command=postal?readDawnOwnSelectedCommand(raw):readDawnOwnWaterCommand(raw);}
+      command=readCommand(raw);}
     catch{/* Failed to generate an actual original reference. */}
     if(!command){banner='未生成原号，本次未发送。';render();return;}
     const attempt=Object.freeze({scope:b.scope,actor:b.actor,command,attemptEpoch:b.epoch});
@@ -292,8 +324,16 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
         if(!v||v.held){bad();return;}
         if(m.outcome==='not-run'){
           if(!equalDawnOwnSelectedProgress(prior,v)){bad();return;}
+        }else if(isDawnOwnBookmarkCommand(c)){
+          if(!('returnBookmark' in prior)||!('returnBookmark' in v)||!('bookmarkReceipt' in m)||!m.bookmarkReceipt){
+            bad();return;
+          }
+          const accepted=dawnOwnBookmarkSingleCommit(prior,v,c,epoch,m.bookmarkReceipt);
+          if(q.ask.kind==='act'?m.outcome!=='committed'||!accepted:
+             m.outcome!=='historical'||!(accepted||equalDawnOwnSelectedProgress(prior,v))){bad();return;}
         }else if(isDawnOwnPostalCommand(c)){
-          if(!('postal' in prior)||!('postal' in v)||!('postalReceipt' in m)||!m.postalReceipt){bad();return;}
+          if(!('postal' in prior)||!('postal' in v)||!('postalReceipt' in m)||!m.postalReceipt||
+             !sameLocalBookmark(prior,v)){bad();return;}
           const accepted=dawnOwnPostalSingleCommit(prior,v,c,epoch,m.postalReceipt);
           if(q.ask.kind==='act'?m.outcome!=='committed'||!accepted:
              m.outcome!=='historical'||!(accepted||equalDawnOwnSelectedProgress(prior,v))){bad();return;}
@@ -301,7 +341,7 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
         }else{
           // On the extended page the unchanged first-curtain action cannot
           // alter a parallel postal custody or receipt.
-          if(('postal' in prior)!==('postal' in v)||('postal' in prior&&'postal' in v&&
+          if(!sameLocalBookmark(prior,v)||('postal' in prior)!==('postal' in v)||('postal' in prior&&'postal' in v&&
              !equalDawnOwnPostalProgress(prior.postal,v.postal))){bad();return;}
           if(q.ask.kind==='act'?
             m.outcome!=='committed'||!dawnOwnWaterSingleCommit(prior,v,c,epoch):
@@ -314,7 +354,10 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
       }
       if(!v){bad();return;}
       view=v;pending=null;clearAlarm();
-      if(m.kind==='result'&&'postalReceipt' in m&&m.postalReceipt){
+      if(m.kind==='result'&&'bookmarkReceipt' in m&&m.bookmarkReceipt){
+        banner=(m.outcome==='historical'?'已查到原记录，未重做：':'本人原操作已实记：')+
+          bookmarkLabel[m.bookmarkReceipt.action]+'。';
+      }else if(m.kind==='result'&&'postalReceipt' in m&&m.postalReceipt){
         banner=(m.outcome==='historical'?'已查到原记录，未重做：':'本人原操作已实记：')+
           postalLabel[m.postalReceipt.action]+'。';
       }else banner=m.kind==='result'&&m.outcome==='not-run'?
@@ -342,6 +385,6 @@ export function mountOriginalDawnTwoWaterlinesPhone(root:HTMLElement,path:string
 if(typeof document!=='undefined'){
   const selected=document.getElementById('original-dawn-two-waterlines-root');
   const path=selected?.dataset.socket,format=selected?.dataset.format;
-  if(selected&&path&&(format===undefined||format===DAWN_OWN_POSTAL_FORMAT))
+  if(selected&&path&&(format===undefined||format===DAWN_OWN_POSTAL_FORMAT||format===DAWN_OWN_BOOKMARK_FORMAT))
     mountOriginalDawnTwoWaterlinesPhone(selected,path,format);
 }

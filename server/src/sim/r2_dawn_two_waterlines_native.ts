@@ -11,7 +11,7 @@ import {
   WORLD_PERSISTENCE_MIGRATION_NAME, WORLD_PERSISTENCE_MIGRATION_VERSION,
   saveChunkBatch, saveWorldState, unpackChunkBlob, type WorldStateRecord,
 } from '../db/repo.ts';
-import { readDawnTwoWaterlinesRoot, type DawnTwoWaterlinesRoot,
+import { readDawnTwoWaterlinesRoot, DAWN_TWO_WATERLINES_BOOKMARK_FORMAT, type DawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesFile } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { PhysicsWorld } from '../physics/world.ts';
 import { DAWN_TOWN_NODES, DAWN_TOWN_SITES } from '../world/chapters/dawn_town_scene.ts';
@@ -322,6 +322,93 @@ export function pinCurrentDawnPostalPhysicalSites(root: DawnTwoWaterlinesRoot, w
       } catch { return null; }
     };
     return Object.freeze({ frame, current, pinOwner });
+  } catch { return null; }
+}
+
+/** Native qualification of the two original return landmarks. Only the
+ * explicit new selected format may use this proof. It does not observe
+ * illumination, act for a resident, move the player, or write a journal. */
+export type DawnBookmarkPhysicalSite = 'lamp' | 'west';
+const bookmarkSites = Object.freeze({
+  lamp: Object.freeze({ fixture: DAWN_TOWN_SITES.lamp, foot: DAWN_TOWN_NODES.lamp }),
+  west: Object.freeze({ fixture: DAWN_TOWN_SITES.returnBoard, foot: DAWN_TOWN_NODES.gate }),
+});
+function exactBookmarkDryCell(p: Physical, x: number, y: number, obj: number, solid: boolean): boolean {
+  const at = readTile(p, x, y);
+  return !!at && at.cell.obj === obj && at.cell.elev === Elevation.GROUND &&
+    at.cell.base === BaseFluid.GRASS && at.cell.floor === 2 && at.cell.wire === 0 && at.cell.meta === 0 &&
+    p.fluid.inBounds(x, y) && p.base[at.i] === BaseFluid.VOID && p.amount[at.i] === 0 &&
+    p.fluid.amountAt(x, y) === 0 && p.fluid.kindAt(x, y) === FluidKind.NONE &&
+    isSolidObj(at.cell.obj) === solid && p.physics.isSolidCell(x, y) === solid;
+}
+function exactBookmarkSite(p: Physical, site: DawnBookmarkPhysicalSite): boolean {
+  const { fixture: { at: [tx, ty], obj, anchor }, foot: [fx, fy] } = bookmarkSites[site];
+  const west = site === 'west';
+  const original = west ? anchor === 'gate' && obj === 516 && tx === 3 && ty === 11 && fx === 4 && fy === 12 :
+    anchor === 'lamp' && obj === 522 && tx === 26 && ty === 17 && fx === 25 && fy === 16;
+  // Both approaches are diagonal. Prove both original corner shoulders
+  // separately even if a true LOS ray ties on the grid corner.
+  return original && exactBookmarkDryCell(p, tx, ty, obj, west) && exactBookmarkDryCell(p, fx, fy, 0, false) &&
+    exactBookmarkDryCell(p, tx, fy, 0, false) && exactBookmarkDryCell(p, fx, ty, 0, false);
+}
+
+export function pinCurrentDawnBookmarkPhysicalSites(root: DawnTwoWaterlinesRoot, world: WorldSim,
+    raw: SqlConnection, phase: Phase) {
+  try {
+    const r = rootOf(root, 'turn', world, raw, phase), binding = physicalSources.get(world);
+    if (!r || r.format !== DAWN_TWO_WATERLINES_BOOKMARK_FORMAT || !binding) return null;
+    const p = binding.source, frame = r.frame;
+    const onCut = (): boolean => physicalSources.get(world) === binding &&
+      world.frame === frame && r.room.state.meta.tick === frame && held(r, p) &&
+      exactBookmarkSite(p, 'lamp') && exactBookmarkSite(p, 'west');
+    const current = (): boolean => {
+      try { return onCut() && rootOf(root, 'turn', world, raw, phase) === r; }
+      catch { return false; }
+    };
+    if (!onCut()) return null;
+    const pinOwner = (site: DawnBookmarkPhysicalSite) => {
+      try {
+        if (site !== 'lamp' && site !== 'west') return null;
+        const acceptAction = site === 'lamp' ? 'read-lamp' : 'keep-bookmark';
+        const active = r.actor;
+        if (active ? active.action !== acceptAction : phase !== 'idle') return null;
+        const idle = !active ? r.pinCurrentOwnerMember() : null;
+        const member = active ?? idle;
+        if (!member) return null;
+        const { body, bodyRef } = member, { x, y, z } = body;
+        const owner = r.ownerId;
+        const { fixture: { at: [tx, ty], obj }, foot: [fx, fy] } = bookmarkSites[site];
+        const sameMember = () => active ? r.actor === active : idle?.current() === true;
+        const standing = (): boolean => {
+          try {
+            if (!onCut() || r.room.members.size !== 1 || !r.room.members.has(owner) ||
+                world.playerCount !== 1 || p.bodies.get(owner) !== body || body.id !== owner ||
+                body.x !== x || body.y !== y || body.z !== z || body.vz !== 0 ||
+                body.radius !== RADIUS_PLAYER || body.state !== BodyState.NORMAL ||
+                body.carrying !== null || body.carriedBy !== null || world.bodyStateOf(owner) !== BodyState.NORMAL ||
+                x < fx + RADIUS_PLAYER || x > fx + 1 - RADIUS_PLAYER ||
+                y < fy + RADIUS_PLAYER || y > fy + 1 - RADIUS_PLAYER ||
+                !dryFoot(p, x, y, z, fx, fy)) return false;
+            const pos = world.playerPosition(owner), life = world.vitalsOf(owner);
+            if (!pos || pos.x !== x || pos.y !== y || pos.z !== z ||
+                !life || life.downed !== false || !Number.isFinite(life.hp) || life.hp <= 0) return false;
+            let exactRay = true;
+            const blocked = losBlocked(x, y, tx + 0.5, ty + 0.5, (cx, cy) => {
+              // The generic LOS ignores solid endpoints; explicitly retain
+              // unknown/mismatched endpoints as refusal too. Only the genuine
+              // original west #516 is admitted as a known solid endpoint.
+              const exact = cx === tx && cy === ty ? exactBookmarkDryCell(p, cx, cy, obj, site === 'west') :
+                exactBookmarkDryCell(p, cx, cy, 0, false);
+              exactRay &&= exact;
+              return !exact;
+            });
+            return exactRay && !blocked && sameMember() && current();
+          } catch { return false; }
+        };
+        return standing() ? Object.freeze({ frame, bodyRef, current: standing }) : null;
+      } catch { return null; }
+    };
+    return Object.freeze({ terrainEpochRef: r.terrainEpochRef, frame, current, pinOwner });
   } catch { return null; }
 }
 
