@@ -1,5 +1,13 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+## 原生入口的类型与身份复核
+
+合入原生端口、木剑与三地私档后，`0a2747b5` 的 `npm run typecheck` 报 169 处。复审时按以下顺序查，不跳过空值判断，也不添加类型断言或提高基线。
+
+1. [木剑浏览器入口](../client/src/v1_original_own_711_phone.ts)保留顶层同源页检查。[原库适配器](../server/src/db/driver.sqlite.ts)保留同一连接的事务和标记守卫。内部函数捕获的是已通过检查的同一引用。
+2. 比对[潮盐](../server/src/net/r2_original_salt_beacon_private_actor.ts)、[云缆](../server/src/net/r2_original_cloud_empty_kit_private_actor.ts)、[夜窑](../server/src/net/r2_original_night_rack_shift_private_actor.ts)和各自同名的 `private_service.ts`。每次装配仍只创建一次世界，后续请求仍复核当前文件、本人、房间与连接。潮盐[归档](../server/src/net/r2_original_salt_beacon_private_composer.ts)传原提交凭据，两阶段核实照旧。
+3. [原生方法](../server/src/net/native_world_port.ts)的返回类型从注册端口给出的原方法集合按键取值，运行时仍动态取原型成员。复核缺提供者、方法被替换、旧会话换人和冷续换档四种拒绝路径，实际联验留到项目集中测试。普通入口与部署范围不变。
+
 [溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)只在原 D1 明确退料或安装时读取本人托管与来源。订单原文随状态一并核对，失败撤销同笔库存和供水写入。沿用旧表及协议。
 
 ## 仅保存任务时保留旧背包
