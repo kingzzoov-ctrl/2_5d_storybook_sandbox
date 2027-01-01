@@ -158,16 +158,22 @@ INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix
 
 INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 静审通过 · Codex / `fix/int02-long-save-skipped` · [长短保存的跳过数](WS-07-net-persist.md#长短保存的跳过数)，session_review 静审 `12126a5e` 通过，163 注入说明已修，已合 [#1327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1327) `4357dfae`，未执行测试 · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
 
+## 增量交付看板
+
+**增量里程碑（源合而非验收）**：晨曦开篇三个本地玩法段源码 **3/3**（双水线和公所 [#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330)、原邮班和实收 [#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334)、归灯和西门本地书签 [#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337)）。九区中 **6/9** 有至少一条显式原本人本地任务/实操链及同档原生回执源码合入（冷续能力按各原选版独立记录，不作统一验收）：晨曦、溪湾 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233)、河原 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)、夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)、潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)、云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310)。绯樱（已有 W0/W1 去返/观察子步）、糖汐、回页尚无上述同等级完整地方实操链。不是六区完成，也不是正式九章完成；普通入口 **0/9**，真机/联机验收待以后。下一完整块优先收敛第三版本人首 WEST 实到溪湾/原路返镇和既有账号私有入口源码，而非只继续增加孤立小演练；真实跨区、真实入口、运行和其他组所有权仍须各自前置/授权。
+
+**编号任务勾选分组（仍按原卡验收）**：总装 INT 0/5，主线 QUE 1/8，世界 WLD 1/8，经济 ECO 1/8，战斗 CMB 0/4，居民 NPC 1/5，触控 UX 3/4，原环境 ENV 1/1，发布 REL 1/2，美术 ART 0/13（暂停）。合计 9/58，不另新增或拆分勾选框，不加权为整个项目百分比；以实合的可核地方链及其下一完整门槛追踪真实增量。
+
 ## 当前六路认领
 
-**2027-01-01 14:00（UTC+8）｜真实六路执行中，Dot 原生 GPT-6.2 Sol / XHigh｜基线 `e1df497d`。** 13:54:51 用户仅批准新选版本人原归灯与西门本地书签。六路认领仅此子项，不改其他 END 认领；不测试、构建、美术、公开入口或部署。
-- 执行中：`bookmark_ledger_x_0101`｜本人本地书签账本及确切历史读回｜14:00｜`e1df497d`。
-- 执行中：`bookmark_site_x_0101`｜原归灯 #522 与西门 #516 真实原地点、自身干脚及当前帧证明｜14:00｜`e1df497d`。
-- 执行中：`bookmark_owner_x_0101`｜同档本人邮班实收后独立两次操作、确切原号回执｜14:00｜`e1df497d`。
-- 执行中：`bookmark_file_x_0101`｜显式新选格式与原生同档六段冷续，保持旧格式｜14:00｜`e1df497d`。
-- 执行中：`bookmark_app_x_0101`｜选档总装、真人操作与不确定读回保护｜14:00｜`e1df497d`。
-- 执行中：`bookmark_wire_x_0101`｜独立手机协议与本人手动原操作、待过界显示｜14:00｜`e1df497d`。
-原归灯只核原地标，不证明亮灯；西门书签只记本人局部折页，不证明离镇或溪湾到达。源合前未完成，整卡不勾；普通 R2 仍未开放。
+**2027-01-01 14:07:32（UTC+8）｜14:00 六路认领、源码合入待验，Dot 原生 GPT-6.2 Sol / XHigh｜[#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337) `c591af66` 实际主干。** 13:54:51 用户仅批准新选版本人原归灯与西门本地书签。六路认领仅此子项，不改其他 END 认领；不测试、构建、美术、公开入口或部署。
+- 源码已合、待验：`bookmark_ledger_x_0101`｜本人本地书签账本及确切历史读回｜14:00｜`e1df497d`。
+- 源码已合、待验：`bookmark_site_x_0101`｜原归灯 #522 与西门 #516 真实原地点、自身干脚及当前帧证明｜14:00｜`e1df497d`。
+- 源码已合、待验：`bookmark_owner_x_0101`｜同档本人邮班实收后独立两次操作、确切原号回执｜14:00｜`e1df497d`。
+- 源码已合、待验：`bookmark_file_x_0101`｜显式新选格式与原生同档六段冷续，保持旧格式｜14:00｜`e1df497d`。
+- 源码已合、待验：`bookmark_app_x_0101`｜选档总装、真人操作与不确定读回保护｜14:00｜`e1df497d`。
+- 源码已合、待验：`bookmark_wire_x_0101`｜独立手机协议与本人手动原操作、待过界显示｜14:00｜`e1df497d`。
+原归灯只核原地标，不证明亮灯；西门书签只记本人局部折页，不证明离镇或溪湾到达。实际 11 目标 +1377/-147，三路独立整包实际源码复核，未验收，整卡不勾；普通 R2 仍未开放。
 
 **2027-01-01 13:13:21（UTC+8）｜本轮13:00六路交件、源码合入待验（Dot 原生 GPT-6.2 Sol / XHigh）｜[#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334) `aced647c` 实际主干。** 12:32:58 用户仅批准晨曦新选版本人原邮班及原外圈站方实收。原13:00真实认领基线 `8824d02d`，实际源合重锚 `54b1276d`；六路源码完成，实际两路独立整包静审通过，11目标（10源码、1 README）+1666/-190，未运行验收。仅本窄批准下的源码子项：
 
