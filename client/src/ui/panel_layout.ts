@@ -166,7 +166,7 @@ export const CELL_INSET = 3;
  * 列数固定 `SLOTS_PER_ROW`(16),行数 = `SLOTS_PER_PAGE_ROWS`(10),
  * 所以一页 `SLOTS_PER_PAGE`(160)格 —— 这与 `inventory.buildView()` 的分页一致。
  */
-export function layoutInventoryPanel(viewportW: number, viewportH: number): InventoryPanelLayout {
+export function layoutInventoryPanel(viewportW: number, viewportH: number, withRecipe = false): InventoryPanelLayout {
   const cols = SLOTS_PER_ROW;
   const rows = SLOTS_PER_PAGE_ROWS;
   /**
@@ -189,7 +189,10 @@ export function layoutInventoryPanel(viewportW: number, viewportH: number): Inve
   const availH = Math.max(1, viewportH - PANEL_MARGIN * 2 - TITLE_H - TAB_H - PAGER_H);
   const byW = Math.floor(availW / cols);
   const byH = Math.floor(availH / rows);
-  const cell = Math.max(CELL_PX_HARD_MIN, Math.min(Math.max(CELL_PX_MIN, Math.min(CELL_PX, byW)), byH));
+  const paired = withRecipe ? recipeSpace(viewportW, viewportH) : null;
+  const cell = Math.max(CELL_PX_HARD_MIN, Math.min(
+    Math.max(CELL_PX_MIN, Math.min(CELL_PX, byW)), byH, paired?.cellLimit ?? CELL_PX,
+  ));
   const gridW = cols * cell;
   const gridH = rows * cell;
   const w = gridW + PANEL_MARGIN * 2;
@@ -198,7 +201,7 @@ export function layoutInventoryPanel(viewportW: number, viewportH: number): Inve
      ★ 位置与**尺寸**一起夹(`fitPanelRect`):只夹位置救不了"比视口还大"的面板
        (`content` / `scrollable` 因此也一起报出来,而不是让越界悄悄发生)。 */
   const fit = fitPanelRect({
-    x: viewportW - w - PANEL_MARGIN,
+    x: viewportW - w - (paired?.inset ?? PANEL_MARGIN),
     y: viewportH - h - PANEL_MARGIN,
     w,
     h,
@@ -211,7 +214,8 @@ export function layoutInventoryPanel(viewportW: number, viewportH: number): Inve
   return {
     panel,
     fit,
-    title: { x: x + PANEL_MARGIN, y: y + PANEL_MARGIN, w: gridW, h: TITLE_H },
+    /* 横屏同时打开配方时,右上角可能放 44px 的「关」。 */
+    title: { x: x + PANEL_MARGIN, y: y + PANEL_MARGIN, w: gridW - (paired?.side ? 36 : 0), h: TITLE_H },
     tabStrip: { x: x + PANEL_MARGIN, y: y + PANEL_MARGIN + TITLE_H, w: gridW, h: TAB_H },
     cell,
     gridX,
@@ -280,6 +284,28 @@ export const RECIPE_PANEL_W_MAX = 320;
 /** 配方面板宽度下限(再窄就装不下"· 名字 ×N"这一行) */
 export const RECIPE_PANEL_W_MIN = 160;
 
+/** 同屏先给配方保留最窄宽度或至少一行材料。其余空间仍按背包原规则分配。
+ * 竖屏窄手机的主线提示移到关闭键左侧,血量卡底边约 136。更宽时保留原提示的高度。
+ * 不从材料数反推格子大小,切换配方时背包和手指下的格子都不动。 */
+function recipeSpace(w: number, h: number) {
+  const bagFixed = PANEL_MARGIN * 2 + TITLE_H + TAB_H + PAGER_H;
+  const recipeFixed = PANEL_MARGIN * 2 + TITLE_H + RECIPE_FOOTER_H;
+  const gap = 8;
+  const top = h <= 500 ? 60 : w <= 479 ? 144 : 212;
+  const remaining = h - top - gap - PANEL_MARGIN - bagFixed - recipeFixed;
+  const side = w > h || remaining < SLOTS_PER_PAGE_ROWS * CELL_PX_HARD_MIN + RECIPE_ROW_H;
+  if (side) {
+    const available = w - RECIPE_PANEL_W_MIN - PANEL_MARGIN * 2;
+    const spare = Math.max(0, available - SLOTS_PER_ROW * CELL_PX_HARD_MIN);
+    const between = Math.min(gap, spare);
+    const inset = Math.min(PANEL_MARGIN, Math.floor((spare - between) / 2));
+    return { side, inset, gap: between, top: PANEL_MARGIN,
+      cellLimit: Math.floor((available - inset * 2 - between) / SLOTS_PER_ROW) };
+  }
+  return { side, inset: PANEL_MARGIN, gap, top,
+    cellLimit: Math.floor((remaining - RECIPE_ROW_H) / SLOTS_PER_PAGE_ROWS) };
+}
+
 /**
  * 配方树的左侧面板几何。
  *
@@ -302,20 +328,24 @@ export function layoutRecipePanel(
   scrollable: boolean;
 } {
   const n = Math.max(0, Math.trunc(nodeCount));
+  const space = recipeSpace(viewportW, viewportH);
+  const bag = layoutInventoryPanel(viewportW, viewportH, true).panel;
+  const availableWidth = space.side ? bag.x - space.gap - space.inset : viewportW - space.inset * 2;
+  const availableHeight = space.side ? viewportH : bag.y - space.gap - space.top;
   /* 可用高度只留给"行区" —— 标题与上下边距是固定的 */
   const availRows = Math.max(1, Math.floor(
-    (viewportH - PANEL_MARGIN * 2 - TITLE_H - RECIPE_FOOTER_H) / RECIPE_ROW_H,
+    (availableHeight - PANEL_MARGIN * 2 - TITLE_H - RECIPE_FOOTER_H) / RECIPE_ROW_H,
   ));
   const visibleRows = Math.max(1, Math.min(maxVisibleRows, Math.max(1, n), availRows));
   const w = Math.max(
     RECIPE_PANEL_W_MIN,
-    Math.min(RECIPE_PANEL_W_MAX, viewportW - PANEL_MARGIN * 2),
+    Math.min(RECIPE_PANEL_W_MAX, availableWidth),
   );
   const h = TITLE_H + visibleRows * RECIPE_ROW_H + RECIPE_FOOTER_H + PANEL_MARGIN * 2;
   /* 靠左上,与右下角的背包错开;位置与尺寸一起夹(与其它面板同一条口径) */
   const panel = fitPanelRect({
-    x: PANEL_MARGIN,
-    y: PANEL_MARGIN,
+    x: space.inset,
+    y: space.top,
     w,
     h,
   }, viewportW, viewportH).rect;
@@ -682,6 +712,8 @@ export interface PartyPanelLayout {
   /** ★ WS-FND-166:夹取结果(与其它面板同一条口径) */
   fit: FitRect;
   title: PanelRect;
+  /** 标题右侧当前档位,预留右上角的触屏关闭键。 */
+  current: PanelRect;
   /** 每行高度(行内两行文字:名字 / 规则) */
   rowH: number;
   /** 可见行矩形(下标 = 列表行下标,不是滚动偏移) */
@@ -741,10 +773,14 @@ export function layoutPartyPanel(
       h: PARTY_ROW_H,
     });
   }
+  const left = x + PANEL_MARGIN;
+  const right = Math.min(x + panel.w - PANEL_MARGIN, y + PANEL_MARGIN < 52 ? viewportW - 60 : viewportW);
+  const half = Math.max(1, Math.floor((right - left - 8) / 2));
   return {
     panel,
     fit,
-    title: { x: x + PANEL_MARGIN, y: y + PANEL_MARGIN, w: panel.w - PANEL_MARGIN * 2, h: TITLE_H },
+    title: { x: left, y: y + PANEL_MARGIN, w: half, h: TITLE_H },
+    current: { x: left + half + 8, y: y + PANEL_MARGIN, w: half, h: TITLE_H },
     rowH: PARTY_ROW_H,
     rows,
     footer: {

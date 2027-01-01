@@ -199,7 +199,8 @@ export function layoutTouchBarClearOf(
   if (cols < 1 || h + TOUCH_BAR_MARGIN_PX > viewportH) {
     const close = buttons.find((button) => button.id === 'close');
     if (close === undefined) return base;
-    const corner = hit.reduce((best, r) => (r.x + r.w > best.x + best.w ? r : best));
+    /* 即便此时只有详情与顶栏相交,「关」也放在已为它留白的背包标题。 */
+    const corner = avoid.reduce((best, r) => (r.x + r.w > best.x + best.w ? r : best));
     const rect = {
       x: corner.x + corner.w - TOUCH_BUTTON_SIZE_PX,
       y: corner.y,
@@ -300,7 +301,7 @@ export class TouchBar {
     /* 让位只看面板的左右和顶边,配方面板给 1 行就够。 */
     const avoid = this.activePanel === UiPanel.INVENTORY ? [layoutInventoryPanel(vw, vh).panel]
       : this.activePanel === UiPanel.RECIPE_TREE
-        ? [layoutRecipePanel(vw, vh, 1).panel, layoutInventoryPanel(vw, vh).panel] : [];
+        ? [layoutRecipePanel(vw, vh, 1).panel, layoutInventoryPanel(vw, vh, true).panel] : [];
     return layoutTouchBarClearOf(vw, vh, avoid, this.buttons);
   }
 

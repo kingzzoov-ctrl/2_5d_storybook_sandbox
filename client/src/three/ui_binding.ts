@@ -304,6 +304,7 @@ export class UiOverlay {
   private w = 0;
   private h = 0;
   private inv!: InventoryPanelLayout;
+  private recipeInv!: InventoryPanelLayout;
   private pitch!: PitchPanelLayout;
   /** 最近一次绘制的背包布局(命中测试要用同一份,避免两处各算一次) */
   private lastInvLayout: InventoryPanelLayout | null = null;
@@ -351,12 +352,14 @@ export class UiOverlay {
     this.canvas.style.height = `${h}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.inv = layoutInventoryPanel(w, h);
+    this.recipeInv = layoutInventoryPanel(w, h, true);
+    this.lastInvLayout = null;
     this.pitch = layoutPitchPanel(w, h);
   }
 
   /** 背包布局(命中测试与绘制共用同一份) */
   get invLayout(): InventoryPanelLayout {
-    return this.inv;
+    return this.lastInvLayout ?? this.inv;
   }
 
   /** ★ WS-FND-166:音高布局(同上 —— 命中读的就是绘制用的那一份) */
@@ -384,7 +387,7 @@ export class UiOverlay {
     /* ★ WS-FND-298:蓝图选区轮廓同属世界,画在预警圈之后、面板之前(面板盖得住它) */
     this.drawBlueprintOutline(s);
     if (s.panel === 'INVENTORY' || s.panel === 'RECIPE_TREE') {
-      this.lastInvLayout = this.inv;
+      this.lastInvLayout = s.panel === 'RECIPE_TREE' ? this.recipeInv : this.inv;
       this.drawInventory(s, a);
     } else {
       this.lastInvLayout = null;
@@ -497,7 +500,7 @@ export class UiOverlay {
     } else {
       ctx.fillText(
         `背包  ${s.view.visibleCount}/${total} 件  ·  已用 ${(usedSlotRatio(s.view.visibleCount) * 100).toFixed(0)}%${queryNote}${atlasNote}`,
-        L.title.x, L.title.y + L.title.h / 2,
+        L.title.x, L.title.y + L.title.h / 2, L.title.w,
       );
     }
 
@@ -636,28 +639,30 @@ export class UiOverlay {
     ctx.font = FONT;
     ctx.fillStyle = C.title;
     ctx.textBaseline = 'top';
-    ctx.fillText(`配方  #${s.recipeId} ×${s.recipeBatches}`, panel.x + PANEL_MARGIN, panel.y + 8);
+    ctx.fillText(`配方  #${s.recipeId} ×${s.recipeBatches}`, L.title.x, panel.y + 8, L.title.w);
 
     /* 缺料提示:来自 checkCraft/missingReport(不是自己拼的字符串) */
     ctx.font = FONT;
     ctx.fillStyle = s.recipeNote ? C.bad : C.ok;
-    ctx.fillText(s.recipeNote || '材料齐备,可合成', panel.x + PANEL_MARGIN, panel.y + 26);
+    ctx.fillText(s.recipeNote || '材料齐备,可合成', L.title.x, panel.y + 26, L.title.w);
 
     /* 叶子清单:来自 sortedLeaves;行矩形来自布局(行高只有一个出处) */
     ctx.fillStyle = C.dim;
-    const leaves = sortedLeaves(tree).slice(0, rowsN);
+    const materials = sortedLeaves(tree);
+    const leaves = materials.slice(0, rowsN);
     for (let i = 0; i < leaves.length; i += 1) {
       const row = L.rows[i];
       if (row === undefined) break;
-      ctx.fillText(`· ${leaves[i]!.name} ×${leaves[i]!.need}`, row.rect.x + 4, row.rect.y + 4);
+      ctx.fillText(`· ${leaves[i]!.name} ×${leaves[i]!.need}`, row.rect.x + 4, row.rect.y + 4, row.rect.w - 8);
     }
     /* 加工台 + 节点/深度:**底部信息带**里(高度由布局显式留出,见 `RECIPE_FOOTER_H`) */
     const st = tree.stations.length > 0 ? `加工台 ${tree.stations.join(', ')}` : '无需加工台';
     ctx.fillStyle = C.dim;
     const tailY = panel.y + panel.h - PANEL_MARGIN - 32;
-    ctx.fillText(st, panel.x + PANEL_MARGIN, tailY);
-    ctx.fillText(`节点 ${tree.nodeCount} · 深度 ${tree.maxDepth}${tree.hasCycle ? ' · 有环!' : ''}`,
-      panel.x + PANEL_MARGIN, tailY + 17);
+    ctx.fillText(st, L.title.x, tailY, L.title.w);
+    const summary = materials.length > rowsN ? `另有 ${materials.length - rowsN} 种材料` :
+      `节点 ${tree.nodeCount} · 深度 ${tree.maxDepth}`;
+    ctx.fillText(summary + (tree.hasCycle ? ' · 有环!' : ''), L.title.x, tailY + 17, L.title.w);
     ctx.restore();
   }
 
@@ -782,11 +787,13 @@ export class UiOverlay {
     ctx.textBaseline = 'top';
     ctx.font = FONT;
     ctx.fillStyle = C.title;
-    ctx.fillText('派对模式(选定后立刻发 SET_PARTY_MODE,影响全房)', L.title.x, L.title.y + 6);
+    ctx.fillText('派对 · 选择后全房生效', L.title.x, L.title.y + 6, L.title.w);
     /* 当前档:来自权威 `meta.partyMode`;没选时用警示色说出来(否则玩家以为已选) */
     ctx.font = FONT;
     ctx.fillStyle = p.currentName === null ? C.bad : C.ok;
-    ctx.fillText(p.currentText, L.title.x + L.title.w - ctx.measureText(p.currentText).width, L.title.y + 9);
+    ctx.textAlign = 'right';
+    ctx.fillText(p.currentText, L.current.x + L.current.w, L.current.y + 6, L.current.w);
+    ctx.textAlign = 'left';
 
     for (let i = 0; i < L.visibleRows; i += 1) {
       const r = partyRowRect(L, i);
@@ -801,11 +808,11 @@ export class UiOverlay {
       ctx.fillStyle = row.current ? C.ok : C.title;
       ctx.fillText(
         `${row.mode}. ${row.name}  ${row.players}  ${row.current ? '● 当前' : '○ 可选'}`,
-        r.x + 8, r.y + 5,
+        r.x + 8, r.y + 5, r.w - 16,
       );
       ctx.font = FONT;
       ctx.fillStyle = C.dim;
-      ctx.fillText(row.rule, r.x + 8, r.y + 25);
+      ctx.fillText(row.rule, r.x + 8, r.y + 25, r.w - 16);
     }
 
     ctx.font = FONT;
@@ -813,7 +820,7 @@ export class UiOverlay {
     const scroll = L.scrollable ? `(还有 ${p.rows.length - L.visibleRows} 档没画下:窗口太矮)` : '';
     ctx.fillText(
       `${p.hint}${scroll === '' ? '' : `  ·  ${scroll}`}${s.partyModeNote === '' ? '' : `  ·  ${s.partyModeNote}`}`,
-      L.footer.x, L.footer.y + 5,
+      L.footer.x, L.footer.y + 5, L.footer.w,
     );
     ctx.restore();
   }
