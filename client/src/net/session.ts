@@ -42,7 +42,14 @@ import {
 } from '../../../shared/net/delta.ts';
 import { EntityKind, FIELD_TABLE } from '../../../shared/types/wire.ts';
 /* ★ WS-FND-182:地形帧的判据(**不**走 `decodePacket` —— 它是另一条通道)。 */
-import { isTerrainFrame } from '../../../shared/net/terrain.ts';
+import { isTerrainFrame, terrainChunkKey, TERRAIN_FRAME_TAG } from '../../../shared/net/terrain.ts';
+import {
+  decodeOrdinaryTerrainFrame, isOrdinaryTerrainFrame, ORDINARY_TERRAIN_CHUNKS_SIDE,
+  ORDINARY_TERRAIN_GENERATION, ORDINARY_TERRAIN_MAX_CHUNKS_PER_FRAME,
+  ordinaryTerrainHasChunk, parseOrdinaryTerrainControl, type OrdinaryTerrainControl,
+  type OrdinaryTerrainManifest,
+} from '../../../shared/net/terrain_generation.ts';
+import { CHUNK_CELLS } from '../../../shared/types/tile.ts';
 import { ClientStateStore, type ApplyResult } from './state_store.ts';
 /* ★ WS-FND-182:块存储 —— 与 `state_store.ts` 同一纪律(纯数据,不 import three)。 */
 import { ClientChunkStore, type StoredChunk } from './chunk_store.ts';
@@ -122,6 +129,7 @@ export interface HelloFrame {
   /** ★ 阶段 3 留空:客户端还拿不到 `registry.ts`,算不出自己的指纹。 */
   contentClaim: null;
   originalValleyCrabView?:typeof ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+  ordinaryTerrainGeneration?: typeof ORDINARY_TERRAIN_GENERATION;
   /** 可选入场凭据(形状取自 `room.colyseus.ts:134` 的 `onJoin` 形参)。 */
   passwordHash?: string;
   asGuest?: boolean;
@@ -144,6 +152,7 @@ export interface WelcomeFrame {
    */
   contentClaim: string;
   originalValleyCrabView?:unknown;
+  ordinaryTerrainGeneration?: typeof ORDINARY_TERRAIN_GENERATION;
   /** Exact optional selected native original town #513 own storage hint. */
   originalTownOwnStorage?:unknown;
   /**
@@ -243,7 +252,7 @@ interface ClockFrame {
 }
 
 /** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执、提示与世界钟点)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | MainlineFrame | AttackResultFrame | NoticeFrame | ClockFrame | NpcStoryFrame;
+type DownlinkText = WelcomeFrame | OrdinaryTerrainControl | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | MainlineFrame | AttackResultFrame | NoticeFrame | ClockFrame | NpcStoryFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -897,6 +906,22 @@ interface OrdinaryRoomView {
   valleyCrabTick:number|null;
 }
 
+interface OrdinaryTerrainReception {
+  readonly manifest: OrdinaryTerrainManifest;
+  complete: boolean;
+  nextEmpty: number;
+  renderTimer: ReturnType<typeof setTimeout> | null;
+}
+interface OrdinaryTerrainWire {
+  readonly room: OrdinaryRoomView;
+  readonly seenGenerations: Set<string>;
+  lastManifest: OrdinaryTerrainManifest | null;
+  current: OrdinaryTerrainReception | null;
+  stream: number;
+  seq: number;
+  failed: boolean;
+}
+
 /** Check wire proof before publishing pose. A merged player's default (0,0,0) is not evidence. */
 function hasFullRoomAndPlayer(bytes: Uint8Array, room: OrdinaryRoomView): boolean {
   let packet: ReturnType<typeof decodePacket>;
@@ -966,10 +991,24 @@ export function createSession(opts: SessionOptions): SessionHandle {
   // 共享存储整块替换；当前连接的 welcome 前显示预热仍不能覆盖本代的寻路和碰撞读数。
   const connectionChunks = new Map<string, StoredChunk>();
   let connectionTerrainRevision = 0;
-  const beginConnectionTerrain = (owner: WebSocketLike | null): void => {
-    terrainOwner = owner;
+  let ordinaryTerrainWire: OrdinaryTerrainWire | null = null;
+  const clearConnectionChunkProof = (): void => {
     connectionChunks.clear();
     connectionTerrainRevision += 1;
+  };
+  const retireOrdinaryTerrainStream = (wire: OrdinaryTerrainWire): void => {
+    const timer = wire.current?.renderTimer;
+    if (timer !== null && timer !== undefined) clearTimeout(timer);
+    wire.current = null;
+    chunkStore.retireOrdinaryTerrainDisplay();
+    clearConnectionChunkProof();
+  };
+  const beginConnectionTerrain = (owner: WebSocketLike | null): void => {
+    if (ordinaryTerrainWire !== null) retireOrdinaryTerrainStream(ordinaryTerrainWire);
+    else clearConnectionChunkProof();
+    ordinaryTerrainWire = null;
+    chunkStore.setOrdinaryTerrainDisplay(false);
+    terrainOwner = owner;
   };
   const isCurrentOpenSocket = (source: WebSocketLike): boolean =>
     socket === source && source.readyState === 1;  /* OPEN */
@@ -993,6 +1032,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
     const room = ordinaryRoom;
     return room !== null && room.socket === source && room.epoch === epoch
       && isCurrentOpenSocket(source) && state === 'live' && store.localPlayerId === room.playerId ? room : null;
+  };
+  const ordinaryTerrainOf = (source: WebSocketLike): OrdinaryTerrainWire | null => {
+    const wire = ordinaryTerrainWire;
+    return wire !== null && ordinaryRoomOf(source) === wire.room && ownsConnectionTerrain(source) ? wire : null;
   };
   bindConnectionTerrainForMovement(chunkStore, {
     get ready() {
@@ -1105,6 +1148,139 @@ export function createSession(opts: SessionOptions): SessionHandle {
       }
       connectionTerrainRevision += 1;
     }
+    terrainFrames += 1;
+    opts.events.onTerrain?.({ changed, store: chunkStore });
+  };
+
+  const failOrdinaryTerrain = (wire: OrdinaryTerrainWire, reason: string): void => {
+    if (wire.failed) return;
+    wire.failed = true;
+    // Keep the current connection (including its original prediction fallback)
+    // but retire every current-map receipt and pending render-only clear.
+    retireOrdinaryTerrainStream(wire);
+    lastTerrainError = reason;
+    opts.events.onDrop?.(`普通房地形代次失败:${reason}`);
+  };
+
+  const scheduleOrdinaryEmptyDisplay = (wire: OrdinaryTerrainWire, current: OrdinaryTerrainReception): void => {
+    const { manifest } = current;
+    const side = ORDINARY_TERRAIN_CHUNKS_SIDE;
+    const canonicalTiles = new Uint32Array(CHUNK_CELLS).fill(manifest.emptyPacked);
+    const active = (): boolean =>
+      ordinaryTerrainOf(wire.room.socket) === wire && wire.current === current && current.complete && !wire.failed;
+    const paintNext = (): void => {
+      current.renderTimer = null;
+      if (!active()) return;
+      const batch: { cx: number; cy: number }[] = [];
+      while (current.nextEmpty < side * side && batch.length < ORDINARY_TERRAIN_MAX_CHUNKS_PER_FRAME) {
+        const i = current.nextEmpty++;
+        const cx = i % side, cy = Math.floor(i / side);
+        if (!ordinaryTerrainHasChunk(manifest, cx, cy)) batch.push({ cx, cy });
+      }
+      const changed = chunkStore.stageOrdinaryDisplayEmpty(batch, canonicalTiles);
+      opts.events.onTerrain?.({ changed, store: chunkStore });
+      if (active() && current.nextEmpty < side * side) {
+        current.renderTimer = setTimeout(paintNext, 16);
+        unrefTimer(current.renderTimer);
+      }
+    };
+    // Hand even a zero-present END to the same renderer after this accepted
+    // control. If a newer stream arrives first, this timer is retired.
+    current.renderTimer = setTimeout(paintNext, 0);
+    unrefTimer(current.renderTimer);
+  };
+
+  const applyOrdinaryTerrainControl = (source: WebSocketLike, raw: OrdinaryTerrainControl): void => {
+    const wire = ordinaryTerrainOf(source);
+    if (wire === null || wire.failed) return;
+    const c = parseOrdinaryTerrainControl(raw);
+    if (c === null || c.roomId !== wire.room.roomId) {
+      failOrdinaryTerrain(wire, '控制报文无效或房间不符');
+      return;
+    }
+    if (c.seq <= wire.seq) return;  // 已收旧控制不可撤销新证明。
+    if (c.seq !== wire.seq + 1) {
+      failOrdinaryTerrain(wire, '控制序号不连续');
+      return;
+    }
+
+    if (c.t === 'terrainMapUnavailable') {
+      const active = wire.current?.manifest;
+      const initial = wire.stream === 0 && c.stream === 1 && c.generation === null;
+      const retirement = active !== undefined && c.stream === active.stream && c.generation === active.generation;
+      if (!initial && !retirement) {
+        failOrdinaryTerrain(wire, '撤销标记与当前代次不符');
+        return;
+      }
+      wire.seq = c.seq;
+      wire.stream = c.stream;
+      retireOrdinaryTerrainStream(wire);
+      return;
+    }
+
+    if (c.t === 'terrainMapManifest') {
+      const old = wire.lastManifest;
+      const sameGeneration = old !== null && old.generation === c.generation;
+      const nextRevision = sameGeneration && old !== null && c.revision > old.revision;
+      const sameSourceRecovered = sameGeneration && old !== null && c.revision === old.revision
+        && wire.current === null && old.mask === c.mask
+        && old.presentCount === c.presentCount && old.emptyPacked === c.emptyPacked;
+      const newGeneration = !sameGeneration && wire.current === null && !wire.seenGenerations.has(c.generation)
+        && wire.seenGenerations.size < 1024;
+      if (c.stream !== wire.stream + 1 || (!nextRevision && !sameSourceRecovered && !newGeneration)) {
+        failOrdinaryTerrain(wire, '清单的地形代次、修订或流不连续');
+        return;
+      }
+      retireOrdinaryTerrainStream(wire);
+      wire.seq = c.seq;
+      wire.stream = c.stream;
+      wire.seenGenerations.add(c.generation);
+      wire.lastManifest = c;
+      wire.current = { manifest: c, complete: false, nextEmpty: 0, renderTimer: null };
+      return;
+    }
+
+    const current = wire.current;
+    if (current === null || current.complete || c.generation !== current.manifest.generation
+      || c.revision !== current.manifest.revision || c.stream !== current.manifest.stream
+      || c.presentCount !== current.manifest.presentCount || connectionChunks.size !== c.presentCount) {
+      failOrdinaryTerrain(wire, '完整性标记与实际收齐的本代地块不符');
+      return;
+    }
+    wire.seq = c.seq;
+    current.complete = true;
+    chunkStore.confirmOrdinaryTerrainDisplay();
+    scheduleOrdinaryEmptyDisplay(wire, current);
+  };
+
+  const applyOrdinaryTerrainBinary = (wire: OrdinaryTerrainWire, payload: Uint8Array): void => {
+    if (wire.failed) return;
+    const current = wire.current;
+    if (current === null || !isOrdinaryTerrainFrame(payload)) {
+      failOrdinaryTerrain(wire, '收到未建立当前清单的地形、或地形格式不符');
+      return;
+    }
+    let frame: ReturnType<typeof decodeOrdinaryTerrainFrame>;
+    try {
+      frame = decodeOrdinaryTerrainFrame(payload, current.manifest);
+    } catch (e) {
+      failOrdinaryTerrain(wire, (e as Error).message);
+      return;
+    }
+    if (frame.seq <= wire.seq) return;
+    if (frame.seq !== wire.seq + 1) {
+      failOrdinaryTerrain(wire, '地形块序号不连续');
+      return;
+    }
+    wire.seq = frame.seq;
+    const changed = chunkStore.applyFrame({ wireVersion: 2, chunks: frame.chunks, bytesConsumed: payload.byteLength }).changed;
+    // The decoder validated the complete frame before the store was touched.
+    // No empty display marker passes this port; equal old versions still replace.
+    for (const { cx, cy } of frame.chunks) {
+      const key = terrainChunkKey(cx, cy), chunk = chunkStore.get(key);
+      if (chunk !== undefined) connectionChunks.set(key, chunk);
+    }
+    connectionTerrainRevision += 1;
     terrainFrames += 1;
     opts.events.onTerrain?.({ changed, store: chunkStore });
   };
@@ -1429,6 +1605,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     }
     owner = sock;
     let sawValleyCrabWelcome=false;
+    let offeredOrdinaryTerrain = false;
     socket = sock;
     const applyNpcFrame = npcFrameReceiverFor(sock);
     /* 二进制帧给 ArrayBuffer —— 实测内置客户端在 `arraybuffer` 下
@@ -1511,10 +1688,12 @@ export function createSession(opts: SessionOptions): SessionHandle {
           t: 'hello',
           protocolVersion: PROTOCOL_VERSION,
           contentClaim: null,          /* ★ 阶段 3 留空:见文件头 */
+          ordinaryTerrainGeneration: ORDINARY_TERRAIN_GENERATION,
           ...(nativeValleyCrabRoute===null?{}:{originalValleyCrabView:ORIGINAL_VALLEY_CRAB_PINCH.legacyView}),
           ...(account===null?{}:{session:account}),
         };
         try {
+          offeredOrdinaryTerrain = true;
           sock.send(encodeClientFrame(new TextEncoder().encode(JSON.stringify(hello)), true));
         } catch (e) {
           if (socket === sock) setState('failed', (e as Error).message);
@@ -1589,9 +1768,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
           const progressTag = w.t;
           if ((progressTag === 'npcQuests' || progressTag === 'mainline' || progressTag === 'npcStory' || progressTag === 'notice')
               && ordinaryRoomOf(sock) === null) return;
+          if (w.t === 'terrainMapManifest' || w.t === 'terrainMapComplete' || w.t === 'terrainMapUnavailable') {
+            applyOrdinaryTerrainControl(sock, w);
+            return;
+          }
           if (w.t === 'welcome') {
             // 旧 socket 的消息不能变更新身份、关闭新握手计时或建立寻路世代。
-            if (!isCurrentOpenSocket(sock)) return;
+            if (!isCurrentOpenSocket(sock) || ordinaryTerrainWire?.room.socket === sock) return;
             if (w.protocolVersion !== PROTOCOL_VERSION) {
               setState('failed',
                 `协议版本不匹配:服务端 ${w.protocolVersion} / 本地 ${PROTOCOL_VERSION}`);
@@ -1622,6 +1805,12 @@ export function createSession(opts: SessionOptions): SessionHandle {
               ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false,
                   valleyCrabWelcome,valleyCrabFull:false,valleyCrabTick:null }
               : null;
+            if (offeredOrdinaryTerrain && ordinaryRoom !== null && ordinaryRoom.roomId === 'play'
+              && w.ordinaryTerrainGeneration === ORDINARY_TERRAIN_GENERATION) {
+              ordinaryTerrainWire = { room: ordinaryRoom, seenGenerations: new Set(),
+                lastManifest: null, current: null, stream: 0, seq: 0, failed: false };
+              chunkStore.setOrdinaryTerrainDisplay(true);
+            }
             setState('live');
             invalidateOldBossAt(sock);
             invalidateOldGround(sock);
@@ -1702,6 +1891,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
          ⚠️ 判据必须在这里 —— 交给 `store.apply` 的话,一条**形态完好**的地形帧
          会以「协议版本不匹配:84」的形态报出来,而那个原因指向的是**编码器**,
          不是它真的错在哪(本仓反复记的「症状名 ≠ 成因名」)。 */
+      if (cls.payload[0] === TERRAIN_FRAME_TAG && ordinaryTerrainWire?.room.socket === sock) {
+        const wire = ordinaryTerrainOf(sock);
+        if (wire !== null) applyOrdinaryTerrainBinary(wire, cls.payload);
+        // Never reinterpret malformed, old-version or pre-receipt traffic on
+        // an opted-in connection as a legacy current-world chunk.
+        return;
+      }
       if (isTerrainFrame(cls.payload)) {
         applyTerrainFrame(sock, cls.payload);
         return;

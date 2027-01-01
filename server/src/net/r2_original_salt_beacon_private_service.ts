@@ -98,11 +98,12 @@ export async function prepareOriginalSaltOwnBeaconPhone(choice:Choice,accounts:L
 
 export function chooseOriginalSaltOwnBeaconPhoneService(preparation:PreparedOriginalSaltOwnBeaconPhone,
     app:OriginalSaltOwnBeaconNativeApplication,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
-  const prep=preparedPhones.get(preparation),f=readOriginalSaltOwnBeaconFile(app.file);
-  const owner=f===null?null:readOriginalSaltOwnBeaconOwner(f.owner),room=app.room,world=app.world;
-  if(!prep||!f||!owner||!owner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
-     !f.ownsRoom(room,world)||!f.current('idle')||!ownsOriginalSaltOwnBeaconNativeApplication(app,app.file,room,world))
+  const prep=preparedPhones.get(preparation),selectedFile=readOriginalSaltOwnBeaconFile(app.file);
+  const selectedOwner=selectedFile===null?null:readOriginalSaltOwnBeaconOwner(selectedFile.owner),room=app.room,world=app.world;
+  if(!prep||!selectedFile||!selectedOwner||!selectedOwner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
+     !selectedFile.ownsRoom(room,world)||!selectedFile.current('idle')||!ownsOriginalSaltOwnBeaconNativeApplication(app,app.file,room,world))
     throw Error('The original Salt private application and actual C configuration are not paired');
+  const f=selectedFile,owner=selectedOwner;
   preparedPhones.delete(preparation);
   const {origin,pagePath,modulePath,socketPath,script,transport}=prep;
   // Correlation only; the separate native binding never travels on the wire.

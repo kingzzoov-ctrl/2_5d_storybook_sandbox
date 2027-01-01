@@ -98,7 +98,8 @@
  */
 
 import { WorldSim, bindOrdinaryV1BasicWhiffGuard, bindOrdinaryV1ProgressionRead, bindOrdinaryV1TouchReviveContinuity,
-  bindOriginalOrdinaryValleyCrabPinch,bindOriginalOrdinaryNativeAutoSoil,bindOriginalOrdinarySpawnLightGrid } from './sim/world_sim.ts';
+  bindOriginalOrdinaryValleyCrabPinch,bindOriginalOrdinaryNativeAutoSoil,bindOriginalOrdinarySpawnLightGrid,
+  bindOriginalOrdinaryTerrainGenerationWorld } from './sim/world_sim.ts';
 /* ★ D-06:归档口要接给世界 —— 只 import **类型**与那一个写入函数;
    世界的归档回执形状(`WorldArchiveReceipt`)与 `repo.ts` 的
    `WorldArchiveSummary` 由下面 `makeArchiveSink` 的**字段搬运**对齐
@@ -143,8 +144,10 @@ import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts'
 import { bindExplicitMemoryV1BrickGallerySource, bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd, bindOrdinaryV1NpcLedgerScope } from './net/actions/npc_talk.ts';
-import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
-import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser,observePlayerLedger,peekItemTotalOf } from './db/repo.ts';
+import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, bindOriginalOrdinaryTerrainGenerationRoom,
+  type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
+import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser,observePlayerLedger,peekItemTotalOf,
+  unpackChunkBlob } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
    接线前实测:`db/driver.sqlite.ts` 与 `db/memory_db.ts` 都只被**测试**引用
@@ -335,6 +338,59 @@ export interface Assembled {
 const npcFlushOf = new WeakMap<object, () => void>();
 // Same actual native terrain read, never exposed as a new assembly option.
 const originalDepotTerrainOf = new WeakMap<WorldSim,OriginalNativeDepotTerrain>();
+type OrdinaryTerrainAssemblyRead = Readonly<{
+  db: DbLike | null; authored: WorldSim['grid']; restored: ReturnType<WorldSim['restoreWorldFromDb']>;
+}>;
+const ordinaryTerrainAssemblyReads = new WeakMap<WorldSim, OrdinaryTerrainAssemblyRead>();
+
+/** Positive exact native packed-page readback. No missing row or failed
+ * restore turns into a display blank. Sparse checkpoint readback is allowed
+ * only immediately after the live, accepted reset: old cold saves do not
+ * carry an independent sparse membership witness. */
+function ordinaryTerrainReadback512(db: SqliteDb, host: WorldSim, grid: WorldSim['grid'],
+  pin: NonNullable<ReturnType<typeof pinOriginalNativeDepotTerrainRoot>>, requireFull: boolean): boolean {
+  try {
+    const current = () => host.roomId === 'play' && host.sizeCells === 512 && host.grid === grid &&
+      db.connection() === pin.raw && pin.stillTerrainRead();
+    if (!current() || grid.chunks.size > 1024 || (requireFull && grid.chunks.size !== 1024)) return false;
+    const frame = host.frame, seed = host.worldSeed;
+    const state = pin.raw.all('SELECT room_id,size_cells,seed,frame FROM main.room_world_state WHERE room_id=? LIMIT 2', ['play']);
+    const row = state[0];
+    if (state.length !== 1 || !row || row.room_id !== 'play' || row.size_cells !== 512 ||
+        row.seed !== seed || row.frame !== frame) return false;
+    const rows = pin.raw.all('SELECT chunk_x,chunk_y,tiles_blob FROM main.room_chunks WHERE room_id=? LIMIT 1025', ['play']);
+    if (rows.length !== grid.chunks.size) return false;
+    const seen = new Set<number>();
+    for (const { chunk_x: x, chunk_y: y, tiles_blob: blob } of rows) {
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isInteger(x) || !Number.isInteger(y) ||
+          x < 0 || x >= 32 || y < 0 || y >= 32 || seen.has(y * 32 + x) || !(blob instanceof Uint8Array)) return false;
+      const chunk = grid.getChunk(x, y);
+      if (chunk === undefined || chunk.cx !== x || chunk.cy !== y || chunk.cells.length !== 256) return false;
+      const tiles = unpackChunkBlob(blob);
+      for (let index = 0; index < 256; index += 1) if (tiles[index] !== chunk.cells[index]) return false;
+      seen.add(y * 32 + x);
+    }
+    return current() && host.frame === frame && host.worldSeed === seed && grid.chunks.size === rows.length;
+  } catch { return false; }
+}
+
+function ordinaryTerrainFreshFile512(db: SqliteDb, host: WorldSim, read: OrdinaryTerrainAssemblyRead,
+  pin: NonNullable<ReturnType<typeof pinOriginalNativeDepotTerrainRoot>>): boolean {
+  try {
+    if (read.db !== db || read.restored.applied || read.restored.reason !== 'no-save' ||
+        host.grid !== read.authored || host.grid.chunks.size !== 1024 || db.connection() !== pin.raw || !pin.current()) return false;
+    const raw = pin.raw;
+    if (raw.get('SELECT 1 FROM main.room_chunks WHERE room_id=? LIMIT 1', ['play']) !== undefined ||
+        raw.get('SELECT 1 FROM main.room_players WHERE room_id=? LIMIT 1', ['play']) !== undefined) return false;
+    const rooms = raw.all('SELECT world_tick,saved_at FROM main.rooms WHERE id=? LIMIT 2', ['play']);
+    if (rooms.length !== 1 || rooms[0]?.world_tick !== 0 || rooms[0]?.saved_at !== null) return false;
+    const catalog = raw.all("SELECT type,name FROM main.sqlite_schema WHERE name COLLATE NOCASE='room_world_state' LIMIT 2", []);
+    if (catalog.length > 1 || (catalog.length === 1 && (catalog[0]?.type !== 'table' ||
+        catalog[0]?.name !== 'room_world_state' ||
+        raw.get('SELECT 1 FROM main.room_world_state WHERE room_id=? LIMIT 1', ['play']) !== undefined))) return false;
+    return pin.current() && host.grid === read.authored;
+  } catch { return false; }
+}
 
 /**
  * 构造世界存档源。
@@ -578,7 +634,11 @@ export function createHost(
   // Own NPC schema creation later does not excuse a changed data_version.
   const depotTerrainRoot=roomId==='play'&&ow!==null&&archiveDb instanceof SqliteDb&&
     ordinaryAssetTransactionActive!==undefined?pinOriginalNativeDepotTerrainRoot(archiveDb):null;
+  const authoredOrdinaryTerrain = roomId === 'play' && ow?.size === 512 && deps.design !== true &&
+    deps.db === undefined && originalOrdinaryFormation === undefined ? sim.grid : null;
   const restoredTerrain=sim.restoreWorldFromDb(archiveDb, roomId);
+  if (authoredOrdinaryTerrain !== null)
+    ordinaryTerrainAssemblyReads.set(sim, { db: archiveDb, authored: authoredOrdinaryTerrain, restored: restoredTerrain });
   if(depotTerrainRoot!==null&&archiveDb instanceof SqliteDb&&depotTerrainRoot.stillTerrainRead())
     originalDepotTerrainOf.set(sim,Object.freeze({db:archiveDb,world:sim,grid:sim.grid,fluid:sim.fluid,
       restored:restoredTerrain,root:depotTerrainRoot}));
@@ -912,6 +972,44 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       const originalTimedLife=roomId==='play'&&originalOrdinary===undefined&&deps.db===undefined&&
         ((deps.memory===true&&db===null)||(ownConnection!==null&&hasOriginalNodeSqliteAdapter(ownConnection)));
       bindOrdinaryV1BasicWhiffGuard(host,originalTimedLife);
+    }
+  }
+  // Only the already installed original ordinary play overworld. The
+  // selected writer, sword, regional rooms and injected adapters cannot opt in.
+  if (roomId === 'play' && deps.overworld === true && deps.design !== true && deps.db === undefined &&
+      originalOrdinary === undefined && swordSource === undefined && host instanceof WorldSim &&
+      Object.getPrototypeOf(host) === WorldSim.prototype && runtime.worldSaveHost === host &&
+      runtime.db === db && host.sizeCells === 512) {
+    const read = ordinaryTerrainAssemblyReads.get(host);
+    if (read !== undefined && read.db === db && deps.memory === true && db === null && !read.restored.applied &&
+        read.restored.reason === 'no-db' && host.grid === read.authored && host.grid.chunks.size === 1024) {
+      bindOriginalOrdinaryTerrainGenerationWorld(host, db, read.authored);
+      bindOriginalOrdinaryTerrainGenerationRoom(runtime, host, db, null);
+    } else if (db instanceof SqliteDb && ownConnection !== null && hasOriginalNodeSqliteAdapter(ownConnection) &&
+        deps.memory !== true && deps.dbPath !== ':memory:') {
+      const terrain = originalDepotTerrainOf.get(host);
+      const restored = read?.restored;
+      const pin = terrain?.root;
+      let initial: WorldSim['grid'] | null = null;
+      if (read !== undefined && read.db === db && terrain !== undefined && pin !== undefined &&
+          pin.raw === ownConnection && terrain.grid === host.grid && terrain.world === host &&
+          terrain.db === db && pin.current()) {
+        if (ordinaryTerrainFreshFile512(db, host, read, pin)) initial = host.grid;
+        else if (restored?.applied === true && restored.reason === 'ok' && restored.chunksMissing === 0 &&
+                 restored.chunksLoaded === 1024 && restored.fluidUnreadable === 0 && restored.fluidSkippedSolid === 0) {
+          // Subsequent original assembly may add unrelated NPC DDL. Re-pin
+          // schema for this read, while retaining the old root's data witness.
+          const readPin = pinOriginalNativeDepotTerrainRoot(db);
+          if (readPin?.raw === ownConnection && ordinaryTerrainReadback512(db, host, terrain.grid, readPin, true) &&
+              pin.current()) initial = host.grid;
+        }
+      }
+      bindOriginalOrdinaryTerrainGenerationWorld(host, db, initial);
+      bindOriginalOrdinaryTerrainGenerationRoom(runtime, host, db, grid => {
+        if (runtime.db !== db || runtime.worldSaveHost !== host || db.connection() !== ownConnection) return false;
+        const afterSave = pinOriginalNativeDepotTerrainRoot(db);
+        return afterSave?.raw === ownConnection && ordinaryTerrainReadback512(db, host, grid, afterSave, false);
+      });
     }
   }
   // The existing play --memory overworld has a real original room, but no file-settlement guard.

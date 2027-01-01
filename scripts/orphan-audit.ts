@@ -207,7 +207,6 @@ export const ORPHAN_KNOWN = new Map<string, string>([
   ['client/src/ui/r2_creek_waterworks_card.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):上闸水情私有卡片;12-18 4798897 引入。尚未接默认入口,接还是删未裁决。'],
   ['client/src/ui/r2_rehearsal_warning_card.ts', '演练预警只读卡片。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-784;12-16 8750cec 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/merchant_quote.ts', '货栈货架与价格的只读预览。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-785;12-16 903a094 引入。尚未接默认入口,接还是删未裁决。'],
-  ['server/src/net/original_ordinary_play_actor.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):显式选定的普通主人席位;12-23 a9c872a 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_dawn_creek_preview_routes.ts', '本机夹具的请求适配器。生产侧没有 importer,测试或脚本引用 4 处,含 WS-FND-810;12-16 1ff4dea 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_kiln_salt_dry_cliff_terrain.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):窑盐干崖私有地形与同档冷读;12-23 5def393 引入。尚未接默认入口,接还是删未裁决。'],
   ['server/src/net/r2_original_formal_dawn_https.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):运营者自持的可选直连 HTTPS 组装;12-23 4692de8 引入。尚未接默认入口,接还是删未裁决。'],

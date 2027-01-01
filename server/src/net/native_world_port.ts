@@ -2,7 +2,7 @@
  * provider installs the original class methods; this layer neither creates
  * native worlds nor derives authority from a matching object shape.
  */
-import type { WorldSaveHost } from './room.ts';
+import type { TerrainDelta, WorldSaveHost } from './room.ts';
 import type { DbLike, PlayerSnapshotRow } from '../db/repo.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { WorldGrid } from '../world/grid.ts';
@@ -24,10 +24,30 @@ export type NativeBasicWildlifeHit = Readonly<{
   meadowContact?: Readonly<{life: NativeMeadowWildlifeStamp; mode: 'melee-weapon' | 'unarmed-formula'}>;
 }>;
 
+/** Packed terrain only, not a movement/action permission or a persisted
+ * world claim. Chunk identities and live cells never cross the wire. */
+export type NativeOrdinaryTerrainChunk = Readonly<{
+  cx: number; cy: number; version: number; tiles: Uint32Array; identity: object;
+}>;
+export type NativeOrdinaryTerrainGeneration = Readonly<{
+  kind: 'unavailable'; generation: string | null;
+  reason: 'no-source' | 'unknown-scope' | 'changed-root';
+  rootCurrent: () => boolean;
+  /** Native present-tuple witness only, consumed inside the original Room. */
+  pinLegacyPresent?: () => (() => boolean) | null;
+  /** Present-only legacy bytes for the genuine observed root, never emptiness. */
+  legacyDelta?: (known: Record<string, number>) => TerrainDelta | null;
+}> | Readonly<{
+  kind: 'ready'; generation: string; revision: number; emptyPacked: number;
+  chunks: readonly NativeOrdinaryTerrainChunk[];
+  rootCurrent: () => boolean;
+  current: () => boolean;
+}>;
+
 type NativeMaterial = ReturnType<WorldSaveHost['materials']>;
 type RequiredNativeHost = Required<Pick<WorldSaveHost,
   'inventoryDetailOf' | 'carrySlotsOf' | 'saveLedgerTrackToDb' |
-  'vitalsOf' | 'playerPosition' | 'useItem' | 'brewAtFurnace' | 'alchemyForgePort'>>;
+  'vitalsOf' | 'playerPosition' | 'useItem' | 'brewAtFurnace' | 'alchemyForgePort' | 'terrainChunks'>>;
 type NativeValleyReader = Readonly<{body: DynamicBody; seatUse: symbol}>;
 
 /** Only the public native capability shape actually read by Room. A type
@@ -50,6 +70,8 @@ export type NativeWorld = WorldSaveHost & NativeMaterial & RequiredNativeHost & 
   setCell(x: number, y: number, fields: Partial<TileFields>): void;
   itemUseKind(itemId: number): 'FEATHER' | 'BUBBLE' | 'DEVICE' | 'FOOD' | 'OFFERING' | null;
   ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean;
+  captureOriginalOrdinaryTerrainGeneration(db: DbLike | null): NativeOrdinaryTerrainGeneration | null;
+  confirmOriginalOrdinaryTerrainReset(db: DbLike | null, before: WorldGrid, ready: WorldGrid | null): void;
   isActualOriginalOwn711WorldGround(raw: SqlConnection, actor: string, phase: 'idle' | 'active',
     expected: 'absent' | 'dropped'): boolean;
   roomSystemsReplayBlocked(): {blocked: boolean; reason: string};
@@ -76,6 +98,7 @@ export type NativeWorld = WorldSaveHost & NativeMaterial & RequiredNativeHost & 
 export type NativeWorldMethodKey =
   'advanceOriginalValleyCrabFrame' | 'alchemyForgePort' | 'applyPlayerMove' |
   'brewAtFurnace' | 'captureNativeBasicWildlifeHit' | 'captureOriginalNearNpcPlayerPlacement' |
+  'captureOriginalOrdinaryTerrainGeneration' | 'confirmOriginalOrdinaryTerrainReset' |
   'carrySlotsOf' | 'exportPlayerSnapshots' | 'groundItemsNear' |
   'hasOnlyOriginalV1ToastOven' | 'inventoryDetailOf' | 'isActualOriginalOwn711WorldGround' |
   'itemUseKind' | 'materials' |
@@ -83,7 +106,7 @@ export type NativeWorldMethodKey =
   'readOriginalNativeBoboAltarRangeRefusal' | 'readOriginalNativeBoboDuplicateOfferingRefusal' |
   'readOriginalNativeFeatherRangeRefusal' | 'readOriginalV1ToastOven' |
   'readOriginalValleyCrabPinch' | 'relightStationAt' | 'roomSystemsReplayBlocked' |
-  'saveLedgerTrackToDb' | 'saveToDb' | 'setCell' | 'takeGroundItemNear' | 'useItem';
+  'saveLedgerTrackToDb' | 'saveToDb' | 'setCell' | 'takeGroundItemNear' | 'terrainChunks' | 'useItem';
 
 export interface NativeWorldPort {
   isInstance(value: unknown): boolean;
@@ -127,7 +150,7 @@ export function sameNativeWorldMethod(value: object, key: NativeWorldMethodKey):
 
 /** The few direct original-method invocations are after native identity
  * checks; if the provider is missing, never substitute an instance method. */
-export function nativeWorldOriginalMethod<K extends NativeWorldMethodKey>(key: K): NativeWorld[K] {
+export function nativeWorldOriginalMethod<K extends NativeWorldMethodKey>(key: K): Pick<NativeWorld, NativeWorldMethodKey>[K] {
   if (installed === null) throw Error('Native world provider unavailable');
   const original = installed.originalMethods()[key];
   if (typeof original !== 'function') throw Error('Native world method unavailable');
@@ -136,4 +159,25 @@ export function nativeWorldOriginalMethod<K extends NativeWorldMethodKey>(key: K
 
 export function bindNativeLongPlayerSnapshotOmission(host: object, db: DbLike, roomId: string): ((report: object) => boolean) | null {
   return installed === null ? null : installed.bindLongPlayerSnapshotOmission(host, db, roomId);
+}
+
+/** One trusted assembly registration from the actual Room module after its
+ * class is defined. Like the native World provider, no external structural
+ * callback on a WsRoomLike is a source. The original Room's mounted WeakMap
+ * and nominal reader checks live in that module; no eager runtime Room import. */
+type NativeOrdinaryTerrainRoomReader = (room: object, userId: string) => NativeOrdinaryTerrainGeneration | null;
+let installedRoomTerrainReader: NativeOrdinaryTerrainRoomReader | null = null;
+
+export function installNativeOrdinaryTerrainRoomReader(reader: NativeOrdinaryTerrainRoomReader): void {
+  if (installedRoomTerrainReader !== null) {
+    if (installedRoomTerrainReader !== reader) throw Error('Native ordinary terrain Room reader already installed');
+    return;
+  }
+  if (typeof reader !== 'function') throw Error('Invalid native ordinary terrain Room reader');
+  installedRoomTerrainReader = reader;
+}
+
+export function readNativeOrdinaryTerrainGeneration(room: object, userId: string): NativeOrdinaryTerrainGeneration | null {
+  if (installedRoomTerrainReader === null || room === null || typeof room !== 'object') return null;
+  return installedRoomTerrainReader(room, userId);
 }

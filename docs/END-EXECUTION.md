@@ -71,6 +71,10 @@
 
 ## END-07
 
+**01-01 08:30（UTC+8）｜[#1318](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1318) `acb1f978` 已合｜实际基线 `0a2747b5`。** 用户 08:18 仅批准摘除 actor 三处共同过时登记、同步准确计数。双独立实际源码复审 `actor_registry_x_0101`、`wld_codec_x_0101`；378/561可达，183不可达＝43有效在册＋140未列；ORPHAN42/CROSS41，原 CLI 口径、探针、严格模式与测试原样。源码合入，未运行门禁或测试。
+
+**01-01 08:50:44（UTC+8）｜[#1320](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1320) `b16f86b7` 原普通房地形协议静态复核：** 只在原有真实应用/CLI 根路径引入被服务端与客户端共同消费的 `shared/net/terrain_generation.ts` 一处新生产文件；现生产 562 个，五应用根可达 375 个，联合两个真实 CLI 静态根 379 个；183 不可达＝43 在册＋140 未列，直接零引用 45（38 有测试消费、7 无引用），ORPHAN42/CROSS41 不变。原告警、加载探针、测试和门禁无改，未运行。
+
 1. 先读[零引用审计](../scripts/orphan-audit.ts)的扫描范围。历史基线 `a74f5f35`，变更 CLI 分类前静态清点在生产目录中找到 47 个零引用模块。其中 39 个有测试引用，3 个未登记。另外 8 个没有测试引用，均已登记。登记表合计 44 条。当时脚本目录不在该扫描范围；本轮窄批见下。以机器行 `unlisted` 和逐文件引用为准。旧版非严格模式会错误打印「全部已登记」。[报告摘要](../scripts/orphan-audit.ts)现按有无测试引用分别列出未登记数。报告模式退出 0 只说明脚本完成，严格模式仍会拒绝未登记项。
 2. 逐项核对下表的运行入口与测试引用。区分生产目录扫描、命令行装配、仅有判据三种情况。保留定义者、真实调用者、需要的权限及未具备的前提。
 
@@ -106,6 +110,8 @@
 3. 方向确认后小步提交，每轮给出变动前后的边和环。架构允许的新依赖按项目规则同步文档与判据，原本禁止的依赖优先拆解。不能扩大允许列表来覆盖未查明的环。
 
 **01-01（UTC+8）｜实际源 [#1315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1315) `6f70629b`：** 只把[夜窑原空箱归架几何](../server/src/world/r2_night_own_rack_shift_geometry.ts) 与[夜窑原场景布局](../server/src/world/r2_night_own_rack_shift_layout.ts) 两个 `import type` 从任务层原导出别名直接改为同一既存[共享十成员 `NightOwnOperation` 类型](../shared/types/r2_original_night_rack_shift_private_play.ts)，原别名、结构和运行语义不变。按现行 244 静态相对导入目录图（含类型边），`server/src/world` → `server/src/quests` 恰好去一条，实际目录边 83→82、未登记边 18→17；原 17 目录强连通分量仍在。本轮不改变 `MODULES.md` 的允许层级、244 判据或任何授权，不称解决大环；独立源码静审通过，未运行 244、其他测试或构建，END-08 保持未验。上列 11 条为历史基线候选，不与这次的当前实读数混用。
+
+**01-01 08:50:44（UTC+8）｜[#1320](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1320) `b16f86b7` WLD-07 静态目录图：** 静态实际服务端目录边仍82（未登记17），客户端仍16（未登记2），原 17 目录强连通分量保留；WS 的实际 nominal reader 新引用同属 net，客户端三维渲染至 net 为既有层边，编解码共用 shared 旧目录，不新增层关系或删除原边，原外组认领、MODULES.md、244 判据均不改，未运行；不称解决大环或 END-08 完成。
 
 ## END-09
 
