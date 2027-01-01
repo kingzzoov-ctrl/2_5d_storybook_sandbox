@@ -302,7 +302,13 @@ export class TouchBar {
     const avoid = this.activePanel === UiPanel.INVENTORY ? [layoutInventoryPanel(vw, vh).panel]
       : this.activePanel === UiPanel.RECIPE_TREE
         ? [layoutRecipePanel(vw, vh, 1).panel, layoutInventoryPanel(vw, vh, true).panel] : [];
-    return layoutTouchBarClearOf(vw, vh, avoid, this.buttons);
+    const layout = layoutTouchBarClearOf(vw, vh, avoid, this.buttons);
+    /* 与窄屏配方页的样式一致,主线提示下的旧按钮不再吞点按。 */
+    if (this.activePanel === UiPanel.RECIPE_TREE && vw <= 640) {
+      const close = layout.buttons.find((b) => b.id === 'close');
+      if (close) return { ...layout, bar: close.rect, buttons: [close] };
+    }
+    return layout;
   }
 
   mount(el: HTMLElement): void {

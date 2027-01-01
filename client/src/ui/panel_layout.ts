@@ -291,9 +291,9 @@ function recipeSpace(w: number, h: number) {
   const bagFixed = PANEL_MARGIN * 2 + TITLE_H + TAB_H + PAGER_H;
   const recipeFixed = PANEL_MARGIN * 2 + TITLE_H + RECIPE_FOOTER_H;
   const gap = 8;
-  const top = h <= 500 ? 60 : w <= 479 ? 144 : 212;
+  const top = h <= 500 ? 60 : w <= 640 ? 144 : 212;
   const remaining = h - top - gap - PANEL_MARGIN - bagFixed - recipeFixed;
-  const side = w > h || remaining < SLOTS_PER_PAGE_ROWS * CELL_PX_HARD_MIN + RECIPE_ROW_H;
+  const side = (w > h && (h <= 500 || w > 640)) || remaining < SLOTS_PER_PAGE_ROWS * CELL_PX_HARD_MIN + RECIPE_ROW_H;
   if (side) {
     const available = w - RECIPE_PANEL_W_MIN - PANEL_MARGIN * 2;
     const spare = Math.max(0, available - SLOTS_PER_ROW * CELL_PX_HARD_MIN);

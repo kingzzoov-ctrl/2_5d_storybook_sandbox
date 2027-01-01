@@ -351,9 +351,10 @@ export class UiOverlay {
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const showingRecipe = this.lastInvLayout !== null && this.lastInvLayout === this.recipeInv;
     this.inv = layoutInventoryPanel(w, h);
     this.recipeInv = layoutInventoryPanel(w, h, true);
-    this.lastInvLayout = null;
+    this.lastInvLayout = showingRecipe ? this.recipeInv : null;
     this.pitch = layoutPitchPanel(w, h);
   }
 
@@ -914,8 +915,8 @@ export class UiOverlay {
       }
     }
     /* ── ★ 第六轮审计 P1:派对 / 比分 ──
-       四个 `meta` 字段此前零读者;现在只要在派对里就有这一行(`text` 为空则不画)。 */
-    if (s.party.active) {
+       四个 `meta` 字段此前零读者;现在只要在派对里就有这一行(模式列表开着时让位,免得盖住可点的档位)。 */
+    if (s.party.active && s.panel !== 'PARTY') {
       const w = 420;
       const box: PanelRect = { x: (this.w - w) / 2, y: this.h - 140, w, h: 26 };
       if (rectVisible(box, this.w, this.h)) {
