@@ -137,9 +137,9 @@ G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回�
 
 G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 交[触屏丢下的按下与松开](WS-12-client-net-wiring.md#触屏丢下的按下与松开)。cross_review 在原 END-03 中查到换包误丢、绕过确认和遮盖，复核至 `8c4b659a` 通过。bench_review 发现隐式捕获下的滑出误丢，修正后复审至 `dfd80607` 通过。补 942-2、11 的钮内滑动及副键反例，已合 [#1292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1292) `601a7f06`。未运行测试。基线 `ec4ea443`，另认领 END-02 已交还的 `client/index.html` 快捷栏右侧丢下位置，配套 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
 
-G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` 交[相同提示的再次显示](WS-12-client-net-wiring.md#相同提示的再次显示)。visit_review 发现跨连接旧提示重显，修复后静审通过 `456d0745`。cross_review 核对源码和判据至 `ece7863c` 通过，已同步 `0a2747b5`。未运行测试。基线 `ec4ea443`，依据 `c7d0d8e3` 释放 END-03 后仅改 `client/src/main.ts` 飘字、`client/src/ui/game_hud.ts` 飘字、235/239/278/501 判据及对应文档。END-05、06 仍归原组。
+G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` 交[相同提示的再次显示](WS-12-client-net-wiring.md#相同提示的再次显示)。visit_review 发现跨连接旧提示重显，修复后静审通过 `456d0745`。cross_review 核对源码和判据至 `ece7863c` 通过，已同步 `20ad354c`。未运行测试。基线 `ec4ea443`，依据 `c7d0d8e3` 释放 END-03 后仅改 `client/src/main.ts` 飘字、`client/src/ui/game_hud.ts` 飘字、235/239/278/501 判据及对应文档。END-05、06 仍归原组。
 
-INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix/ts1317-native-guards` · [原生入口的类型与身份复核](WS-07-net-persist.md#原生入口的类型与身份复核)，代码 `12e18818` 经 cold_review 与 cross_review 独立静审，叠加 #1322 后类型错误为零，未运行测试 · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 原木剑 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
+INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix/ts1317-native-guards` · [原生入口的类型与身份复核](WS-07-net-persist.md#原生入口的类型与身份复核)，代码 `12e18818` 经 cold_review 与 cross_review 独立静审，叠加 #1322 后类型错误为零，已合 [#1324](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1324) `20ad354c`，释放本段，未运行测试 · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 原木剑 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
 
 ## 当前六路认领
 
