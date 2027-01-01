@@ -3,7 +3,7 @@ import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { canEnter,isSolidObj } from '../../../shared/world/passable.ts';
 import { ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP, buildArchiveFoyerServiceCircuitLayout, CASE_SITES,
   CLOCKWORK_RELAY_FIXTURES } from './chapters/kiln_archive_case_scene.ts';
-import type { ArchiveCaseRelayOperation } from '../quests/r2_original_archive_case_relay_story.ts';
+import type { ArchiveRelayOp } from '../../../shared/types/r2_original_archive_case_relay_private_play.ts';
 
 export const ARCHIVE_CASE_RELAY_MAP=ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP;
 export const ARCHIVE_CASE_RELAY_SIDE=64, ARCHIVE_CASE_RELAY_HEIGHT=40, ARCHIVE_CASE_RELAY_SEED=798;
@@ -21,8 +21,8 @@ const byOperation={
   'relay-read-north':['north'],'relay-read-south':['south'],'relay-isolate':['breaker'],
   'relay-select-south':['source'],'relay-end':['source'],'relay-abort':['source','relief','petition'],
   'relay-sign':['petition'],
-} as const satisfies Record<ArchiveCaseRelayOperation,readonly ArchiveCaseRelaySite[]>;
-export const archiveCaseRelaySitesFor=(op:ArchiveCaseRelayOperation):readonly ArchiveCaseRelaySite[]=>byOperation[op];
+} as const satisfies Record<ArchiveRelayOp,readonly ArchiveCaseRelaySite[]>;
+export const archiveCaseRelaySitesFor=(op:ArchiveRelayOp):readonly ArchiveCaseRelaySite[]=>byOperation[op];
 export const archiveCaseRelayEngineCell=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<64&&y>=0&&y<64;
 export const archiveCaseRelayLogicalCell=(x:number,y:number)=>archiveCaseRelayEngineCell(x,y)&&y<40;
 type AuthoredLayout=ReturnType<typeof buildArchiveFoyerServiceCircuitLayout>;

@@ -4,15 +4,18 @@ import { archiveCaseRelayPackedAt, archiveCaseRelayFoot, archiveCaseRelaySiteDis
   type ArchiveCaseRelaySite } from '../world/r2_archive_own_case_relay_layout.ts';
 import { WireColor, WIRE_BIT } from '../../../shared/types/tile.ts';
 
-export const archiveCaseRelayOperations=['open-roster','open-returns','read-roster','read-returns','file-lead',
-  'relay-start','relay-read-north','relay-read-south','relay-isolate','relay-select-south','relay-end','relay-abort','relay-sign'] as const;
-export type ArchiveCaseRelayOperation=typeof archiveCaseRelayOperations[number];
+import { ARCHIVE_RELAY_OPS as archiveCaseRelayOperations, archiveCaseRelayCounter, type ArchiveRelayOp as ArchiveCaseRelayOperation }
+  from '../../../shared/types/r2_original_archive_case_relay_private_play.ts';
+
+// The shared codec owns the exact same ordered, literal operation vocabulary.
+// Keep existing native consumer exports bound to that one real contract.
+export { archiveCaseRelayOperations, archiveCaseRelayCounter };
+export type { ArchiveCaseRelayOperation };
 export type ArchiveCaseRelayCommand=Readonly<{op:ArchiveCaseRelayOperation;ref:string;attemptEpoch:string}>;
 export const archiveCaseRelayUuid=(v:unknown):v is string=>typeof v==='string'&&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.exec(v)?.[0]===v;
 export const archiveCaseRelayScalar=(v:unknown):v is string=>typeof v==='string'&&
   /^[a-zA-Z0-9:_@.\/-]{1,160}$/.exec(v)?.[0]===v;
-export const archiveCaseRelayCounter=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&!Object.is(v,-0);
 export const archiveCaseRelayHex=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/.exec(v)?.[0]===v;
 export const archiveCaseRelayDigest=(s:string)=>createHash('sha256').update(s,'utf8').digest('hex');
 export function archiveCaseRelayKeys(v:unknown,keys:readonly string[]):v is Record<string,unknown>{

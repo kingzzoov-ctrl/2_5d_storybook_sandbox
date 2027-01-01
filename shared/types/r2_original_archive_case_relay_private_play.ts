@@ -59,10 +59,10 @@ export function readArchiveCaseRelayControlOutput(raw:unknown):ArchiveCaseRelayC
 /** Game grammar is independent of control. A request key is not a permit. */
 export const ARCHIVE_RELAY_IN='r2-archive-case-relay-game-input@1' as const;
 export const ARCHIVE_RELAY_OUT='r2-archive-case-relay-game-output@1' as const;
-export const ARCHIVE_RELAY_OPS=[
+export const ARCHIVE_RELAY_OPS=Object.freeze([
   'open-roster','open-returns','read-roster','read-returns','file-lead','relay-start',
   'relay-read-north','relay-read-south','relay-isolate','relay-select-south','relay-end','relay-abort','relay-sign',
-] as const;
+] as const);
 export type ArchiveRelayOp=typeof ARCHIVE_RELAY_OPS[number];
 export type ArchiveRelayDir='north'|'east'|'south'|'west';
 export type ArchiveRelayRequest=Readonly<{op:ArchiveRelayOp;ref:string;attemptEpoch:string}>;
@@ -90,7 +90,8 @@ export type ArchiveRelayOutput=Readonly<
 const uuid=isArchiveCaseRelayChoiceNonce;
 const scalarKey=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.exec(x)?.[0]===x;
 const hex64=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{64}$/.exec(x)?.[0]===x;
-const seq=(v:unknown):v is number=>typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=0xffffffff&&!Object.is(v,-0);
+export const archiveCaseRelayCounter=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&!Object.is(v,-0);
+const seq=(v:unknown):v is number=>archiveCaseRelayCounter(v)&&v<=0xffffffff;
 const point=(v:unknown,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<max&&!Object.is(v,-0);
 const paper=(v:unknown)=>v===null||(typeof v==='string'&&v.length>0&&v.length<=2048&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v));
 const pageKey=(v:unknown)=>v===null||v==='roster'||v==='returns';
