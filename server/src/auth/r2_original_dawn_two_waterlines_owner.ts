@@ -5,6 +5,8 @@ import type { LocalAccountAuthenticator, LocalAccountObservation, LocalAccountPr
 import type { LocalAccountHttpController } from './original_local_account_http.ts';
 import {readOriginalDawnWestRoundtripOwner,type OriginalDawnWestRoundtripOwner} from './r2_original_dawn_west_roundtrip_owner.ts';
 
+import {readOriginalDawnCreekOrchardOwner,type OriginalDawnCreekOrchardOwner} from './r2_original_dawn_creek_orchard_owner.ts';
+
 export const DAWN_TWO_WATERLINES_EDITION = 'dawn-town-two-waterlines@1' as const;
 export const DAWN_TWO_WATERLINES_ROOM_PREFIX = 'r2:dawn-own-two-waterlines:' as const;
 export const DAWN_TWO_WATERLINES_FILE_BASENAME = 'dawn-own-two-waterlines.sqlite' as const;
@@ -134,5 +136,37 @@ export function selectOriginalDawnTwoWaterlinesWestOriginOwner(pair:OriginalDawn
   }));
   westOriginPairs.set(origin,pair);
   westOrigins.set(pair,origin);
+  return readOriginalDawnTwoWaterlinesOwner(origin)?origin:null;
+}
+
+const creekOrchardOriginGrants=new WeakMap<OriginalDawnTwoWaterlinesOwner,OriginalDawnCreekOrchardOwner>();
+const creekOrchardOrigins=new WeakMap<OriginalDawnCreekOrchardOwner,OriginalDawnTwoWaterlinesOwner>();
+/** Nominal identity only, even after revocation. The selected File uses it
+ * to categorically refuse a journey origin at every other format. */
+export function isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(origin:OriginalDawnTwoWaterlinesOwner,
+    grant?:OriginalDawnCreekOrchardOwner):boolean{
+  const actual=creekOrchardOriginGrants.get(origin);
+  return actual!==undefined&&(grant===undefined||actual===grant);
+}
+/** The existing Dawn native predecessor executor uses single-origin fields.
+ * This preserves the exact @5 three-room grant, not old single-room
+ * or paired custody. Only an explicit @5 File ticket may consume it. */
+export function selectOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(grant:OriginalDawnCreekOrchardOwner):
+    OriginalDawnTwoWaterlinesOwner|null{
+  const actual=readOriginalDawnCreekOrchardOwner(grant);
+  if(!actual)return null;
+  const retained=creekOrchardOrigins.get(grant);
+  if(retained)return readOriginalDawnTwoWaterlinesOwner(retained)?retained:null;
+  const fields=fixedChoice({edition:actual.edition,roomId:actual.dawnRoomId,worldSaveId:actual.worldSaveId,saveEpoch:actual.saveEpoch});
+  if(!fields||readOriginalDawnCreekOrchardOwner(grant)!==actual)return null;
+  const current=()=>readOriginalDawnCreekOrchardOwner(grant)===actual;
+  const origin=Object.freeze({[ownerBrand]:true as const});
+  selected.set(origin,Object.freeze({...fields,scope:actual.scope,ownerId:actual.ownerId,
+    bindingDigest:actual.bindingDigest,origin:actual.origin,current,
+    observeSameSession:(session:LocalAuthSession)=>current()?actual.observeSameSession(session):null,
+    uses:(accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController)=>current()&&actual.uses(accounts,controller),
+  }));
+  creekOrchardOriginGrants.set(origin,grant);
+  creekOrchardOrigins.set(grant,origin);
   return readOriginalDawnTwoWaterlinesOwner(origin)?origin:null;
 }

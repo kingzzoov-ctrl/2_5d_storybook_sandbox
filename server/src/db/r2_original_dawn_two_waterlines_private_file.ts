@@ -7,7 +7,8 @@ import { Buffer } from 'node:buffer';
 import { readOriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwner } from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import { openOriginalDawnTwoWaterlinesNativeRoot,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER as waterMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,
-  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER,R2_ORIGINAL_DAWN_WEST_FILE_MARKER,DAWN_POSTAL_STATION_TABLE,
+  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER,R2_ORIGINAL_DAWN_WEST_FILE_MARKER,
+  R2_ORIGINAL_DAWN_CREEK_ORCHARD_FILE_MARKER,DAWN_POSTAL_STATION_TABLE,
   isOriginalDawnTwoWaterlinesPrivateNativeRaw,SqliteDb,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from './driver.sqlite.ts';
 import { checksumOf,createUser,readSchemaSql,readRoomSystemsSql,readWorldPersistenceSql,readRoomRuntimeSql,
   migrateRoomSystems,migrateWorldPersistence,migrateRoomRuntime,AccessMode,RoomStatus,RoomRole,
@@ -24,7 +25,7 @@ import { DAWN_BOOKMARK_TABLE, DAWN_BOOKMARK_DDL, DAWN_BOOKMARK_EMPTY_BODY, dawnB
   hasDawnBookmarkPrerequisites, parseDawnBookmarkJournal, type DawnBookmarkAction, type DawnBookmarkActionName,
   type DawnBookmarkJournal } from './r2_dawn_return_bookmark_journal.ts';
 import type { OriginalDawnWestRoundtripOwner } from '../auth/r2_original_dawn_west_roundtrip_owner.ts';
-import { isOriginalDawnTwoWaterlinesWestOriginOwner } from '../auth/r2_original_dawn_two_waterlines_owner.ts';
+import { isOriginalDawnTwoWaterlinesWestOriginOwner,isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner } from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import { DAWN_WEST_ROUNDTRIP_FORMAT,DAWN_WEST_ROUNDTRIP_TABLE,DAWN_WEST_ROUNDTRIP_DDL,DAWN_WEST_ROUNDTRIP_EMPTY_BODY,
   parseDawnWestRoundtripJournal,readDawnWestRoundtripPrior,hasDawnWestRoundtripPrerequisites,
   appendDawnWestRoundtripJournal,lookupDawnWestRoundtripRequest,parseDawnWestRoundtripAction,dawnWestRoundtripExactRequest,
@@ -33,13 +34,27 @@ import { DAWN_WEST_ROUNDTRIP_FORMAT,DAWN_WEST_ROUNDTRIP_TABLE,DAWN_WEST_ROUNDTRI
 import { DAWN_WEST_CREEK_MAP,DAWN_WEST_CREEK_SEED,encodeDawnWestCut,parseDawnWestCut,
   parseDawnWestRoundtripTerminalReceipt,type DawnWestRoundtripTerminalReceipt }
   from './r2_original_dawn_west_roundtrip_private_file.ts';
+import { DAWN_CREEK_ORCHARD_FORMAT,readOriginalDawnCreekOrchardOwner }
+  from '../auth/r2_original_dawn_creek_orchard_owner.ts';
+import { DAWN_CREEK_ORCHARD_CROSSING_TABLE,DAWN_CREEK_ORCHARD_CROSSING_DDL,
+  DAWN_CREEK_ORCHARD_CROSSING_EMPTY_BODY,parseDawnCreekOrchardCrossingJournal,
+  type DawnCreekOrchardRegion }
+  from './r2_dawn_creek_orchard_crossing_journal.ts';
+import { CREEK_ORCHARD_CHAPTER_TABLE,CREEK_ORCHARD_CHAPTER_DDL,CREEK_ORCHARD_CHAPTER_EMPTY_BODY }
+  from './r2_dawn_creek_orchard_chapter_ledger.ts';
+import { dawnCreekOrchardRegions,attachDawnCreekOrchardFile,
+  parseDawnCreekOrchardCut,encodeDawnCreekOrchardCut,parseDawnCreekOrchardTerminalReceipt,
+  readDawnCreekOrchardRouteRow,readDawnCreekOrchardHistory,
+  type DawnCreekOrchardFileAccess,type DawnCreekOrchardRoot,type DawnCreekOrchardPorts,
+  type DawnCreekOrchardScope,type DawnCreekOrchardTerminalReceipt,type DawnCreekOrchardTurnOperation,type DawnCreekOrchardHistory }
+  from './r2_original_dawn_creek_orchard_private_file.ts';
 import type { RoomRuntime } from '../net/room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { DT,TICK_HZ,type DynamicBody } from '../../../shared/types/physics.ts';
 import { LIVING_WORLD_DDL } from './livingworld_schema.ts';
 import { DAWN_TOWN_TWO_WATERLINES,DAWN_TOWN_TWO_WATERLINES_VERSION,buildDawnTownTwoWaterlinesScene } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
 import type { DawnTwoWaterlinesAttempt,DawnTwoWaterlinesPhoneBinding } from '../net/r2_original_dawn_two_waterlines_private_service.ts';
-import type { DawnTwoWaterlinesNativeSelection,DawnWestRoundtripSelectionScope } from '../net/r2_original_dawn_two_waterlines_native_application.ts';
+import type { DawnTwoWaterlinesNativeSelection,DawnWestRoundtripSelectionScope,DawnCreekOrchardSelectionScope } from '../net/r2_original_dawn_two_waterlines_native_application.ts';
 import { currentDawnBookmarkOperatorConstruction,completedDawnBookmarkOperatorConstruction,
   readDawnBookmarkOperatorPreviousTerminal,parseDawnBookmarkOperatorTerminalReceipt,
   type DawnBookmarkOperatorConstruction,type DawnBookmarkOperatorTerminalReceipt }
@@ -50,7 +65,8 @@ const uuid=(x:unknown):x is string=>typeof x==='string'&&
 export const DAWN_TWO_WATERLINES_POSTAL_FORMAT='two-waterlines-postal-v1' as const;
 export const DAWN_TWO_WATERLINES_BOOKMARK_FORMAT='two-waterlines-postal-bookmark-v1' as const;
 export const DAWN_TWO_WATERLINES_WEST_FORMAT=DAWN_WEST_ROUNDTRIP_FORMAT;
-export type DawnTwoWaterlinesExtendedFormat=typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT|typeof DAWN_TWO_WATERLINES_BOOKMARK_FORMAT|typeof DAWN_TWO_WATERLINES_WEST_FORMAT;
+export type DawnTwoWaterlinesExtendedFormat=typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT|typeof DAWN_TWO_WATERLINES_BOOKMARK_FORMAT|
+  typeof DAWN_TWO_WATERLINES_WEST_FORMAT|typeof DAWN_CREEK_ORCHARD_FORMAT;
 export type DawnTwoWaterlinesFileFormat='two-waterlines-v1'|DawnTwoWaterlinesExtendedFormat;
 export type DawnTwoWaterlinesTurnAction=DawnTwoWaterlineAction|DawnPostalAction|DawnBookmarkAction;
 export type DawnPostalStations=Readonly<{dispatch:string;relay:string}>;
@@ -64,6 +80,7 @@ export type DawnTwoWaterlinesDriverOpenInput=Readonly<{
   format:DawnTwoWaterlinesFileFormat;
   operator?:DawnBookmarkOperatorConstruction;
   west?:Readonly<{creekRoomId:string;current():boolean}>;
+  creekOrchard?:Readonly<{creekRoomId:string;orchardRoomId:string;current():boolean;markTouched():boolean}>;
   readSelectedTerminal(raw:SqlConnection,physical:Readonly<{device:string;inode:string}>):boolean;
 }>;
 const driverSelections=new WeakMap<DawnTwoWaterlinesDriverSelection,DawnTwoWaterlinesDriverOpenInput>();
@@ -73,7 +90,7 @@ export function consumeDawnTwoWaterlinesDriverSelection(selection:DawnTwoWaterli
   if(driverSelections.get(selection)!==input||!readOriginalDawnTwoWaterlinesOwner(input.owner))return false;
   driverSelections.delete(selection);
   return (input.operator===undefined||currentDawnBookmarkOperatorConstruction(input.operator))&&
-    (input.west===undefined||input.west.current());
+    (input.west===undefined||input.west.current())&&(input.creekOrchard===undefined||input.creekOrchard.current());
 }
 const fileBrand:unique symbol=Symbol('Dawn selected physical file');
 const rootBrand:unique symbol=Symbol('Dawn selected scoped native use');
@@ -87,6 +104,7 @@ type Owner=NonNullable<ReturnType<typeof readOriginalDawnTwoWaterlinesOwner>>;
 type Identity=Readonly<Pick<Owner,'edition'|'ownerId'|'roomId'|'worldSaveId'|'saveEpoch'|'bindingDigest'|'mapVersion'|'visit'>&{
   installation:string;fileScope:string;terrainEpochRef:string;format:DawnTwoWaterlinesFileFormat;
   westCreekRoomId?:string;
+  creekOrchard?:Readonly<{creekRoomId:string;orchardRoomId:string}>;
 }>;
 type Choice=Readonly<{path:string;format?:DawnTwoWaterlinesExtendedFormat}&
   ({mode:'create';displayName:string}|{mode:'reopen';installation:string})>;
@@ -95,9 +113,11 @@ const postalSections=[...waterSections,'postal'] as const;
 const bookmarkSections=[...postalSections,'bookmark'] as const;
 type WaterSection=typeof waterSections[number];
 const westSections=[...bookmarkSections,'west'] as const;
-type Section=typeof westSections[number];
-export type DawnTwoWaterlinesSections=Readonly<Record<WaterSection,string> & {postal?:string;bookmark?:string;west?:string}>;
-const sectionNames=(format:DawnTwoWaterlinesFileFormat)=>format===DAWN_TWO_WATERLINES_WEST_FORMAT?westSections:
+const coSections=[...bookmarkSections,'creekOrchard'] as const;
+type Section=typeof westSections[number]|'creekOrchard';
+export type DawnTwoWaterlinesSections=Readonly<Record<WaterSection,string> & {postal?:string;bookmark?:string;west?:string;creekOrchard?:string}>;
+const sectionNames=(format:DawnTwoWaterlinesFileFormat)=>format===DAWN_CREEK_ORCHARD_FORMAT?coSections:
+  format===DAWN_TWO_WATERLINES_WEST_FORMAT?westSections:
   format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT?bookmarkSections:
   format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?postalSections:waterSections;
 export type DawnTwoWaterlinesCut=Readonly<{frame:number;tick:number;image:string;sections:DawnTwoWaterlinesSections}>;
@@ -112,6 +132,7 @@ export type DawnTwoWaterlinesRootView=Identity&Readonly<{
   file:DawnTwoWaterlinesFile;db:SqliteDb;raw:SqlConnection;room:RoomRuntime;world:WorldSim;
   phase:Phase;frame:number;tick:number;nowMs:number;actor:Actor|null;sections:DawnTwoWaterlinesSections|null;
   westActiveVisit?:0|1|2;
+  creekOrchardActive?:Readonly<{visit:0|1|2|3|4;region:DawnCreekOrchardRegion}>;
   pinCurrentOwnerMember():Readonly<{body:DynamicBody;bodyRef:string;current():boolean}>|null;
   casJournal(expect:string,next:string):boolean;
   readPostalStations():DawnPostalStations|null;
@@ -171,6 +192,13 @@ export function readDawnWestRoundtripRoomRoot(root:object,operation:DawnWestRoun
   const other=westAdjacentReads.get(root as DawnWestRoundtripRoot);
   return other?.room===room&&other.world===world&&other.current()?other:null;
 }
+const coConstructionBrand:unique symbol=Symbol('actual @5 file composition ticket');
+export type DawnCreekOrchardFileConstruction=Readonly<{[coConstructionBrand]:true}>;
+const coConstructions=new WeakMap<DawnCreekOrchardFileConstruction,DawnCreekOrchardPorts>();
+export function consumeDawnCreekOrchardFileConstruction(ticket:DawnCreekOrchardFileConstruction,ports:DawnCreekOrchardPorts):boolean{
+  if(coConstructions.get(ticket)!==ports)return false;
+  coConstructions.delete(ticket);return true;
+}
 const files=new WeakMap<DawnTwoWaterlinesFile,FileView>();
 const bornWorlds=new WeakMap<WorldSim,DawnTwoWaterlinesFile>();
 const roots=new WeakMap<object,Readonly<{use:Use;view:DawnTwoWaterlinesRootView;current():boolean}>>();
@@ -200,7 +228,7 @@ const postalStationDDL='CREATE TABLE '+DAWN_POSTAL_STATION_TABLE+' ('+
   ' terrain_epoch TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit=0), x INTEGER NOT NULL, y INTEGER NOT NULL,'+
   ' item_id INTEGER NOT NULL CHECK(item_id=516),'+
   " CHECK((slot=1 AND role='dispatch' AND x=26 AND y=4) OR (slot=2 AND role='relay' AND x=16 AND y=15))) STRICT";
-const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768,postal:512,bookmark:512,west:384*1024});
+const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768,postal:512,bookmark:512,west:384*1024,creekOrchard:700*1024});
 const normalBaselinePragmas=[
   'PRAGMA journal_mode = WAL;', 'PRAGMA synchronous = NORMAL;', 'PRAGMA foreign_keys = ON;',
   'PRAGMA busy_timeout = 5000;', 'PRAGMA temp_store = MEMORY;', 'PRAGMA cache_size = -16000;',
@@ -308,9 +336,11 @@ function catalogExact(raw:SqlConnection,expected:ReadonlyMap<string,CatalogRow>)
 // table in the selected format has exactly its isolated one-owner bounds.
 const captureTables=['schema_migrations','users','rooms','room_players','room_chunks','room_chunk_roofs','room_world_state',
   'room_runtime_state','room_systems_state','player_equipment_state','room_events','sqlite_sequence','npcs',incumbent,journal,regional] as const;
-function readImage(raw:SqlConnection,postal:boolean,bookmark:boolean,west=false):string|null {
+function readImage(raw:SqlConnection,postal:boolean,bookmark:boolean,west=false,co=false):string|null {
   try {
-    const tables=west?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE,DAWN_WEST_ROUNDTRIP_TABLE]:bookmark?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE]:
+    const tables=co?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE,
+      DAWN_CREEK_ORCHARD_CROSSING_TABLE,CREEK_ORCHARD_CHAPTER_TABLE]:
+      west?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE,DAWN_WEST_ROUNDTRIP_TABLE]:bookmark?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE,DAWN_BOOKMARK_TABLE]:
       postal?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE]:captureTables;
     const out=tables.map(n=>{
       const rows=raw.all('SELECT * FROM main.'+n+' LIMIT 65',[]);
@@ -329,6 +359,10 @@ function readImage(raw:SqlConnection,postal:boolean,bookmark:boolean,west=false)
             throw Error('Private Dawn bookmark body is not a native UTF-8 scalar');
           return [key,'bookmark-body-sha256',Buffer.byteLength(v,'utf8'),sha(v)];
         }
+        if(co&&n===CREEK_ORCHARD_CHAPTER_TABLE&&key==='body'){
+          if(typeof v!=='string'||Buffer.from(v,'utf8').toString('utf8')!==v)throw Error('Private @5 noncanonical Chapter bytes');
+          return [key,'creek-chapter-sha256',Buffer.byteLength(v,'utf8'),sha(v)];
+        }
         if(v instanceof Uint8Array)return [key,'blob',Buffer.from(v).toString('base64')];
         if(v===null||typeof v==='string'||typeof v==='number'&&Number.isFinite(v))return [key,'scalar',v];
         throw Error('Private Dawn native scalar unknown');
@@ -341,11 +375,13 @@ type InstallOptions=Readonly<{terrain(root:DawnTwoWaterlinesRoot):string|null;
   incumbent(root:DawnTwoWaterlinesRoot):string|null;mount(root:DawnTwoWaterlinesRoot):boolean}>;
 type ResumeOptions=Readonly<{terrain(root:DawnTwoWaterlinesRoot):boolean;player(root:DawnTwoWaterlinesRoot):boolean;
   incumbent(root:DawnTwoWaterlinesRoot):boolean;mount(root:DawnTwoWaterlinesRoot):boolean;
-  westPlayer?(root:DawnWestRoundtripRoot,room:RoomRuntime,world:WorldSim,raw:SqlConnection,section:string):boolean}>;
+  westPlayer?(root:DawnWestRoundtripRoot,room:RoomRuntime,world:WorldSim,raw:SqlConnection,section:string):boolean;
+  coPlayer?(root:DawnCreekOrchardRoot,room:RoomRuntime,world:WorldSim,raw:SqlConnection,section:string):boolean}>;
 type TerminalOptions=Readonly<{
   terrain(root:DawnTwoWaterlinesRoot):string|null;player(root:DawnTwoWaterlinesRoot):string|null;
   incumbent(root:DawnTwoWaterlinesRoot):string|null;drained():boolean;
   westPlayer?(root:DawnWestRoundtripRoot,room:RoomRuntime,world:WorldSim,raw:SqlConnection):string|null;
+  coPlayer?(root:DawnCreekOrchardRoot,room:RoomRuntime,world:WorldSim,raw:SqlConnection):string|null;
 }>;
 const npcDDL=LIVING_WORLD_DDL.split(';').map(s=>s.trim()).find(s=>s.startsWith('CREATE TABLE IF NOT EXISTS npcs ('))
   ?.replace('CREATE TABLE IF NOT EXISTS ','CREATE TABLE ');
@@ -364,19 +400,35 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     throw Error('Private Dawn one-use application constructor required');
   const operator=appSelection.operator;
   const west:DawnWestRoundtripSelectionScope|null=appSelection.west??null;
+  const co:DawnCreekOrchardSelectionScope|null=appSelection.creekOrchard??null;
   const choiceCopy=Object.freeze({...choice});
-  const westSelected=choiceCopy.format===DAWN_TWO_WATERLINES_WEST_FORMAT;
+  const westSelected=choiceCopy.format===DAWN_TWO_WATERLINES_WEST_FORMAT,coSelected=choiceCopy.format===DAWN_CREEK_ORCHARD_FORMAT;
+  const coOwner=co?readOriginalDawnCreekOrchardOwner(co.owner):null;
   if(west&&!west.current())throw Error('Private Dawn WEST original accepted control changed before pair resolution');
   const westAuthority=west?await import('../auth/r2_original_dawn_west_roundtrip_owner.ts'):null;
   const westOwner=west&&westAuthority?.readOriginalDawnWestRoundtripOwner(west.owner);
   const selecting=()=> (operator===null||currentDawnBookmarkOperatorConstruction(operator))&&
-    (!west||!!westOwner&&west.current()&&westAuthority?.readOriginalDawnWestRoundtripOwner(west.owner)===westOwner);
+    (!west||!!westOwner&&west.current()&&westAuthority?.readOriginalDawnWestRoundtripOwner(west.owner)===westOwner)&&
+    (!co||!!coOwner&&co.current()&&readOriginalDawnCreekOrchardOwner(co.owner)===coOwner);
   if(westSelected!==!!west||westSelected&&(!west||!westOwner||operator!==null||
      !isOriginalDawnTwoWaterlinesWestOriginOwner(owner,west.owner)||westOwner.dawnRoomId!==source.roomId||
      westOwner.scope!==source.scope||westOwner.bindingDigest!==source.bindingDigest||westOwner.ownerId!==source.ownerId||
      westOwner.worldSaveId!==source.worldSaveId||westOwner.saveEpoch!==source.saveEpoch)||
      !westSelected&&isOriginalDawnTwoWaterlinesWestOriginOwner(owner))
     throw Error('Private Dawn WEST requires selected exact paired owner; old formats cannot consume it');
+  if(coSelected!==!!co||coSelected&&(!co||!coOwner||operator!==null||west!==null||
+     !isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(owner,co.owner)||coOwner.dawnRoomId!==source.roomId||
+     coOwner.scope!==source.scope||coOwner.bindingDigest!==source.bindingDigest||coOwner.ownerId!==source.ownerId||
+     coOwner.worldSaveId!==source.worldSaveId||coOwner.saveEpoch!==source.saveEpoch)||
+     !coSelected&&isOriginalDawnTwoWaterlinesCreekOrchardOriginOwner(owner))
+    throw Error('Private Dawn @5 requires selected exact three-room owner');
+  const coPrevious=co?parseDawnCreekOrchardTerminalReceipt(co.previousTerminal):null;
+  if(co&&(!selecting()||(choiceCopy.mode==='reopen'?(!coPrevious||coPrevious.installation!==choiceCopy.installation||
+     coPrevious.dawnRoomId!==coOwner?.dawnRoomId||coPrevious.creekRoomId!==coOwner?.creekRoomId||
+     coPrevious.orchardRoomId!==coOwner?.orchardRoomId||coPrevious.worldSaveId!==source.worldSaveId||
+     coPrevious.saveEpoch!==source.saveEpoch):co.previousTerminal!==null)))
+    throw Error('Private @5 cold selection requires its exact prior terminal');
+  const coRooms=coOwner?Object.freeze({creekRoomId:coOwner.creekRoomId,orchardRoomId:coOwner.orchardRoomId}):null;
   const westPrevious=west?parseDawnWestRoundtripTerminalReceipt(west.previousTerminal):null;
   if(west&&(!selecting()||(choiceCopy.mode==='reopen'?(!westPrevious||westPrevious.installation!==choiceCopy.installation||
     westPrevious.dawnRoomId!==westOwner?.dawnRoomId||westPrevious.creekRoomId!==westOwner?.creekRoomId||
@@ -390,33 +442,38 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const clock=Object.freeze({nowMs:()=>Date.now()});
   if(source.edition!==DAWN_TOWN_TWO_WATERLINES_VERSION||
      (choiceCopy.format!==undefined&&choiceCopy.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT&&
-      choiceCopy.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT&&choiceCopy.format!==DAWN_TWO_WATERLINES_WEST_FORMAT)||
+      choiceCopy.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT&&choiceCopy.format!==DAWN_TWO_WATERLINES_WEST_FORMAT&&
+      choiceCopy.format!==DAWN_CREEK_ORCHARD_FORMAT)||
      (choiceCopy.mode==='create'?typeof choiceCopy.displayName!=='string'||choiceCopy.displayName.length<1||
       choiceCopy.displayName.length>120||choiceCopy.displayName.trim()!==choiceCopy.displayName||
       /[\u0000-\u001f\u007f]/u.test(choiceCopy.displayName)||
       Buffer.from(choiceCopy.displayName,'utf8').toString('utf8')!==choiceCopy.displayName:
       choiceCopy.mode!=='reopen'||!uuid(choiceCopy.installation)))throw Error('Private Dawn explicit owner file choice refused');
-  const [{RoomRuntime},{WorldSim},{ownsDawnTwoWaterlinesPhoneBinding,readDawnTwoWaterlinesAttempt},westTerrain,westActor]=await Promise.all([
+  const [{RoomRuntime},{WorldSim},{ownsDawnTwoWaterlinesPhoneBinding,readDawnTwoWaterlinesAttempt},westTerrain,westActor,coTerrain,coActor,coWork]=await Promise.all([
     import('../net/room.ts'),import('../sim/world_sim.ts'),import('../net/r2_original_dawn_two_waterlines_private_service.ts'),
     westSelected?import('../sim/r2_dawn_west_roundtrip_native.ts'):Promise.resolve(null),
     westSelected?import('../net/r2_dawn_west_roundtrip_actor.ts'):Promise.resolve(null),
+    coSelected?import('../sim/r2_dawn_creek_orchard_native.ts'):Promise.resolve(null),
+    coSelected?import('../net/r2_dawn_creek_orchard_actor.ts'):Promise.resolve(null),
+    coSelected?import('../sim/r2_dawn_creek_orchard_work.ts'):Promise.resolve(null),
   ]);
   if(readOriginalDawnTwoWaterlinesOwner(owner)!==source||!selecting())
     throw Error('Private Dawn current custody changed before native selection');
   const pinNativeOwner=RoomRuntime.prototype.pinDawnTwoWaterlinesActor;
   const installation=choiceCopy.mode==='create'?randomUUID():choiceCopy.installation;
   const selectedOwner=source;
-  const format=choiceCopy.format??'two-waterlines-v1',bookmark=westSelected||format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,
+  const format=choiceCopy.format??'two-waterlines-v1',bookmark=westSelected||coSelected||format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,
     postal=bookmark||format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
-  const marker=westSelected?R2_ORIGINAL_DAWN_WEST_FILE_MARKER:bookmark?R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER:postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:waterMarker;
+  const marker=westSelected?R2_ORIGINAL_DAWN_WEST_FILE_MARKER:coSelected?R2_ORIGINAL_DAWN_CREEK_ORCHARD_FILE_MARKER:bookmark?R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER:postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:waterMarker;
   const ownerDDL=ownerTableDDL(marker),ownerTable='main.'+marker;
   const getId=(physical:Readonly<{device:string;inode:string}>):Identity=>{
     const fileScope=sha(JSON.stringify([selectedOwner.scope,selectedOwner.bindingDigest,physical.device,physical.inode,installation,
-      ...(postal?[format]:[]),...(westRoomId?[westRoomId,DAWN_WEST_CREEK_MAP]:[])]));
+      ...(postal?[format]:[]),...(westRoomId?[westRoomId,DAWN_WEST_CREEK_MAP]:[]),
+      ...(coRooms?[coRooms.creekRoomId,coRooms.orchardRoomId,'creek-bay-graybox@2','orchard-valley-first-mill@1']:[])]));
     return Object.freeze({edition:selectedOwner.edition,mapVersion:selectedOwner.mapVersion,ownerId:selectedOwner.ownerId,roomId:selectedOwner.roomId,
       worldSaveId:selectedOwner.worldSaveId,saveEpoch:selectedOwner.saveEpoch,bindingDigest:selectedOwner.bindingDigest,visit:0,installation,
       format,fileScope,terrainEpochRef:sha(JSON.stringify([selectedOwner.edition,fileScope,installation,'native-v5'])),
-      ...(westRoomId?{westCreekRoomId:westRoomId}:{})});
+      ...(westRoomId?{westCreekRoomId:westRoomId}:{}),...(coRooms?{creekOrchard:coRooms}:{})});
   };
   const now=clock.nowMs();
   if(!whole(now))throw Error('Private Dawn selected clock invalid');
@@ -433,6 +490,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   }
   if(bookmark)addExactTable(catalog,DAWN_BOOKMARK_TABLE,DAWN_BOOKMARK_DDL);
   if(westSelected)addExactTable(catalog,DAWN_WEST_ROUNDTRIP_TABLE,DAWN_WEST_ROUNDTRIP_DDL);
+  if(coSelected){
+    addExactTable(catalog,DAWN_CREEK_ORCHARD_CROSSING_TABLE,DAWN_CREEK_ORCHARD_CROSSING_DDL);
+    addExactTable(catalog,CREEK_ORCHARD_CHAPTER_TABLE,CREEK_ORCHARD_CHAPTER_DDL);
+  }
   const preIncumbentCatalog=new Map(catalog);
   addExactTable(catalog,incumbent,incumbentDDL);
   addExactTable(catalog,'npcs',npcDDL);
@@ -558,23 +619,69 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     return Object.freeze({route,b,priorScope,
       prior:readDawnWestRoundtripPrior(b.post.curtain,b.post.body,b.body,priorScope)});
   }
+  const coScope=(id:Identity):DawnCreekOrchardScope|null=>id.creekOrchard?Object.freeze({
+    worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,ownerId:id.ownerId,installation:id.installation,
+    dawnRoomId:id.roomId,...id.creekOrchard}):null;
+  const coEpoch=(id:Identity,region:DawnCreekOrchardRegion)=>region==='dawn'?id.terrainEpochRef:
+    sha(JSON.stringify([id.format,id.fileScope,id.installation,region,
+      region==='creek'?id.creekOrchard?.creekRoomId:id.creekOrchard?.orchardRoomId,'native-v5']));
+  const coRoute=(raw:SqlConnection,id:Identity)=>{
+    const src=coScope(id),body=src?readDawnCreekOrchardRouteRow(raw,src):null;
+    const journal=body!==null?parseDawnCreekOrchardCrossingJournal(body):null;
+    return body!==null&&journal?Object.freeze({body,journal}):null;
+  };
+  function coHistory(raw:SqlConnection,id:Identity,frames:Readonly<Record<DawnCreekOrchardRegion,number>>,
+      phase:Phase){
+    const src=coScope(id),b=bookmarkBody(raw,id,frames.dawn,frames.dawn);
+    if(!src||!b||!tickNo(frames.creek)||!tickNo(frames.orchard))return null;
+    const prior=readDawnWestRoundtripPrior(b.post.curtain,b.post.body,b.body,Object.freeze({
+      frame:frames.dawn,tick:frames.dawn,terrainEpochRef:id.terrainEpochRef,
+      dispatchStationRef:b.post.stations.dispatch,relayStationRef:b.post.stations.relay}));
+    const roomMeta=(region:DawnCreekOrchardRegion,roomId:string)=>Object.freeze({
+      roomId,terrainEpochRef:coEpoch(id,region),frame:frames[region],tick:frames[region]});
+    const actualPhase=(inside:boolean)=>sameOwner()&&readOriginalNodeSqliteNativeTransactionActive(raw)===inside;
+    const h=readDawnCreekOrchardHistory(raw,src,Object.freeze({dawn:roomMeta('dawn',id.roomId),
+      creek:roomMeta('creek',src.creekRoomId),orchard:roomMeta('orchard',src.orchardRoomId)}),prior,actualPhase,phase==='active');
+    if(!h)return null;
+    if(h.journal.receipts.length>0){
+      if(!prior||b.decoded.bookmark===null||h.journal.receipts[0]!.from.frame<=b.decoded.bookmark.frame)return null;
+      const curtain=parseDawnTwoWaterlineJournal(b.post.curtain);
+      if(!curtain?.a||!curtain.b||!curtain.office||!b.decoded.lamp)return null;
+      const oldRefs=new Set<string>([b.post.stations.dispatch,b.post.stations.relay,prior.letterRef]);
+      for(const e of [curtain.a,curtain.b,curtain.office,b.decoded.lamp,b.decoded.bookmark]){
+        oldRefs.add(e.ref);oldRefs.add(e.turnRef);
+      }
+      for(const e of b.post.decoded.events){oldRefs.add(e.ref);oldRefs.add(e.turnRef);oldRefs.add(e.stationRef);}
+      if(h.journal.receipts.some(x=>oldRefs.has(x.ref)||oldRefs.has(x.transferRef))||
+         h.chapterImage.receipts.some(x=>oldRefs.has(x.command.ref)))return null;
+      const routeRefs=new Set(h.journal.receipts.flatMap(x=>[x.ref,x.transferRef]));
+      if(h.chapterImage.receipts.some(x=>routeRefs.has(x.command.ref)))return null;
+    }
+    return h;
+  }
   function exactRows(raw:SqlConnection,id:Identity,frame:number|null,preIncumbent=false) {
     if(!catalogExact(raw,catalog)&&(!preIncumbent||!catalogExact(raw,preIncumbentCatalog)))return false;
     if(postal&&!postalStations(raw,id))return false;
-    const owners=raw.all('SELECT id FROM main.users LIMIT 2',[]),roles=raw.all('SELECT room_id,user_id,role FROM main.room_players LIMIT '+(westSelected?3:2),[]),
-      rooms=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick,access_mode FROM main.rooms LIMIT '+(westSelected?3:2),[]),
+    const count=coSelected?3:westSelected?2:1;
+    const owners=raw.all('SELECT id FROM main.users LIMIT 2',[]),roles=raw.all('SELECT room_id,user_id,role FROM main.room_players LIMIT ?',[count+1]),
+      rooms=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick,access_mode FROM main.rooms LIMIT ?',[count+1]),
       versions=raw.all('SELECT version,name,checksum,applied_at FROM main.schema_migrations ORDER BY version LIMIT 5',[]),
       r=rooms.find(v=>v.id===id.roomId),creek=westSelected?rooms.find(v=>v.id===westRoomId):undefined,
-      route=westSelected?westRow(raw,id):null;
+      route=westSelected?westRow(raw,id):null,coRouteState=coSelected?coRoute(raw,id):null;
     const validRoom=(x:Row|undefined,expectedSeed:number)=>x?.owner_id===id.ownerId&&x.status===RoomStatus.CLOSED&&
       x.world_seed===expectedSeed&&x.max_players===1&&x.access_mode===AccessMode.PUBLIC&&tickNo(x.world_tick);
-    const activeRoomId=route?.decoded.active.visit===1?westRoomId:id.roomId;
+    const coCreek=coRooms&&rooms.find(x=>x.id===coRooms.creekRoomId),coOrchard=coRooms&&rooms.find(x=>x.id===coRooms.orchardRoomId);
+    const activeRegion=coRouteState?.journal.active.region;
+    const activeRoomId=activeRegion==='creek'?coRooms?.creekRoomId:activeRegion==='orchard'?coRooms?.orchardRoomId:
+      route?.decoded.active.visit===1?westRoomId:id.roomId;
     const roleIds=new Set(roles.map(x=>x.room_id));
-    return owners.length===1&&owners[0]?.id===id.ownerId&&rooms.length===(westSelected?2:1)&&validRoom(r,seed)&&
+    return owners.length===1&&owners[0]?.id===id.ownerId&&rooms.length===count&&validRoom(r,seed)&&
       (!westSelected||route!==null&&validRoom(creek,DAWN_WEST_CREEK_SEED))&&
-      roles.length<=(westSelected?2:1)&&roleIds.size===roles.length&&
+      (!coSelected||coRouteState!==null&&!!coCreek&&!!coOrchard&&validRoom(coCreek,DAWN_WEST_CREEK_SEED)&&validRoom(coOrchard,743))&&
+      roles.length<=count&&roleIds.size===roles.length&&
       (frame===null||roleIds.has(activeRoomId)&&r?.world_tick===frame)&&
-      roles.every(u=>(u.room_id===id.roomId||westSelected&&u.room_id===westRoomId)&&u.user_id===id.ownerId&&u.role===RoomRole.OWNER)&&
+      roles.every(u=>(u.room_id===id.roomId||westSelected&&u.room_id===westRoomId||coSelected&&
+        (u.room_id===coRooms?.creekRoomId||u.room_id===coRooms?.orchardRoomId))&&u.user_id===id.ownerId&&u.role===RoomRole.OWNER)&&
       versions.length===images.length&&versions.every((v,i)=>v.version===images[i]?.[0]&&
         v.name===images[i]?.[1]&&v.checksum===images[i]?.[2]&&whole(v.applied_at))&&
       raw.get('SELECT 1 FROM main.ai_item_instances LIMIT 1',[])===undefined&&
@@ -588,12 +695,22 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       const cut=readCut(h.frame,h.tick,h.capsule,format),j=journalBody(raw,id);
       const westCut=westSelected&&cut?parseDawnWestCut(cut.sections.west):null;
       const route=westCut?westHistory(raw,id,cut!.frame,westCut.creekFrame):null;
-      const profileRoom=route?.route.decoded.active.visit===1?westRoomId:id.roomId;
+      const coCut=coSelected&&cut?parseDawnCreekOrchardCut(cut.sections.creekOrchard):null;
+      const coPhase=readOriginalNodeSqliteNativeTransactionActive(raw)===true?'active':'idle';
+      const coState=coCut&&cut?coHistory(raw,id,{dawn:cut.frame,creek:coCut.creekFrame,orchard:coCut.orchardFrame},coPhase):null;
+      const coRegion=coState?.journal.active.region;
+      const profileRoom=coRegion==='creek'?coRooms?.creekRoomId:coRegion==='orchard'?coRooms?.orchardRoomId:
+        route?.route.decoded.active.visit===1?westRoomId:id.roomId;
       if(!cut||!j||j.decoded.pending!==null||j.body!==cut.sections.journal||!hasDawnTwoWaterlineJournalFrameBound(j.decoded,cut.frame,cut.tick)||
          !exactRows(raw,id,cut.frame)||
          (westSelected&&(!westRoomId||!westTerrain||!westCut||!route||route.route.body!==westCut.route||
            westTerrain.inspectDawnWestCreekTerrain(raw,westRoomId,westCut.creekFrame)!==westCut.terrain||
            raw.get('SELECT world_tick FROM main.rooms WHERE id=?',[westRoomId])?.world_tick!==westCut.creekTick))||
+         (coSelected&&(!coRooms||!coTerrain||!coCut||!coState||coCut.route!==coState.raw||coCut.chapter!==coState.chapterImage.digest||
+           coTerrain.inspectDawnCreekOrchardTerrain(raw,'creek',coRooms.creekRoomId,coCut.creekFrame,coState.chapterImage.state)!==coCut.creekTerrain||
+           coTerrain.inspectDawnCreekOrchardTerrain(raw,'orchard',coRooms.orchardRoomId,coCut.orchardFrame)!==coCut.orchardTerrain||
+           raw.get('SELECT world_tick FROM main.rooms WHERE id=?',[coRooms.creekRoomId])?.world_tick!==coCut.creekFrame||
+           raw.get('SELECT world_tick FROM main.rooms WHERE id=?',[coRooms.orchardRoomId])?.world_tick!==coCut.orchardFrame))||
          !(raw.get('SELECT snapshot_blob FROM main.room_players WHERE room_id=? AND user_id=?',[profileRoom!,id.ownerId])?.snapshot_blob instanceof Uint8Array))return null;
       if(postal){
         const p=postalBody(raw,id,cut.frame,cut.tick);
@@ -603,7 +720,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           if(!b||b.decoded.pending!==null||bookmarkSection(b)!==cut.sections.bookmark)return null;
         }
       }
-      return readImage(raw,postal,bookmark,westSelected)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut,westCut,route}):null;
+      return readImage(raw,postal,bookmark,westSelected,coSelected)===cut.image&&same(h,observed(raw,physical))?
+        Object.freeze({h,cut,westCut,route,coCut,coState}):null;
     }catch{return null;}
   }
   const receiptPhysical=(p:Physical)=>sha(JSON.stringify(['r2-dawn-bookmark-operator-physical@1',p.device,p.inode]));
@@ -622,10 +740,20 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
          westPrevious.tick!==saved.h.tick||westPrevious.creekFrame!==sealed.creekFrame||
          westPrevious.creekTick!==sealed.creekTick||westPrevious.visit!==route.route.decoded.active.visit)return null;
     }
+    if(coSelected){
+      const cut=saved.coCut,live=saved.coState?.journal.active;
+      if(!coPrevious||!cut||!live||coPrevious.physicalDigest!==receiptPhysical(physical)||
+         coPrevious.terminalChecksum!==saved.h.checksum||coPrevious.frame!==saved.h.frame||coPrevious.tick!==saved.h.tick||
+         coPrevious.creekFrame!==cut.creekFrame||coPrevious.creekTick!==cut.creekFrame||
+         coPrevious.orchardFrame!==cut.orchardFrame||coPrevious.orchardTick!==cut.orchardFrame||
+         coPrevious.visit!==live.visit||coPrevious.region!==live.region)return null;
+    }
     return saved;
   }
   const driverChoice:DawnTwoWaterlinesDriverOpenInput=Object.freeze({path:choiceCopy.path,mode:choiceCopy.mode,owner,installation,format,
-    ...(operator===null?{}:{operator}),...(westSelected&&westRoomId?{west:Object.freeze({creekRoomId:westRoomId,current:selecting})}:{}),readSelectedTerminal:(raw:SqlConnection,physical:Physical)=>originatingColdProof(raw,physical)!==null});
+    ...(operator===null?{}:{operator}),...(westSelected&&westRoomId?{west:Object.freeze({creekRoomId:westRoomId,current:selecting})}:{}),
+    ...(co&&coRooms?{creekOrchard:Object.freeze({...coRooms,current:selecting,markTouched:()=>co.markTouched()})}:{}),
+    readSelectedTerminal:(raw:SqlConnection,physical:Physical)=>originatingColdProof(raw,physical)!==null});
   const driverTicket=Object.freeze({[driverSelectionBrand]:true as const});
   if(!sameOwner()||!selecting())throw Error('Private Dawn owner changed before issuing its physical construction');
   driverSelections.set(driverTicket,driverChoice);
@@ -633,7 +761,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   try{native=await openOriginalDawnTwoWaterlinesNativeRoot(driverChoice,driverTicket);}
   finally{driverSelections.delete(driverTicket);}
   if(!sameOwner()||!selecting()||!native.current(false)){
-    if(operator===null&&!westSelected)try{native.close();}catch{/* Do not falsify a failed native close. */}
+    if(operator===null&&!westSelected&&!coSelected)try{native.close();}catch{/* Do not falsify a failed native close. */}
     // The operator branch retains actual native ownership after an uncertain
     // physical acquisition; it does not assert a clean refusal or retry.
     throw Error('Private Dawn owner or physical root changed during acquisition');
@@ -656,7 +784,15 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   if(westSelected&&(!creekWorld||!westRoomId||creekWorld.roomId!==westRoomId||creekWorld.worldSeed!==DAWN_WEST_CREEK_SEED||
      creekWorld.sizeCells!==96||creekWorld.terrainCollision!==true))
     throw Error('Private Dawn WEST native Creek scene was not allocated');
-  let room:RoomRuntime|null=null,creekRoom:RoomRuntime|null=null;
+  const coCreekWorld=coRooms&&coTerrain?coTerrain.createDawnCreekOrchardWorld('creek',coRooms.creekRoomId):null;
+  const coOrchardWorld=coRooms&&coTerrain?coTerrain.createDawnCreekOrchardWorld('orchard',coRooms.orchardRoomId):null;
+  if(coSelected&&(!coRooms||!coCreekWorld||!coOrchardWorld||
+     coCreekWorld.roomId!==coRooms.creekRoomId||coCreekWorld.worldSeed!==DAWN_WEST_CREEK_SEED||coCreekWorld.sizeCells!==96||
+     coOrchardWorld.roomId!==coRooms.orchardRoomId||coOrchardWorld.worldSeed!==743||coOrchardWorld.sizeCells!==48||
+     coCreekWorld.terrainCollision!==true||coOrchardWorld.terrainCollision!==true))
+    throw Error('Private @5 original native Creek/Orchard worlds absent');
+  let room:RoomRuntime|null=null,creekRoom:RoomRuntime|null=null,
+    coCreekRoom:RoomRuntime|null=null,coOrchardRoom:RoomRuntime|null=null;
   function buildCreekRoom(){
     if(!creekWorld||!westRoomId)throw Error('Private exact Creek world required');
     return new RoomRuntime({roomId:westRoomId,ownerId:id.ownerId,clock,host:creekWorld,maxPlayers:1,accessMode:AccessMode.PUBLIC,
@@ -665,6 +801,13 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function buildRoom(){
     return new RoomRuntime({roomId:id.roomId,ownerId:id.ownerId,clock,host:world,maxPlayers:1,accessMode:AccessMode.PUBLIC,
       worldSeed:seed,spawnOrigin:{x:4.5,y:12.5}},db);
+  }
+  function buildCoRooms(){
+    if(!coRooms||!coCreekWorld||!coOrchardWorld)throw Error('Private @5 actual original worlds absent');
+    coCreekRoom=new RoomRuntime({roomId:coRooms.creekRoomId,ownerId:id.ownerId,clock,host:coCreekWorld,
+      maxPlayers:1,accessMode:AccessMode.PUBLIC,worldSeed:DAWN_WEST_CREEK_SEED,spawnOrigin:{x:0.5,y:34.5}},db);
+    coOrchardRoom=new RoomRuntime({roomId:coRooms.orchardRoomId,ownerId:id.ownerId,clock,host:coOrchardWorld,
+      maxPlayers:1,accessMode:AccessMode.PUBLIC,worldSeed:743,spawnOrigin:{x:4.5,y:16.5}},db);
   }
   const physicalPhase=(p:Phase)=>!closed&&sameOwner()&&isOriginalDawnTwoWaterlinesPrivateNativeRaw(raw)&&
     SqliteDb.prototype.connection.call(db)===raw&&native.current(p==='active')&&
@@ -680,8 +823,27 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const current=(p:Phase)=>h===live&&mounted&&room!==null&&ownsRoom(room,world)&&matches(live,p);
   const terminalConfirmed=()=>!working&&nativePhase('idle')&&h?.state==='terminal'&&
     terminalImage!==null&&coldProof(raw,physical)?.cut.image===terminalImage;
-  const originCurrent=(p:Phase)=>current(p)&&(!westSelected||westRow(raw,id)?.decoded.active.visit===0);
+  const originCurrent=(p:Phase)=>current(p)&&(!westSelected||westRow(raw,id)?.decoded.active.visit===0)&&
+    (!coSelected||coRoute(raw,id)?.journal.active.visit===0);
   files.set(file,Object.freeze({...id,file,raw,db,owner,mode:choiceCopy.mode,current:originCurrent,ownsRoom,ownsWorld,terminalConfirmed}));
+  function actualCoRooms(){
+    if(!room||!ownsRoom(room,world)||!coRooms||!coCreekRoom||!coOrchardRoom||!coCreekWorld||!coOrchardWorld)return null;
+    const same=(r:RoomRuntime,w:WorldSim,rid:string,seed:number,side:number)=>
+      Object.getPrototypeOf(r)===RoomRuntime.prototype&&Object.getPrototypeOf(w)===WorldSim.prototype&&
+      r.db===db&&r.worldSaveHost===w&&r.clock===clock&&r.id===rid&&r.state.roomId===rid&&r.ownerId===id.ownerId&&
+      r.status===RoomStatus.OPEN&&w.roomId===rid&&w.sizeCells===side&&w.worldSeed===seed&&w.terrainCollision===true;
+    if(!same(coCreekRoom,coCreekWorld,coRooms.creekRoomId,DAWN_WEST_CREEK_SEED,96)||
+       !same(coOrchardRoom,coOrchardWorld,coRooms.orchardRoomId,743,48))return null;
+    return Object.freeze({dawn:Object.freeze({room,world,terrainEpochRef:id.terrainEpochRef}),
+      creek:Object.freeze({room:coCreekRoom,world:coCreekWorld,terrainEpochRef:coEpoch(id,'creek')}),
+      orchard:Object.freeze({room:coOrchardRoom,world:coOrchardWorld,terrainEpochRef:coEpoch(id,'orchard')})});
+  }
+  function currentCoHistory(phase:Phase,frames?:Readonly<Record<DawnCreekOrchardRegion,number>>){
+    const rooms=actualCoRooms();
+    if(!rooms)return null;
+    return coHistory(raw,id,frames??{dawn:rooms.dawn.world.frame,creek:rooms.creek.world.frame,
+      orchard:rooms.orchard.world.frame},phase);
+  }
   function actualPair(){
     if(!room||!ownsRoom(room,world)||!creekRoom||!creekWorld||!westRoomId||
        Object.getPrototypeOf(creekRoom)!==RoomRuntime.prototype||Object.getPrototypeOf(creekWorld)!==WorldSim.prototype||
@@ -739,8 +901,9 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     const activeRoom=room;
     if(!activeRoom||!ownsRoom(activeRoom,world))throw Error('Private Dawn actual Room was not pinned');
     const frame=restoreFrame??world.frame,tick=frame,nowMs=clock.nowMs();
-    const westProof=westSelected?westRow(raw,id):null;
-    const exactWestVisit=()=>!westSelected||!!westProof&&westRow(raw,id)?.body===westProof.body;
+    const westProof=westSelected?westRow(raw,id):null,coProof=coSelected?coRoute(raw,id):null;
+    const exactWestVisit=()=> (!westSelected||!!westProof&&westRow(raw,id)?.body===westProof.body)&&
+      (!coSelected||!!coProof&&coRoute(raw,id)?.body===coProof.body);
     const sameFrame=()=>use==='resume'?(world.frame===0||world.frame===frame)&&
       (activeRoom.state.meta.tick===0||activeRoom.state.meta.tick===tick):world.frame===frame&&activeRoom.state.meta.tick===tick;
     const constructionUse=use==='install'||use==='resume'||use==='mount';
@@ -858,10 +1021,58 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       return true;
     };
     const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,
-      ...(westProof?{westActiveVisit:westProof.decoded.active.visit}:{}),pinCurrentOwnerMember,casJournal,readPostalStations,casPostal,casBookmark});
+      ...(westProof?{westActiveVisit:westProof.decoded.active.visit}:{}),
+      ...(coProof?{creekOrchardActive:coProof.journal.active}:{}),pinCurrentOwnerMember,casJournal,readPostalStations,casPostal,casBookmark});
     roots.set(root,Object.freeze({use,view,current:permit}));
     try{return run(root);}finally{roots.delete(root);}
   }
+  const coAssembly=(()=>{
+    if(!coSelected)return null;
+    const scope=coScope(id);
+    if(!co||!scope||!coActor||!coTerrain||!coWork)throw Error('Private @5 actual three-room assembly absent');
+    const ports:DawnCreekOrchardPorts=Object.freeze({
+      file,owner:co.owner,scope,db,raw,clock,rooms:actualCoRooms,
+      physical:nativePhase,live:current,historical:()=>h===live&&physicalPhase('idle')&&same(live,observed(raw,physical))&&
+        exactRows(raw,id,null),history:currentCoHistory,image:()=>readImage(raw,postal,bookmark,westSelected,coSelected),
+      withWorking<T>(work:()=>T):T{
+        if(working)throw Error('Private @5 native owner already working');
+        working=true;
+        try{return work();}finally{working=false;}
+      },
+      gate<T>(p:'co-cross'|'co-chapter',work:()=>T):T{return native.run(p,work);},hold(){held=true;},isWorking:()=>working,
+      ownedTurn:(check:()=>boolean,op:DawnCreekOrchardTurnOperation)=>coActor.ownsDawnCreekOrchardActorTurn(check,file,op),
+      turnSeat:(check:()=>boolean,op:DawnCreekOrchardTurnOperation)=>{
+        const proof=coActor.readDawnCreekOrchardActorTurn(check,file,op);
+        return proof?.current()===true?proof.seatRef:null;
+      },
+      casCross:native.casCreekOrchardCross,casChapter:native.casCreekOrchardChapter,terrainStage:native.withCreekOrchardTerrainStage,
+      inspectCreek(history:DawnCreekOrchardHistory){
+        const f=raw.get('SELECT frame FROM main.room_world_state WHERE room_id=?',[scope.creekRoomId])?.frame;
+        return tickNo(f)&&coCreekWorld&&f<=coCreekWorld.frame?
+          coTerrain.inspectDawnCreekOrchardTerrain(raw,'creek',scope.creekRoomId,f,history.chapterImage.state):null;
+      },
+      confirmCreekTerrain:(root:DawnCreekOrchardRoot)=>coTerrain.confirmsDawnCreekOrchardCurrentTerrain(root,raw),
+      canSealCreekBeaver:(root:DawnCreekOrchardRoot)=>coWork.canSealDawnCreekOrchardBeaver(root,raw),
+      absent:(room:RoomRuntime,root:DawnCreekOrchardRoot,w:WorldSim)=>RoomRuntime.prototype.confirmsDawnCreekOrchardRoomAbsent.call(room,root,w),
+      closeOperatorTerminal(){
+        if(!terminalConfirmed()||readOriginalDawnCreekOrchardOwner(co.owner)!==coOwner)return null;
+        const proof=coldProof(raw,physical),st=proof?.coState?.journal.active,cut=proof?.coCut;
+        if(!proof||!st||!cut||proof.cut.image!==terminalImage||!same(h,proof.h)||!nativePhase('idle'))return null;
+        const receipt=parseDawnCreekOrchardTerminalReceipt({
+          format:id.format,edition:id.edition,dawnRoomId:id.roomId,creekRoomId:scope.creekRoomId,orchardRoomId:scope.orchardRoomId,
+          worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,installation:id.installation,physicalDigest:receiptPhysical(physical),
+          terminalChecksum:proof.h.checksum,frame:proof.h.frame,tick:proof.h.tick,creekFrame:cut.creekFrame,creekTick:cut.creekFrame,
+          orchardFrame:cut.orchardFrame,orchardTick:cut.orchardFrame,visit:st.visit,region:st.region,
+        });
+        if(!receipt)return null;
+        try{native.close();closed=true;return receipt;}catch{held=true;return null;}
+      },
+    });
+    const ticket=Object.freeze({[coConstructionBrand]:true as const});
+    coConstructions.set(ticket,ports);
+    try{return attachDawnCreekOrchardFile(ports,ticket);}finally{coConstructions.delete(ticket);}
+  })();
+  const creekOrchard:DawnCreekOrchardFileAccess|null=coAssembly?.access??null;
   function swap(before:Header,after:Header){
     return raw.run('UPDATE '+ownerTable+' SET state=?,boot=?,frame=?,tick=?,capsule=?,checksum=? WHERE slot=1 AND state=? AND boot=? '+
       'AND frame IS ? AND tick IS ? AND capsule IS ? AND checksum IS ?',
@@ -890,7 +1101,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           throw Error('Private Dawn true original native schema not written');
         const declarations=[regionalDDL,ownerDDL,journalDDL,
           ...(postal?[postalStationDDL,DAWN_POSTAL_DDL]:[]),...(bookmark?[DAWN_BOOKMARK_DDL]:[]),
-          ...(westSelected?[DAWN_WEST_ROUNDTRIP_DDL]:[])];
+          ...(westSelected?[DAWN_WEST_ROUNDTRIP_DDL]:[]),
+          ...(coSelected?[DAWN_CREEK_ORCHARD_CROSSING_DDL,CREEK_ORCHARD_CHAPTER_DDL]:[])];
         for(const sql of declarations)raw.exec(sql.replace('CREATE TABLE ','CREATE TABLE main.'));
         if(raw.run('INSERT INTO main.'+regional+' VALUES(1,?)',[id.edition]).changes!==1||
            raw.run('INSERT INTO '+ownerTable+" VALUES(1,?,?,?,?,?,?,?,?,?,?,?,'installing',?,NULL,NULL,NULL,NULL)",
@@ -925,6 +1137,18 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
                [id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,id.roomId,westRoomId,DAWN_WEST_ROUNDTRIP_EMPTY_BODY]).changes!==1)
             throw Error('Private Dawn WEST native second room and active writer could not install');
         }
+        if(coSelected){
+          buildCoRooms();
+          if(!coRooms||[coRooms.creekRoomId,coRooms.orchardRoomId].some(rid=>raw.run(
+             'UPDATE main.rooms SET status=? WHERE id=? AND owner_id=? AND status=?',
+             [RoomStatus.CLOSED,rid,id.ownerId,RoomStatus.OPEN]).changes!==1)||
+             raw.run('INSERT INTO main.'+DAWN_CREEK_ORCHARD_CROSSING_TABLE+' VALUES(1,?,?,?,?,?,?,?,?)',
+               [id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,id.roomId,coRooms.creekRoomId,coRooms.orchardRoomId,
+                DAWN_CREEK_ORCHARD_CROSSING_EMPTY_BODY]).changes!==1||
+             raw.run('INSERT INTO main.'+CREEK_ORCHARD_CHAPTER_TABLE+' VALUES(1,?,?,?,?,?,?)',
+               [id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,coRooms.creekRoomId,CREEK_ORCHARD_CHAPTER_EMPTY_BODY]).changes!==1)
+            throw Error('Private @5 actual three rooms and exact journals cannot install');
+        }
         if(raw.run('UPDATE main.rooms SET status=? WHERE id=? AND owner_id=? AND status=?',
             [RoomStatus.CLOSED,id.roomId,id.ownerId,RoomStatus.OPEN]).changes!==1||!matches(installing,'active'))
           throw Error('Private Dawn native room must be closed outside selected application');
@@ -951,6 +1175,25 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           if(!sealed||!installed)throw Error('Private Dawn WEST initial sealed geometry unavailable');
           installed=Object.freeze({...installed,west:sealed});
         }
+        if(coSelected){
+          const history=currentCoHistory('active');
+          if(!coAssembly||!coTerrain||!coWork||!coRooms||!history||history.raw!==DAWN_CREEK_ORCHARD_CROSSING_EMPTY_BODY||
+             history.chapterImage.raw!==CREEK_ORCHARD_CHAPTER_EMPTY_BODY||!installed)
+            throw Error('Private @5 exact genesis journals absent');
+          const can=()=>h===installing&&selecting()&&matches(installing,'active');
+          const creek=coAssembly.root('install','active',0,'creek',0,history,can,r=>{
+            const cut=coTerrain.installDawnCreekOrchardTerrain(r,raw,'creek');
+            return cut&&coWork.initializeDawnCreekOrchardBeaver(r,raw,'install')?cut:null;
+          });
+          const orchard=coAssembly.root('install','active',0,'orchard',0,history,can,
+            r=>coTerrain.installDawnCreekOrchardTerrain(r,raw,'orchard'));
+          const sealed=creek&&orchard&&coTerrain.inspectDawnCreekOrchardTerrain(raw,'creek',coRooms.creekRoomId,0,history.chapterImage.state)===creek&&
+            coTerrain.inspectDawnCreekOrchardTerrain(raw,'orchard',coRooms.orchardRoomId,0)===orchard?
+              encodeDawnCreekOrchardCut({creekFrame:0,orchardFrame:0,route:history.raw,chapter:history.chapterImage.digest,
+                creekTerrain:creek,orchardTerrain:orchard}):null;
+          if(!sealed)throw Error('Private @5 original Creek/Orchard genesis is not authentic');
+          installed=Object.freeze({...installed,creekOrchard:sealed});
+        }
         if(!swap(installing,live))throw Error('Private Dawn live stamp not positively written');
       });
       if(!selecting()||!matches(live,'idle'))throw Error('Private Dawn fresh commit unconfirmed');
@@ -963,18 +1206,19 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     if(!selecting()||choiceCopy.mode!=='reopen'||working||held||!nativePhase('idle')||room!==null||h!==null)return false;
     const saved=originatingColdProof(raw,physical);
     if(!saved)return false;
-    const {h:before,cut,westCut,route}=saved;
+    const {h:before,cut,westCut,route,coCut,coState}=saved;
     h=before;working=true;
     try {
       room=buildRoom();
       if(westSelected)creekRoom=buildCreekRoom();
+      if(coSelected)buildCoRooms();
       if(originatingColdProof(raw,physical)?.cut.image!==cut.image)
         throw Error('Private Dawn cold Room construction changed source');
       native.run('resume',()=>{
         coldAttempted=true;
         if(originatingColdProof(raw,physical)?.cut.image!==cut.image)
           throw Error('Private Dawn cold source changed inside root');
-        const ok=scope('resume','active',before,r=>opt.terrain(r)&&opt.incumbent(r)&&(westSelected||opt.player(r))&&
+        const ok=scope('resume','active',before,r=>opt.terrain(r)&&opt.incumbent(r)&&(westSelected||coSelected||opt.player(r))&&
           readDawnTwoWaterlinesRoot(r,'resume',world,raw)!==null,cut.sections,null,undefined,cut.frame);
         if(!ok)throw Error('Private Dawn exact cold origin restore unconfirmed');
         if(westSelected){
@@ -998,13 +1242,36 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
              paired.creekWorld.playerCount!==(activeCreek?1:0)||paired.creekRoom.members.size!==(activeCreek?1:0)||
              world.playerCount!==(activeCreek?0:1)||paired.dawnRoom.members.size!==(activeCreek?0:1))
             throw Error('Private Dawn WEST one active restored actor not established');
+        }else if(coSelected){
+          const rooms=actualCoRooms(),restore=opt.coPlayer;
+          if(!rooms||!coAssembly||!coTerrain||!coWork||!coCut||!coState||!restore)
+            throw Error('Private @5 cold three-room proof absent');
+          const {visit,region}=coState.journal.active;
+          const frames={dawn:cut.frame,creek:coCut.creekFrame,orchard:coCut.orchardFrame} as const;
+          const can=()=>h===before&&selecting()&&matches(before,'active')&&
+            currentCoHistory('active',frames)?.raw===coState.raw;
+          const sync=RoomRuntime.prototype.syncDawnCreekOrchardRoomTick;
+          const restored=coAssembly.root('resume','active',visit,'dawn',frames.dawn,coState,can,r=>
+            sync.call(rooms.dawn.room,r,rooms.dawn.world))&&
+            coAssembly.root('resume','active',visit,'creek',frames.creek,coState,can,r=>
+              coTerrain.resumeDawnCreekOrchardTerrain(r,raw,'creek',coCut.creekTerrain)&&
+              sync.call(rooms.creek.room,r,rooms.creek.world)&&coWork.initializeDawnCreekOrchardBeaver(r,raw,'resume'))&&
+            coAssembly.root('resume','active',visit,'orchard',frames.orchard,coState,can,r=>
+              coTerrain.resumeDawnCreekOrchardTerrain(r,raw,'orchard',coCut.orchardTerrain)&&
+              sync.call(rooms.orchard.room,r,rooms.orchard.world))&&
+            coAssembly.root('resume','active',visit,region,frames[region],coState,can,r=>
+              coAssembly.verifyOthers(r,rooms,region)&&restore(r,rooms[region].room,rooms[region].world,raw,cut.sections.player));
+          if(!restored||!dawnCreekOrchardRegions.every(q=>rooms[q].world.frame===frames[q]&&
+             rooms[q].room.state.meta.tick===frames[q]&&rooms[q].room.members.size===(q===region?1:0)&&
+             rooms[q].world.playerCount===(q===region?1:0)&&rooms[q].world.physics.bodies.has(id.ownerId)===(q===region)))
+            throw Error('Private @5 cold exact one restored body and three native maps not established');
         }else if(room?.members.size!==1||world.playerCount!==1)
           throw Error('Private Dawn original cold one actor unconfirmed');
         if(world.frame!==cut.frame||room?.state.meta.tick!==cut.tick||
-           readImage(raw,postal,bookmark,westSelected)!==cut.image||!swap(before,live))
+           readImage(raw,postal,bookmark,westSelected,coSelected)!==cut.image||!swap(before,live))
           throw Error('Private Dawn exact cold cut restore unconfirmed');
       });
-      if(!selecting()||!matches(live,'idle')||readImage(raw,postal,bookmark,westSelected)!==cut.image)
+      if(!selecting()||!matches(live,'idle')||readImage(raw,postal,bookmark,westSelected,coSelected)!==cut.image)
         throw Error('Private Dawn cold commit did not retain exact verified rows');
       installed=cut.sections;h=live;
       if(!finishMount(opt.mount))throw Error('Private Dawn cold incumbent postcommit mount unconfirmed');
@@ -1222,9 +1489,11 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function capture(opt:TerminalOptions){
     const r=room;
     if(working||retained!==null||!current('idle')||!r||!opt.drained()||!tickNo(world.frame)||r.state.meta.tick!==world.frame)return false;
-    const member=westSelected?null:RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(r,file,world);
+    const member=westSelected||coSelected?null:RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(r,file,world);
     const paired=westSelected?actualPair():null,route=paired?westHistory(raw,id,world.frame,paired.creekWorld.frame):null;
-    if(westSelected?(!paired||!route||!westTerrain||!opt.westPlayer):!member?.current())return false;
+    const coActual=coSelected?actualCoRooms():null,coState=coActual?currentCoHistory('idle'):null;
+    if(westSelected?(!paired||!route||!westTerrain||!opt.westPlayer):
+       coSelected?(!coActual||!coState||!coTerrain||!coWork||!coAssembly||!opt.coPlayer):!member?.current())return false;
     working=true;
     try{
       const terminal=native.run('capture',()=>{
@@ -1243,8 +1512,30 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           if(!player||!sealed||!still())throw Error('Private Dawn WEST dual terrain / one active profile unconfirmed');
           return Object.freeze({player,sealed});
         })():null;
+        const coCapture=coActual&&coState&&coTerrain&&coWork&&coAssembly&&opt.coPlayer?(()=>{
+          const {visit,region}=coState.journal.active,creekFrame=coActual.creek.world.frame,orchardFrame=coActual.orchard.world.frame;
+          const frames={dawn:frame,creek:creekFrame,orchard:orchardFrame} as const;
+          const exact=()=>matches(live,'active')&&opt.drained()&&currentCoHistory('active',frames)?.raw===coState.raw;
+          const creek=coAssembly.root('capture','active',visit,'creek',creekFrame,coState,exact,
+            r=>coWork.canSealDawnCreekOrchardBeaver(r,raw)?coTerrain.captureDawnCreekOrchardTerrain(r,raw,'creek'):null);
+          const orchard=coAssembly.root('capture','active',visit,'orchard',orchardFrame,coState,exact,
+            r=>coTerrain.captureDawnCreekOrchardTerrain(r,raw,'orchard'));
+          const savePlayer=opt.coPlayer!;
+          const player=coAssembly.root('capture','active',visit,region,frames[region],coState,exact,r=>
+            coAssembly.verifyOthers(r,coActual,region)?
+              savePlayer(r,coActual[region].room,coActual[region].world,raw):null);
+          const sealed=creek&&orchard?encodeDawnCreekOrchardCut({creekFrame,orchardFrame,route:coState.raw,
+            chapter:coState.chapterImage.digest,creekTerrain:creek,orchardTerrain:orchard}):null;
+          if(!player||!sealed||!exact()||!dawnCreekOrchardRegions.every(q=>raw.run(
+              'UPDATE main.rooms SET world_tick=? WHERE id=? AND owner_id=? AND status=?',
+              [frames[q],coActual[q].room.id,id.ownerId,RoomStatus.CLOSED]).changes===1&&
+            raw.get('SELECT world_tick FROM main.rooms WHERE id=?',[coActual[q].room.id])?.world_tick===frames[q]))
+            throw Error('Private @5 three terrains and single physical profile are unconfirmed');
+          return Object.freeze({player,sealed});
+        })():null;
         const selected=scope('capture','active',live,root=>{
-          const terrain=opt.terrain(root),player=westSelected?westCapture?.player:opt.player(root),resident=opt.incumbent(root),j=journalBody(raw,id);
+          const terrain=opt.terrain(root),player=westSelected?westCapture?.player:coSelected?coCapture?.player:opt.player(root),
+            resident=opt.incumbent(root),j=journalBody(raw,id);
           if(!terrain||!player||!resident||!j||j.decoded.pending!==null||!hasDawnTwoWaterlineJournalFrameBound(j.decoded,frame,frame)||
              !readDawnTwoWaterlinesRoot(root,'capture',world,raw))throw Error('Private Dawn true cold sections unconfirmed');
           const p=postal?postalBody(raw,id,frame,frame):null;
@@ -1253,9 +1544,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           if(bookmark&&(!b||b.decoded.pending!==null))throw Error('Private Dawn bookmark terminal proof missing');
           return Object.freeze({terrain,player,incumbent:resident,journal:j.body,
             ...(p?{postal:postalSection(p)}:{}),...(b?{bookmark:bookmarkSection(b)}:{}),
-            ...(westCapture?{west:westCapture.sealed}:{})});
-        },installed,null,()=>opt.drained()&&(westSelected?!!westCapture&&westRow(raw,id)?.body===route?.route.body:member?.current()===true));
-        const image=readImage(raw,postal,bookmark,westSelected),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected},format);
+            ...(westCapture?{west:westCapture.sealed}:{}),...(coCapture?{creekOrchard:coCapture.sealed}:{})});
+        },installed,null,()=>opt.drained()&&(westSelected?!!westCapture&&westRow(raw,id)?.body===route?.route.body:
+          coSelected?!!coCapture&&coRoute(raw,id)?.body===coState?.raw:member?.current()===true));
+        const image=readImage(raw,postal,bookmark,westSelected,coSelected),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected},format);
         if(image===null||capsule===null)throw Error('Private Dawn stable native terminal image unconfirmed');
         const next:Header=Object.freeze({state:'terminal',boot,frame,tick:frame,capsule,
           checksum:terminalChecksum(id,boot,frame,frame,capsule,physical)});
@@ -1452,8 +1744,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   }):null;
   if(westRoundtrip)westFiles.set(file,westRoundtrip);
   return Object.freeze({file,db,raw,world,room:()=>room,install,resume,admit,runTurn,readTurn,capture,terminalConfirmed,
-    retainedTurn:()=>retained,westRoundtrip,
-    closeTerminal(){if(operator!==null||westSelected||!terminalConfirmed())return false;try{native.close();closed=true;return true;}catch{held=true;return false;}},
+    retainedTurn:()=>retained,westRoundtrip,creekOrchard,
+    closeTerminal(){if(operator!==null||westSelected||coSelected||!terminalConfirmed())return false;try{native.close();closed=true;return true;}catch{held=true;return false;}},
     closeOperatorTerminal():DawnBookmarkOperatorTerminalReceipt|null{
       if(operator===null||!completedDawnBookmarkOperatorConstruction(operator)||!bookmark||!terminalConfirmed())return null;
       const proof=coldProof(raw,physical);
@@ -1464,8 +1756,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       if(!receipt)return null;
       try{native.close();closed=true;return receipt;}catch{held=true;return null;}
     },
-    holdOperatorSelection(){if(operator!==null||westSelected)held=true;},
-    releaseUntouchedCold(){if(operator!==null||westSelected||choiceCopy.mode!=='reopen'||working||closed||coldAttempted||
+    holdOperatorSelection(){if(operator!==null||westSelected||coSelected)held=true;},
+    releaseUntouchedCold(){if(operator!==null||westSelected||coSelected||choiceCopy.mode!=='reopen'||working||closed||coldAttempted||
          !nativePhase('idle')||!coldProof(raw,physical))return false;
       try{native.close();closed=true;return true;}catch{held=true;return false;}},
   });

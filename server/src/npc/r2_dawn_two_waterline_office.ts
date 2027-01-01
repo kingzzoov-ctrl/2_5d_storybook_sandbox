@@ -11,6 +11,8 @@ import { readDawnTwoWaterlinesFile, readDawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesRoot, type DawnTwoWaterlinesRootView } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { readDawnWestRoundtripRoomRoot,readOriginalDawnWestRoundtripFile,
   type DawnWestRoundtripRoot,type DawnWestRoundtripRoomRootView } from '../db/r2_original_dawn_west_roundtrip_private_file.ts';
+import { readDawnCreekOrchardRoomRoot,readOriginalDawnCreekOrchardFile,
+  type DawnCreekOrchardRoot,type DawnCreekOrchardRoomRootView } from '../db/r2_original_dawn_creek_orchard_private_file.ts';
 import { hasCurrentDawnTwoWaterlinesOffice, hasCurrentDawnTwoWaterlineSources } from '../sim/r2_dawn_two_waterlines_native.ts';
 import { WorldSim as NativeWorld, mulberry32, type WorldSim } from '../sim/world_sim.ts';
 import { CHUNK_W } from '../world/chunk.ts';
@@ -162,6 +164,7 @@ type Mounted = Readonly<{
   primer:(r:DawnTwoWaterlinesRootView)=>boolean;
   capture:(r:DawnTwoWaterlinesRootView,root:DawnTwoWaterlinesRoot)=>string;
   advanceReturned:(v:DawnWestRoundtripRoomRootView,root:DawnWestRoundtripRoot,advance:()=>boolean)=>boolean;
+  advanceTrioReturned:(v:DawnCreekOrchardRoomRootView,root:DawnCreekOrchardRoot,advance:()=>boolean)=>boolean;
 }>;
 const mounted = new WeakMap<WorldSim,Mounted>();
 type DawnTwoWaterlineWaitStatus = 'ready'|'waiting';
@@ -188,7 +191,13 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
     const paired=readOriginalDawnWestRoundtripFile(r.file);
     if ((r.westActiveVisit===undefined)!==(paired===null) ||
         (paired!==null&&(paired.roomForVisit(0)!==r.room||paired.worldForVisit(0)!==world))) return false;
-    const parked=mode==='reopen'&&paired!==null&&r.westActiveVisit===1;
+
+    const trio=readOriginalDawnCreekOrchardFile(r.file);
+    if ((r.creekOrchardActive===undefined)!==(trio===null) || (trio!==null&&
+        (paired!==null||trio.roomForRegion('dawn')!==r.room||trio.worldForRegion('dawn')!==world))) return false;
+    const parkedWest=mode==='reopen'&&paired!==null&&r.westActiveVisit===1,
+      parkedTrio=mode==='reopen'&&trio!==null&&r.creekOrchardActive!==undefined&&r.creekOrchardActive.region!=='dawn',
+      parked=parkedWest||parkedTrio;
     const retained=mode==='reopen'&&!parked ? r.pinCurrentOwnerMember() : null;
     const confirmedSeat=()=>{
       if (r.room.members!==members || world.physics.bodies!==bodies) return false;
@@ -196,9 +205,11 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
         seat===undefined && body===undefined && p===undefined;
       if (mode==='create') return r.sections?.player==='unadmitted' && r.frame===0 && empty();
       // The incumbent is in its original room; the active owner is not.
-      // Only the actual selected both-room File can mint this v4 mount cut.
+      // The parked incumbent can only mount under its exact file's own cut.
       if (parked) return !!r.sections&&r.sections.player!=='unadmitted'&&empty()&&
-        exactRoot(root,'mount',world,raw)===r&&paired.roomForVisit(0)===r.room;
+        exactRoot(root,'mount',world,raw)===r&&
+        (parkedWest?paired?.roomForVisit(0)===r.room:
+          parkedTrio&&trio!==null&&trio.roomForRegion('dawn')===r.room&&trio.worldForRegion('dawn')===world);
 
       if (mode!=='reopen' || !r.sections || r.sections.player==='unadmitted' || members.size!==1 ||
           world.playerCount!==1 || bodies.size!==1 || !seat || seat.userId!==id || seat.role!==RoomRole.OWNER ||
@@ -403,10 +414,27 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
       try{return advance()&&parkedRead()&&world.frame===v.frame+1&&!live.storeHealth().failing;}
       finally{returnedAmbient=null;}
     }
+    function advanceTrioReturned(v:DawnCreekOrchardRoomRootView,trioRoot:DawnCreekOrchardRoot,advance:()=>boolean):boolean{
+      // Only the original ambient NPC may step here. Original office, postal
+      // and bookmark action roots remain exclusive to the initial Dawn visit.
+      const current=()=>trio!==null&&readOriginalDawnCreekOrchardFile(file)===trio&&
+        (v.visit===2||v.visit===4)&&v.region==='dawn'&&v.writerGeneration===v.visit&&
+        trio.roomForRegion('dawn')===room&&trio.worldForRegion('dawn')===world&&
+        readDawnCreekOrchardRoomRoot(trioRoot,'move',room,world,raw,'idle')===v&&
+        sameGround()&&attachment!.current()&&!terminal;
+      if(returnedAmbient!==null||!current()||world.frame!==v.frame||live.storeHealth().failing)return false;
+      returnedAmbient=current;
+      try{return advance()&&current()&&world.frame===v.frame+1&&!live.storeHealth().failing;}
+      finally{returnedAmbient=null;}
+    }
     function capture(cut:DawnTwoWaterlinesRootView,captureRoot:DawnTwoWaterlinesRoot):string {
       const admittedCapture=()=>fileCurrent('active')||((cut.westActiveVisit===1||cut.westActiveVisit===2)&&
         paired!==null&&readOriginalDawnWestRoundtripFile(file)===paired&&
         paired.roomForVisit(0)===room&&paired.worldForVisit(0)===world&&sameGround()&&
+        exactRoot(captureRoot,'capture',world,raw)===cut)||(
+        cut.creekOrchardActive!==undefined&&cut.creekOrchardActive.visit>0&&
+        trio!==null&&readOriginalDawnCreekOrchardFile(file)===trio&&
+        trio.roomForRegion('dawn')===room&&trio.worldForRegion('dawn')===world&&sameGround()&&
         exactRoot(captureRoot,'capture',world,raw)===cut);
       if (terminal || returnedAmbient!==null || !admittedCapture() || cut.room!==room || cut.file!==file || !attachment!.current() ||
           live.storeHealth().failing || !sameEnrollment(cut) || cut.frame!==world.frame) return denied();
@@ -426,7 +454,7 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
         return seal(found);
       } finally {capturing=false; captureCurrent=null;}
     }
-    mounted.set(world,Object.freeze({room,raw,file,inspect,waitStatus,primer,capture,advanceReturned}));
+    mounted.set(world,Object.freeze({room,raw,file,inspect,waitStatus,primer,capture,advanceReturned,advanceTrioReturned}));
     return true;
   } catch {retract?.();return false;}
 }
@@ -438,6 +466,14 @@ export function advanceDawnWestRoundtripIncumbentFrame(root:DawnWestRoundtripRoo
   const v=readDawnWestRoundtripRoomRoot(root,'move',room,world,raw,'idle'),m=mounted.get(world);
   return !!v&&v.visit===2&&v.operation==='move'&&!!m&&m.room===room&&m.raw===raw&&m.file===v.file&&
     m.advanceReturned(v,root,advance);
+}
+
+/** Only the actual returned Dawn visit grants a scoped ambient step. */
+export function advanceDawnCreekOrchardIncumbentFrame(root:DawnCreekOrchardRoot,
+    room:DawnTwoWaterlinesRootView['room'],world:WorldSim,raw:SqlConnection,advance:()=>boolean):boolean {
+  const v=readDawnCreekOrchardRoomRoot(root,'move',room,world,raw,'idle'),m=mounted.get(world);
+  return !!v&&(v.visit===2||v.visit===4)&&v.region==='dawn'&&v.operation==='move'&&
+    !!m&&m.room===room&&m.raw===raw&&m.file===v.file&&m.advanceTrioReturned(v,root,advance);
 }
 
 export function captureDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:WorldSim,raw:SqlConnection):string {

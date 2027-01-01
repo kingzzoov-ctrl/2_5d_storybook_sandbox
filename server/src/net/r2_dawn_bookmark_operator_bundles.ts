@@ -198,3 +198,35 @@ function copyPair(pair:Pair|undefined):Pair|null{
     phone:Object.freeze({...pair.phone,bytes:new Uint8Array(pair.phone.bytes)}),
   });
 }
+
+/** Separate selected @5 artifacts, never accepted by an @3 or @4 operator. */
+const creekOrchardOutDir=join(root,'dist','r2-dawn-creek-orchard-v1');
+const creekOrchardSpec:BundleSpec=Object.freeze({
+  kind:'r2-dawn-creek-orchard-bundle-manifest@1',
+  format:'two-waterlines-postal-bookmark-creek-orchard-v1',
+  outDir:creekOrchardOutDir,manifestFile:join(creekOrchardOutDir,'manifest.json'),
+  slots:Object.freeze({
+    control:Object.freeze({file:'control.js',entry:'client/src/r2_original_dawn_creek_orchard_control.ts',
+      recipe:'vite.r2-dawn-creek-orchard-control.config.ts'}),
+    phone:Object.freeze({file:'phone.js',entry:'client/src/r2_original_dawn_creek_orchard_private_phone.ts',
+      recipe:'vite.r2-dawn-creek-orchard-phone.config.ts'}),
+  }),
+});
+const creekOrchardBundleBrand:unique symbol=Symbol('verified fixed Dawn Creek–Orchard pair artifacts');
+export type DawnCreekOrchardOperatorBundles=Readonly<{[creekOrchardBundleBrand]:true}>;
+const creekOrchardBundlesByProof=new WeakMap<DawnCreekOrchardOperatorBundles,Pair>();
+export const dawnCreekOrchardOperatorManifestPath=creekOrchardSpec.manifestFile;
+export function describeDawnCreekOrchardReviewedArtifacts(sourceCommit:string):string{
+  assertCleanDawnBookmarkSource(sourceCommit);
+  const s=snapshot(sourceCommit,false,creekOrchardSpec);
+  assertCleanDawnBookmarkSource(sourceCommit);
+  return manifestText(s.m);
+}
+export function loadDawnCreekOrchardOperatorBundles(sourceCommit:string,approvedManifestSha256:string):DawnCreekOrchardOperatorBundles{
+  const pair=loadApprovedPair(sourceCommit,approvedManifestSha256,creekOrchardSpec);
+  const proof:DawnCreekOrchardOperatorBundles=Object.freeze({[creekOrchardBundleBrand]:true as const});
+  creekOrchardBundlesByProof.set(proof,pair);return proof;
+}
+export function readDawnCreekOrchardOperatorBundles(proof:DawnCreekOrchardOperatorBundles):Pair|null{
+  return copyPair(creekOrchardBundlesByProof.get(proof));
+}
