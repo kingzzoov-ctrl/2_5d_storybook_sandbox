@@ -1,6 +1,7 @@
-/** Sole first-party composition of the new selected Dawn two-waterline
- * file, body, role, journal and private phone. No ordinary startup, map
- * registry, public ingress, production deploy, or account provisioning. */
+/** Sole first-party composition of the selected Dawn two-waterline file,
+ * body, role, journal and private phone. The explicitly selected postal file
+ * adds the same-file original postal shift; the separate v1 does not.
+ * No ordinary startup, public ingress, deploy, or account provisioning. */
 import { Buffer } from 'node:buffer';
 import { setTimeout,clearTimeout } from 'node:timers';
 import { performance } from 'node:perf_hooks';
@@ -8,8 +9,10 @@ import { BASE_MOVE_SPEED,BodyState,RADIUS_PLAYER,TICK_HZ,TICK_MS } from '../../.
 import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
 import { EntityKind,StateFlagIndex } from '../../../shared/types/wire.ts';
 import { decodePacket,dequantizePos,quantizePos,PacketOp } from '../../../shared/net/delta.ts';
-import { DAWN_OWN_WATER_FIXED,DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_VISIT,equalDawnOwnWaterCommand,
-  type DawnOwnWaterAttempt,type DawnOwnWaterCommand,type DawnOwnWaterDirection,type DawnOwnWaterOp }
+import { DAWN_OWN_WATER_FIXED,DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_VISIT,
+  dawnOwnPostalOp,equalDawnOwnSelectedCommand,isDawnOwnPostalCommand,
+  type DawnOwnSelectedAttempt,type DawnOwnSelectedCommand,type DawnOwnSelectedOp,
+  type DawnOwnWaterDirection,type DawnOwnWaterOp,type DawnOwnPostalCommand,type DawnOwnPostalOp }
   from '../../../shared/types/r2_original_dawn_two_waterlines_private_play.ts';
 import { readOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesOwner,
   type OriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwnerChoice }
@@ -17,12 +20,14 @@ import { readOriginalDawnTwoWaterlinesOwner,selectOriginalDawnTwoWaterlinesOwner
 import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/original_local_accounts.ts';
 import type { LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import { selectOriginalDawnTwoWaterlinesFile,readDawnTwoWaterlinesFile,readDawnTwoWaterlinesRoot,
+  DAWN_TWO_WATERLINES_POSTAL_FORMAT,
   type DawnTwoWaterlinesFile,type DawnTwoWaterlinesRoot,type DawnTwoWaterlinesPhase }
   from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { RoomRole,RoomStatus,observePlayerLedger,loadPlayerEquipmentState,
   PLAYER_LEDGER_VERSION,PLAYER_LEDGER_VERSION_KEY,PLAYER_LEDGER_TOTAL_KEY }
   from '../db/repo.ts';
 import type { DawnTwoWaterlineAction } from '../db/r2_dawn_two_waterline_journal.ts';
+import type { DawnPostalAction } from '../db/r2_dawn_postal_shift_journal.ts';
 import { DAWN_TOWN_TWO_WATERLINES,DAWN_TOWN_TWO_WATERLINES_OFFICE } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
 import { installDawnTwoWaterlinesTerrain,resumeDawnTwoWaterlinesTerrain,hasCurrentDawnTwoWaterlineSources,
   captureDawnTwoWaterlinesWater } from '../sim/r2_dawn_two_waterlines_native.ts';
@@ -31,6 +36,7 @@ import { installDawnTwoWaterlineIncumbent,validateDawnTwoWaterlineIncumbentResum
 import { WorldSim } from '../sim/world_sim.ts';
 import { RoomRuntime,type TrustedVisitLanding } from './room.ts';
 import { bindDawnTwoWaterlineJournalOwner } from './r2_dawn_two_waterline_journal_owner.ts';
+import { bindDawnPostalShiftJournalOwner } from './r2_dawn_postal_shift_journal_owner.ts';
 import { prepareOriginalDawnTwoWaterlinesPhone,chooseOriginalDawnTwoWaterlinesPhoneService,
   ownsDawnTwoWaterlinesPhoneBinding,readDawnTwoWaterlinesAttempt,
   type OriginalDawnTwoWaterlinesPhoneChoice,type DawnTwoWaterlinesPhoneBinding,
@@ -60,7 +66,7 @@ export function ownsDawnTwoWaterlinesNativeApplication(app:DawnTwoWaterlinesNati
 }
 
 type Selected=Awaited<ReturnType<typeof selectOriginalDawnTwoWaterlinesFile>>;
-type Choice=OriginalDawnTwoWaterlinesOwnerChoice&Readonly<{path:string}&(
+type Choice=OriginalDawnTwoWaterlinesOwnerChoice&Readonly<{path:string;format?:typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT}&(
   {mode:'create';displayName:string}|{mode:'reopen';installation:string}
 )>;
 type Phase=DawnTwoWaterlinesPhase;
@@ -72,14 +78,18 @@ const origin=Object.freeze({x:4.5,y:12.5}),normal=StateFlagIndex[BodyState.NORMA
 const offsets={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]} as const;
 const profile='id,level,exp,hp,max_hp,pos_x,pos_y,pos_z,dir,state_flag,weapon_id,ai_weapon_recipe_hash,'+
   'held_item_id,carrying_entity_id,inventory_json,talent_json,home_room_id';
-const sameHold=(a:DawnOwnWaterAttempt,b:DawnOwnWaterAttempt)=>
-  a.attemptEpoch===b.attemptEpoch&&equalDawnOwnWaterCommand(a.command,b.command);
-const actionOf=(c:DawnOwnWaterCommand,attemptEpoch:string):DawnTwoWaterlineAction=>
-  c.op==='report-at-office'?{ref:c.ref,attemptEpoch,action:c.op,aWet:c.aWet,bWet:c.bWet}:{ref:c.ref,attemptEpoch,action:c.op};
+const sameHold=(a:DawnOwnSelectedAttempt,b:DawnOwnSelectedAttempt)=>
+  a.attemptEpoch===b.attemptEpoch&&equalDawnOwnSelectedCommand(a.command,b.command);
+const waterActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnTwoWaterlineAction|null=>
+  c.op==='report-at-office'?{ref:c.ref,attemptEpoch,action:c.op,aWet:c.aWet,bWet:c.bWet}:
+    c.op==='read-a'||c.op==='read-b'?{ref:c.ref,attemptEpoch,action:c.op}:null;
+const postalActionOf=(c:DawnOwnSelectedCommand,attemptEpoch:string):DawnPostalAction|null=>
+  dawnOwnPostalOp(c.op)?{ref:c.ref,attemptEpoch,action:c.op}:null;
 
 function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   const {file,db,raw,world}=selected,f=readDawnTwoWaterlinesFile(file);
   if(!f)throw Error('Cannot compose an unknown private Dawn file');
+  const withPostal=f.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
   const {ownerId,roomId}=f;
   function actualRoom():RoomRuntime {
     const room=selected.room();
@@ -178,8 +188,10 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
   }
 
   const room=actualRoom();
-  let link:DawnTwoWaterlinesPhoneBinding|null=null,handle:object|null=null,journal:ReturnType<typeof bindDawnTwoWaterlineJournalOwner>=null;
-  let motionHold=false,transportRetained:DawnOwnWaterAttempt|null=null,verified:DawnOwnWaterAttempt|null=null;
+  let link:DawnTwoWaterlinesPhoneBinding|null=null,handle:object|null=null;
+  let journal:ReturnType<typeof bindDawnTwoWaterlineJournalOwner>=null,
+    postal:ReturnType<typeof bindDawnPostalShiftJournalOwner>=null;
+  let motionHold=false,transportRetained:DawnOwnSelectedAttempt|null=null,verified:DawnOwnSelectedAttempt|null=null;
   let seenPhysicalClose=false,lastMotionAt:number|null=f.mode==='reopen'?readProfile()?.seenAt??null:null;
   const no=Object.freeze({status:'not-admitted'} as const),unknown=Object.freeze({status:'unconfirmed'} as const);
   const exact=(b:DawnTwoWaterlinesPhoneBinding,p:Phase)=>
@@ -192,10 +204,38 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     const b=link;
     return b&&native(h,b,'idle')?selected.readTurn(b,()=>native(h,b,'idle'),fn):null;
   }
-  const asHold=(a:DawnTwoWaterlineAction):DawnOwnWaterAttempt=>Object.freeze({attemptEpoch:a.attemptEpoch,
-    command:a.action==='report-at-office'?{op:a.action,ref:a.ref,aWet:a.aWet,bWet:a.bWet}:{op:a.action,ref:a.ref}});
-  const unresolved=():DawnOwnWaterAttempt|null=>transportRetained??(selected.retainedTurn()?asHold(selected.retainedTurn()!):null);
-  const proofView=(h:object)=> read(h,r=>journal?.readOwnProgress(r)??null);
+  const asHold=(a:DawnTwoWaterlineAction|DawnPostalAction):DawnOwnSelectedAttempt=>{
+    const command:DawnOwnSelectedCommand=a.action==='report-at-office'?{op:a.action,ref:a.ref,aWet:a.aWet,bWet:a.bWet}:
+      a.action==='read-a'||a.action==='read-b'?{op:a.action,ref:a.ref}:{op:a.action,ref:a.ref};
+    return Object.freeze({attemptEpoch:a.attemptEpoch,command});
+  };
+  const unresolved=():DawnOwnSelectedAttempt|null=>{
+    const kept=selected.retainedTurn();
+    return transportRetained??(kept?asHold(kept):null);
+  };
+  const proofView=(h:object)=>read(h,r=>{
+    const curtain=journal?.readOwnProgress(r),post=withPostal?postal?.readOwnProgress(r)??null:null;
+    // One current exact selected root. The original office row is not
+    // replaced or written by the postal continuation.
+    if(!curtain||withPostal&&!post||
+       post&&!curtain.firstShiftEligible&&(post.chosen||post.letterRef!==null||post.last!==null))return null;
+    return Object.freeze({...curtain,postal:post});
+  });
+  function exactReadback(c:DawnOwnSelectedCommand,attemptEpoch:string):boolean{
+    if(!withPostal)return true;
+    const wanted:DawnOwnSelectedAttempt={command:c,attemptEpoch},kept=selected.retainedTurn();
+    // Even after a transport has displayed a proven result, an actual
+    // native retained writer stays held and grants only this exact readback.
+    return (!transportRetained||sameHold(transportRetained,wanted))&&
+      (!kept||sameHold(asHold(kept),wanted));
+  }
+  function checkOwn(h:object,c:DawnOwnSelectedCommand,attemptEpoch:string){
+    if(!exactReadback(c,attemptEpoch))return null;
+    const post=postalActionOf(c,attemptEpoch);
+    if(post)return withPostal?read(h,r=>postal?.checkOwn(r,post)??null):null;
+    const water=waterActionOf(c,attemptEpoch);
+    return water?read(h,r=>journal?.checkOwn(r,water)??null):null;
+  }
   const readOffice=(h:object)=>read(h,r=>readDawnTwoWaterlineOfficeWaitStatus(r,world,raw)??
     (isDawnTwoWaterlineOfficeWaitPrimer(r,world,raw)?'priming' as const:null));
   const qualifies=(one:NonNullable<ReturnType<typeof carrier>>,cell:readonly [number,number])=>
@@ -215,7 +255,7 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     const b=link;
     if(!b||!native(h,b,'idle')||locked()||unresolved()!==null)return null;
     const p=proofView(h),one=carrier(room);
-    if(!one||!p?.a||!p.b||p.office||p.awaitingExactReadback||!officeFoot(one))return null;
+    if(!one||!p?.a||!p.b||p.office||p.awaitingExactReadback||p.postal?.awaitingExactReadback||!officeFoot(one))return null;
     return readOffice(h);
   }
   const canTickOffice=(w:Wait,status:ReturnType<typeof officeCandidate>):boolean=>
@@ -250,23 +290,67 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     waitTimer.unref();
     return true;
   }
-  function eligible(h:object,one:NonNullable<ReturnType<typeof carrier>>,p:NonNullable<ReturnType<typeof proofView>>){
+  type Progress=NonNullable<ReturnType<typeof proofView>>;
+  const actionsOpen=(p:Progress)=>!locked()&&!unresolved()&&!p.awaitingExactReadback&&
+    !p.postal?.awaitingExactReadback&&waiting===null;
+  function postalOffer(h:object,op:DawnOwnPostalOp,p:Progress):'offered'|'not-offered'|'unknown'{
+    if(!withPostal||!p.postal||!actionsOpen(p))return 'unknown';
+    if(!p.a||!p.b||!p.office||!p.firstShiftEligible)return 'not-offered';
+    // The owner binder samples the actual site/body and station authority.
+    // Position, an old office badge, and the published custody are not offers.
+    return read(h,r=>postal?.offerOwn(r,op)??null)??'unknown';
+  }
+  function waterOffers(h:object,one:NonNullable<ReturnType<typeof carrier>>,p:Progress){
     const ops:DawnOwnWaterOp[]=[];
-    if(!locked()&&!unresolved()&&!p.awaitingExactReadback&&waiting===null){
+    if(actionsOpen(p)){
       if(!p.a&&qualifies(one,DAWN_TOWN_TWO_WATERLINES.A.foot))ops.push('read-a');
       if(!p.b&&qualifies(one,DAWN_TOWN_TWO_WATERLINES.B.foot))ops.push('read-b');
       if(p.a&&p.b&&!p.office&&officeFoot(one)&&readOffice(h)==='ready')ops.push('report-at-office');
     }
     return Object.freeze(ops);
   }
-  function offer(h:object,c:DawnOwnWaterCommand):'offered'|'not-offered'|'used'|'unknown' {
+  function postalOffers(h:object,p:Progress):readonly DawnOwnPostalOp[]{
+    const post=p.postal;
+    if(!post||!p.office||!p.firstShiftEligible||post.firstShiftComplete||!actionsOpen(p))return [];
+    const proposed:readonly DawnOwnPostalOp[]=!post.chosen?['choose-postal']:
+      post.custody==='owner'?['deliver-postal','return-postal']:['take-postal'];
+    // The two possible owner-custody actions use one current proof root.
+    return read(h,r=>proposed.filter(op=>postal?.offerOwn(r,op)==='offered'))??[];
+  }
+  function offer(h:object,c:DawnOwnSelectedCommand):'offered'|'not-offered'|'used'|'unknown' {
     const p=proofView(h),one=carrier(room);
     if(!p||!one)return 'unknown';
-    if(!eligible(h,one,p).includes(c.op))return 'not-offered';
+    if(withPostal){
+      // A reconnect must not reclassify any durable original ref (including
+      // an older postal receipt) as a new action under a different epoch/op.
+      const used=read(h,r=>postal?.ownsUsedRef(r,c.ref)??null);
+      if(used===null)return 'unknown';
+      if(used)return 'used';
+    }
+    if(dawnOwnPostalOp(c.op))return postalOffer(h,c.op,p);
+    if(c.op!=='read-a'&&c.op!=='read-b'&&c.op!=='report-at-office')return 'unknown';
+    if(!waterOffers(h,one,p).includes(c.op))return 'not-offered';
     if(c.op==='report-at-office'&&(c.aWet!==p.a?.wet||c.bWet!==p.b?.wet))return 'not-offered';
     return 'offered';
   }
-  let reported: DawnOwnWaterAttempt|null=null;
+  type JournalTurn<A>=Readonly<{
+    prepareInRoot(root:DawnTwoWaterlinesRoot,action:A):object|null;
+    confirmPreparedIdle(root:DawnTwoWaterlinesRoot,ticket:object):object|null;
+    appendInRoot(root:DawnTwoWaterlinesRoot,ticket:object):void;
+    confirmCommittedIdle(root:DawnTwoWaterlinesRoot,ticket:object):object|null;
+  }>;
+  function runJournal<A>(h:object,attempt:Parameters<typeof selected.runTurn>[1],b:DawnTwoWaterlinesPhoneBinding,
+      binder:JournalTurn<A>,action:A){
+    let pending:object|null=null,verifiedPending:object|null=null;
+    return selected.runTurn(h,attempt,b,(stage,r)=>{
+      if(stage==='prepare-live'){pending=binder.prepareInRoot(r,action);return pending!==null;}
+      if(stage==='confirm-prepared'&&pending){verifiedPending=binder.confirmPreparedIdle(r,pending);return verifiedPending!==null;}
+      if(stage==='append-live'&&verifiedPending){binder.appendInRoot(r,verifiedPending);return true;}
+      if(stage==='confirm-append'&&verifiedPending)return binder.confirmCommittedIdle(r,verifiedPending)!==null;
+      return false;
+    });
+  }
+  let reported: DawnOwnSelectedAttempt|null=null;
   const app:DawnTwoWaterlinesNativeApplication=Object.freeze({
     file,room,world,
     ready(){return f.current('idle')&&!motionHold;},
@@ -295,8 +379,12 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       if(!carrier(room)?.current()||!exact(b,'idle'))return unknown;
       const h=Object.freeze({});
       handle=h;link=b;seenPhysicalClose=false;
-      journal??=read(h,r=>bindDawnTwoWaterlineJournalOwner(r,world,raw));
-      return journal&&native(h,b,'idle')?Object.freeze({status:'bound' as const,handle:h}):unknown;
+      const bound=read(h,r=>{
+        journal??=bindDawnTwoWaterlineJournalOwner(r,world,raw);
+        if(withPostal)postal??=bindDawnPostalShiftJournalOwner(r,world,raw);
+        return journal!==null&&(!withPostal||postal!==null);
+      });
+      return bound===true&&native(h,b,'idle')?Object.freeze({status:'bound' as const,handle:h}):unknown;
     },
     confirms(h,b){return native(h,b,'idle');},
     frameOf(h,b,phase){return native(h,b,phase)&&frame(world.frame)?world.frame:null;},
@@ -304,7 +392,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       if(!ownsDawnTwoWaterlinesPhoneBinding(b,file)||!b.observedClosed())return false;
       if(link===null)return h===null&&possible===null;
       if(link!==b||(h!==null&&h!==handle)||!carrier(room)?.current()||
-         possible!==null&&transportRetained!==null&&!sameHold(possible,transportRetained))return false;
+         possible!==null&&transportRetained!==null&&!sameHold(possible,transportRetained)||
+         withPostal&&possible!==null&&!exactReadback(possible.command,possible.attemptEpoch))return false;
       if(possible!==null)transportRetained=possible;
       cancelWait();handle=null;link=null;verified=null;seenPhysicalClose=true;return true;
     },
@@ -312,16 +401,30 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
       const p=proofView(h),one=carrier(room);
       if(!p||!one)return null;
       const held=unresolved(),shown=held&&reported&&sameHold(held,reported)?null:held;
+      if(held&&!exactReadback(held.command,held.attemptEpoch)||p.postal?.awaitingExactReadback&&!held)return null;
       const office=officeCandidate(h);
       if(waiting!==null&&(waiting.h!==h||!canTickOffice(waiting,office)))cancelWait();
       const officeWait=waiting!==null?(office==='priming'?'priming' as const:'waiting' as const):
         office==='waiting'||office==='priming'?'available' as const:'unavailable' as const;
-      return Object.freeze({
+      const head=Object.freeze({
         map:DAWN_OWN_WATER_MAP,fixed:DAWN_OWN_WATER_FIXED,visit:DAWN_OWN_WATER_VISIT,
-        frame:one.frame,x:one.body.x,y:one.body.y,move:!locked()&&shown===null&&!p.awaitingExactReadback&&waiting===null,
-        operations:eligible(h,one,p),held:shown,a:p.a,b:p.b,officeWait,
-        office:p.office&&p.firstShiftEligible?Object.freeze({...p.office,firstShiftEligible:true as const}):null,
+        frame:one.frame,x:one.body.x,y:one.body.y,move:!locked()&&shown===null&&
+          !p.awaitingExactReadback&&!p.postal?.awaitingExactReadback&&waiting===null,
       });
+      const oldOffice=p.office&&p.firstShiftEligible?Object.freeze({...p.office,firstShiftEligible:true as const}):null;
+      const water=waterOffers(h,one,p);
+      if(!p.postal){
+        // This type guard cannot downgrade an actual v2 file: proofView
+        // above refused it without legitimate postal state.
+        const held=shown&&!isDawnOwnPostalCommand(shown.command)?
+          Object.freeze({command:shown.command,attemptEpoch:shown.attemptEpoch}):null;
+        if(shown&&!held)return null;
+        return Object.freeze({...head,operations:water,held,a:p.a,b:p.b,officeWait,office:oldOffice});
+      }
+      const {chosen,letterRef,custody,firstShiftComplete,last}=p.postal;
+      const operations:readonly DawnOwnSelectedOp[]=Object.freeze([...water,...postalOffers(h,p)]);
+      return Object.freeze({...head,operations,held:shown,a:p.a,b:p.b,officeWait,office:oldOffice,
+        postal:Object.freeze({chosen,letterRef,custody,firstShiftComplete,last})});
     },
     requestOfficeWait(h){
       const b=link;
@@ -342,7 +445,7 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     },
     move(h,dir:DawnOwnWaterDirection){
       const b=link,p=proofView(h),one=carrier(room),now=room.clock.nowMs();
-      if(!b||!p||!one||!native(h,b,'idle')||waiting!==null||locked()||unresolved()!==null||p.awaitingExactReadback||
+      if(!b||!p||!one||!native(h,b,'idle')||!actionsOpen(p)||
          !Object.hasOwn(offsets,dir)||!whole(now)||lastMotionAt!==null&&now-lastMotionAt<TICK_MS)return false;
       const {body}=one,[dx,dy]=offsets[dir],sx=body.x,sy=body.y,distance=BASE_MOVE_SPEED*TICK_MS/1000;
       const x=sx+dx*distance,y=sy+dy*distance;
@@ -358,33 +461,44 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     },
     offered:offer,
     act(h,attempt){
-      const b=link,j=journal;
-      if(!b||!j||!native(h,b,'idle')||locked()||unresolved())return 'unconfirmed';
+      const b=link,j=journal,q=postal;
+      if(!b||!j||withPostal&&!q||!native(h,b,'idle')||locked()||unresolved())return 'unconfirmed';
       const d=readDawnTwoWaterlinesAttempt(file,h,attempt,'idle');
       if(!d||d.attemptEpoch!==b.epoch)return 'unconfirmed';
-      if(offer(h,d.command)!=='offered')return 'not-run';
-      const act=actionOf(d.command,d.attemptEpoch);
-      let pending:object|null=null,verifiedPending:object|null=null;
-      const result=selected.runTurn(h,attempt,b,(stage,r)=>{
-        if(stage==='prepare-live'){pending=j.prepareInRoot(r,act);return pending!==null;}
-        if(stage==='confirm-prepared'&&pending){verifiedPending=j.confirmPreparedIdle(r,pending);return verifiedPending!==null;}
-        if(stage==='append-live'&&verifiedPending){j.appendInRoot(r,verifiedPending);return true;}
-        if(stage==='confirm-append'&&verifiedPending)return j.confirmCommittedIdle(r,verifiedPending)!==null;
-        return false;
-      });
-      if(result.status==='unconfirmed')transportRetained=Object.freeze({command:d.command,attemptEpoch:d.attemptEpoch});
-      return result.status;
+      const p=postalActionOf(d.command,d.attemptEpoch),w=waterActionOf(d.command,d.attemptEpoch);
+      if(p&&(!withPostal||!q)||!p&&!w)return 'unconfirmed';
+      const verdict=offer(h,d.command);
+      if(verdict!=='offered'){
+        if(!withPostal||verdict==='not-offered')return 'not-run';
+        transportRetained=Object.freeze({command:d.command,attemptEpoch:d.attemptEpoch});
+        return 'unconfirmed';
+      }
+      const result=p&&q?runJournal(h,attempt,b,q,p):w?runJournal(h,attempt,b,j,w):null;
+      if(!result||result.status==='unconfirmed')
+        transportRetained=Object.freeze({command:d.command,attemptEpoch:d.attemptEpoch});
+      return result?.status??'unconfirmed';
     },
     check(h,c,attemptEpoch){
       verified=null;
-      const found=read(h,r=>journal?.checkOwn(r,actionOf(c,attemptEpoch))??null);
+      const found=checkOwn(h,c,attemptEpoch);
       if(found?.status!=='confirmed')return 'unconfirmed';
       verified=Object.freeze({command:c,attemptEpoch});
       return 'historical';
     },
+    ...(withPostal?{
+      postalReceipt(h:object,c:DawnOwnPostalCommand,attemptEpoch:string){
+        // Exact durable original request, not the latest station action or an
+        // offer, and never mutates the verified or retained transport record.
+        if(!exactReadback(c,attemptEpoch))return null;
+        const action=postalActionOf(c,attemptEpoch);
+        if(!action)return null;
+        const found=read(h,r=>postal?.checkOwn(r,action)??null);
+        return found?.status==='confirmed'?found.receipt:null;
+      },
+    }:{}),
     releaseVerifiedRetained(h,wanted){
       if(!verified||!sameHold(wanted,verified)||!link||!native(h,link,'idle'))return false;
-      const found=read(h,r=>journal?.checkOwn(r,actionOf(wanted.command,wanted.attemptEpoch))??null);
+      const found=checkOwn(h,wanted.command,wanted.attemptEpoch);
       if(found?.status!=='confirmed'||transportRetained!==null&&!sameHold(transportRetained,wanted))return false;
       transportRetained=null;verified=null;reported=wanted;
       // If SQLite itself was ever uncertain, keep the native writer held.
@@ -405,6 +519,8 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
 export async function selectOriginalDawnTwoWaterlinesPrivatePlay(choice:Choice,phone:OriginalDawnTwoWaterlinesPhoneChoice,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,session:LocalAuthSession){
   const fixed=Object.freeze({...choice});
+  if((fixed.format!==undefined&&fixed.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)||phone.format!==fixed.format)
+    throw Error('The private Dawn file and phone formats must match the explicit selection');
   const selectedOwner=await selectOriginalDawnTwoWaterlinesOwner({
     edition:fixed.edition,roomId:fixed.roomId,worldSaveId:fixed.worldSaveId,saveEpoch:fixed.saveEpoch,
   },accounts,controller,session);
@@ -419,6 +535,8 @@ export async function selectOriginalDawnTwoWaterlinesPrivatePlay(choice:Choice,p
   try{selected=await selectOriginalDawnTwoWaterlinesFile(selectedOwner,fixed,constructorTicket);}
   finally{nativeSelections.delete(constructorTicket);}
   try{
+    if(readDawnTwoWaterlinesFile(selected.file)?.format!==(fixed.format??'two-waterlines-v1'))
+      throw Error('The native Dawn file did not match the selected private format');
     const app=assemble(selected),service=chooseOriginalDawnTwoWaterlinesPhoneService(prepared,app,accounts,controller);
     return Object.freeze({service,closeConfirmedTerminal:()=>selected.closeTerminal()});
   }catch(e){selected.releaseUntouchedCold();throw e;}

@@ -219,3 +219,258 @@ export function readDawnOwnWaterOutput(raw:unknown):DawnOwnWaterOutput|null{
   }
   return null;
 }
+
+/** The extended source is an explicit second private selection. Nothing in
+ * this grammar can admit an owner, attest a station or authorize a write. */
+export const DAWN_OWN_POSTAL_FORMAT='two-waterlines-postal-v1';
+export const DAWN_OWN_POSTAL_FIXED='dawn-town:first-shift';
+export const DAWN_OWN_POSTAL_INPUT='r2-original-own-dawn-two-waterlines-input@2';
+export const DAWN_OWN_POSTAL_OUTPUT='r2-original-own-dawn-two-waterlines-output@2';
+const postalOps=['choose-postal','take-postal','deliver-postal','return-postal'] as const;
+const custodyStates=['none','dispatch','owner','relay'] as const;
+export type DawnOwnPostalOp=typeof postalOps[number];
+export type DawnOwnWaterlineCommand=DawnOwnWaterCommand;
+export type DawnOwnPostalCommand=Readonly<{op:DawnOwnPostalOp;ref:string}>;
+export type DawnOwnSelectedOp=DawnOwnWaterOp|DawnOwnPostalOp;
+export type DawnOwnSelectedCommand=DawnOwnWaterCommand|DawnOwnPostalCommand;
+export type DawnOwnSelectedAttempt=Readonly<{command:DawnOwnSelectedCommand;attemptEpoch:string}>;
+export type DawnOwnSelectedOffer=Readonly<{op:DawnOwnSelectedOp;offer:string}>;
+type PostalReceiptHead=Receipt&Readonly<{officeReceiptRef:string;stationRef:string}>;
+export type DawnOwnPostalReceipt=Readonly<PostalReceiptHead&(
+  {action:'choose-postal';station:'office';letterRef:null}|
+  {action:'take-postal'|'return-postal';station:'dispatch';letterRef:string}|
+  {action:'deliver-postal';station:'relay';letterRef:string}
+)>;
+export type DawnOwnPostalProgress=Readonly<{
+  chosen:boolean;letterRef:string|null;custody:typeof custodyStates[number];
+  firstShiftComplete:boolean;last:DawnOwnPostalReceipt|null;
+}>;
+export type DawnOwnPostalView=Readonly<Omit<DawnOwnWaterView,'offers'|'held'>&{
+  offers:readonly DawnOwnSelectedOffer[];held:DawnOwnSelectedAttempt|null;postal:DawnOwnPostalProgress;
+}>;
+export type DawnOwnSelectedView=DawnOwnWaterView|DawnOwnPostalView;
+type PostalInputHead=Readonly<{type:typeof DAWN_OWN_POSTAL_INPUT;epoch:string;seq:number}>;
+export type DawnOwnPostalInput=Readonly<
+  {type:typeof DAWN_OWN_POSTAL_INPUT;kind:'hello'}|PostalInputHead&(
+    {kind:'view'}|{kind:'wait-office'}|{kind:'cancel-office-wait'}|{kind:'move';direction:DawnOwnWaterDirection}|
+    {kind:'act';command:DawnOwnSelectedCommand;offer:string}|
+    {kind:'check';command:DawnOwnSelectedCommand;attemptEpoch:string}
+  )
+>;
+type PostalOutputHead=Readonly<{type:typeof DAWN_OWN_POSTAL_OUTPUT;scope:string;actor:string;epoch:string;seq:number}>;
+export type DawnOwnPostalOutput=Readonly<PostalOutputHead&(
+  {kind:'welcome';seq:0;view:DawnOwnPostalView}|{kind:'view';view:DawnOwnPostalView}|{kind:'wait'}|
+  {kind:'result';command:DawnOwnSelectedCommand;attemptEpoch:string;outcome:typeof outcomes[number];
+   view:DawnOwnPostalView|null;postalReceipt:DawnOwnPostalReceipt|null}
+)>;
+export type DawnOwnSelectedInput=DawnOwnWaterInput|DawnOwnPostalInput;
+export type DawnOwnSelectedOutput=DawnOwnWaterOutput|DawnOwnPostalOutput;
+
+export const dawnOwnPostalOp=(x:unknown):x is DawnOwnPostalOp=>oneOf(x,postalOps);
+export const isDawnOwnPostalCommand=(c:DawnOwnSelectedCommand):c is DawnOwnPostalCommand=>dawnOwnPostalOp(c.op);
+export function readDawnOwnSelectedCommand(v:unknown):DawnOwnSelectedCommand|null{
+  if(plain(v)&&keys(v,['op','ref'])&&dawnOwnPostalOp(v.op)&&dawnOwnWaterRef(v.ref))
+    return Object.freeze({op:v.op,ref:v.ref});
+  return readDawnOwnWaterCommand(v);
+}
+export function equalDawnOwnSelectedCommand(a:DawnOwnSelectedCommand,b:DawnOwnSelectedCommand):boolean{
+  if(isDawnOwnPostalCommand(a)||isDawnOwnPostalCommand(b))return a.op===b.op&&a.ref===b.ref;
+  return equalDawnOwnWaterCommand(a,b);
+}
+export function readDawnOwnPostalInput(raw:unknown):DawnOwnPostalInput|null{
+  const v=json(raw,1024);
+  if(!v||v.type!==DAWN_OWN_POSTAL_INPUT)return null;
+  if(v.kind==='hello'&&keys(v,['type','kind']))return Object.freeze({type:DAWN_OWN_POSTAL_INPUT,kind:'hello'});
+  if(!dawnOwnWaterRef(v.epoch)||!natural(v.seq,1))return null;
+  const base={type:DAWN_OWN_POSTAL_INPUT,epoch:v.epoch,seq:v.seq} as const;
+  const head=['type','kind','epoch','seq'];
+  if(v.kind==='view'&&keys(v,head))return Object.freeze({...base,kind:'view'});
+  if(v.kind==='wait-office'&&keys(v,head))return Object.freeze({...base,kind:'wait-office'});
+  if(v.kind==='cancel-office-wait'&&keys(v,head))return Object.freeze({...base,kind:'cancel-office-wait'});
+  if(v.kind==='move'&&keys(v,[...head,'direction'])&&oneOf(v.direction,dirs))
+    return Object.freeze({...base,kind:'move',direction:v.direction});
+  if(v.kind==='act'&&keys(v,[...head,'command','offer'])&&dawnOwnWaterRef(v.offer)){
+    const command=readDawnOwnSelectedCommand(v.command);
+    return command?Object.freeze({...base,kind:'act',command,offer:v.offer}):null;
+  }
+  if(v.kind==='check'&&keys(v,[...head,'command','attemptEpoch'])&&dawnOwnWaterRef(v.attemptEpoch)){
+    const command=readDawnOwnSelectedCommand(v.command);
+    return command?Object.freeze({...base,kind:'check',command,attemptEpoch:v.attemptEpoch}):null;
+  }
+  return null;
+}
+function postalReceipt(v:unknown):DawnOwnPostalReceipt|null{
+  if(!plain(v)||!keys(v,['action','ref','attemptEpoch','frame','officeReceiptRef','stationRef','station','letterRef']))return null;
+  const r=receipt(v);
+  if(!r||!dawnOwnWaterRef(v.officeReceiptRef)||v.officeReceiptRef===r.ref||
+     !whole(v.stationRef,/^[A-Za-z0-9][A-Za-z0-9._:@#-]{0,127}$/))return null;
+  const head={...r,officeReceiptRef:v.officeReceiptRef,stationRef:v.stationRef};
+  const {action,station,letterRef}=v;
+  if(action==='choose-postal'&&station==='office'&&letterRef===null)
+    return Object.freeze({...head,action,station,letterRef});
+  if(!dawnOwnWaterRef(letterRef)||letterRef===r.ref||letterRef===head.officeReceiptRef)return null;
+  if((action==='take-postal'||action==='return-postal')&&station==='dispatch')
+    return Object.freeze({...head,action,station,letterRef});
+  if(action==='deliver-postal'&&station==='relay')
+    return Object.freeze({...head,action,station,letterRef});
+  return null;
+}
+function postalReceiptAt(v:DawnOwnWaterProgress,at:number,r:DawnOwnPostalReceipt):boolean{
+  return !!v.office&&r.officeReceiptRef===v.office.ref&&
+    (r.frame>v.office.frame||r.action==='choose-postal'&&r.frame===v.office.frame)&&r.frame<=at&&
+    r.ref!==v.a?.ref&&r.ref!==v.b?.ref&&r.letterRef!==v.a?.ref&&r.letterRef!==v.b?.ref;
+}
+function postalProgress(v:unknown,wat:DawnOwnWaterView):DawnOwnPostalProgress|null{
+  if(!plain(v)||!keys(v,['chosen','letterRef','custody','firstShiftComplete','last'])||
+     typeof v.chosen!=='boolean'||!oneOf(v.custody,custodyStates)||(v.letterRef!==null&&!dawnOwnWaterRef(v.letterRef))||
+     ((v.custody==='none')!==(v.letterRef===null))||v.firstShiftComplete!==(v.custody==='relay'))return null;
+  const last=v.last===null?null:postalReceipt(v.last);
+  if(v.last!==null&&!last)return null;
+  if(!last){
+    if(v.chosen||v.custody!=='none')return null;
+  }else{
+    if(!postalReceiptAt(wat,wat.frame,last))return null;
+    switch(last.action){
+      case 'choose-postal':
+        if(!v.chosen||(v.custody!=='none'&&v.custody!=='dispatch'))return null;
+        break;
+      case 'take-postal':
+        if(!v.chosen||v.custody!=='owner'||v.letterRef!==last.letterRef)return null;
+        break;
+      case 'return-postal':
+        if(v.chosen||v.custody!=='dispatch'||v.letterRef!==last.letterRef)return null;
+        break;
+      case 'deliver-postal':
+        if(!v.chosen||v.custody!=='relay'||v.letterRef!==last.letterRef)return null;
+        break;
+    }
+  }
+  return Object.freeze({chosen:v.chosen,letterRef:v.letterRef,custody:v.custody,
+    firstShiftComplete:v.custody==='relay',last});
+}
+function postalOfferAt(op:DawnOwnPostalOp,v:DawnOwnWaterView,s:DawnOwnPostalProgress):boolean{
+  if(!v.office||v.officeWait!=='unavailable'||s.firstShiftComplete)return false;
+  const x=Math.floor(v.x),y=Math.floor(v.y);
+  switch(op){
+    case 'choose-postal':return !s.chosen&&(s.custody==='none'||s.custody==='dispatch')&&x===11&&y===10;
+    case 'take-postal':return s.chosen&&(s.custody==='none'||s.custody==='dispatch')&&x===25&&y===5;
+    case 'deliver-postal':return s.chosen&&s.custody==='owner'&&x===16&&y===16;
+    case 'return-postal':return s.chosen&&s.custody==='owner'&&x===25&&y===5;
+  }
+}
+function readPostalView(v:unknown):DawnOwnPostalView|null{
+  if(!plain(v)||!keys(v,['map','fixed','visit','frame','x','y','move','officeWait','offers','held','a','b','office','postal'])||
+     !Array.isArray(v.offers)||v.offers.length>7)return null;
+  const {postal,offers,held,...water}=v;
+  let actualHeld:DawnOwnSelectedAttempt|null=null,waterHeld:unknown=held;
+  if(plain(held)&&keys(held,['command','attemptEpoch'])&&dawnOwnWaterRef(held.attemptEpoch)){
+    const cmd=readDawnOwnSelectedCommand(held.command);
+    if(cmd&&isDawnOwnPostalCommand(cmd)){
+      if(offers.length!==0||v.move!==false||v.officeWait!=='unavailable')return null;
+      actualHeld=Object.freeze({command:cmd,attemptEpoch:held.attemptEpoch});waterHeld=null;
+    }
+  }
+  const base=readView({...water,offers:offers.filter(x=>!(plain(x)&&dawnOwnPostalOp(x.op))),held:waterHeld});
+  if(!base||actualHeld&&!base.office)return null;
+  const status=postalProgress(postal,base);
+  if(!status)return null;
+  const shown:DawnOwnSelectedOffer[]=[],seen=new Set<DawnOwnSelectedOp>(),offerRefs=new Set<string>();
+  for(const x of offers){
+    if(!plain(x)||!keys(x,['op','offer'])||!dawnOwnWaterRef(x.offer)||
+       (!oneOf(x.op,ops)&&!dawnOwnPostalOp(x.op))||seen.has(x.op)||offerRefs.has(x.offer)||
+       (dawnOwnPostalOp(x.op)&&!postalOfferAt(x.op,base,status)))return null;
+    seen.add(x.op);offerRefs.add(x.offer);shown.push(Object.freeze({op:x.op,offer:x.offer}));
+  }
+  return Object.freeze({...base,offers:Object.freeze(shown),held:actualHeld??base.held,postal:status});
+}
+export function dawnOwnPostalReceiptMatches(r:DawnOwnPostalReceipt|null,c:DawnOwnPostalCommand,epoch:string):boolean{
+  return r!==null&&r.action===c.op&&r.ref===c.ref&&r.attemptEpoch===epoch;
+}
+function samePostalReceipt(a:DawnOwnPostalReceipt|null,b:DawnOwnPostalReceipt|null):boolean{
+  return a===b||(a!==null&&b!==null&&sameReceipt(a,b)&&a.action===b.action&&a.station===b.station&&
+    a.stationRef===b.stationRef&&a.officeReceiptRef===b.officeReceiptRef&&a.letterRef===b.letterRef);
+}
+export function equalDawnOwnPostalProgress(a:DawnOwnPostalProgress,b:DawnOwnPostalProgress):boolean{
+  return a.chosen===b.chosen&&a.custody===b.custody&&a.letterRef===b.letterRef&&
+    a.firstShiftComplete===b.firstShiftComplete&&samePostalReceipt(a.last,b.last);
+}
+export function equalDawnOwnSelectedProgress(a:DawnOwnSelectedView,b:DawnOwnSelectedView):boolean{
+  if(!equalDawnOwnWaterProgress(a,b))return false;
+  return 'postal' in a?'postal' in b&&equalDawnOwnPostalProgress(a.postal,b.postal):!('postal' in b);
+}
+/** Both exact replies can occur on one native frame only at the same
+ * physical dispatch, first taking and then returning the durable original. */
+function sameFrameReturn(take:DawnOwnPostalReceipt,returned:DawnOwnPostalReceipt):boolean{
+  return take.action==='take-postal'&&returned.action==='return-postal'&&take.frame===returned.frame&&
+    take.ref!==returned.ref&&take.station==='dispatch'&&returned.station==='dispatch'&&
+    take.stationRef===returned.stationRef&&take.letterRef===returned.letterRef&&
+    take.officeReceiptRef===returned.officeReceiptRef;
+}
+export function dawnOwnPostalSingleCommit(a:DawnOwnPostalView,b:DawnOwnPostalView,c:DawnOwnPostalCommand,
+    epoch:string,r:DawnOwnPostalReceipt|null):boolean{
+  if(!equalDawnOwnWaterProgress(a,b)||!r||!dawnOwnPostalReceiptMatches(r,c,epoch)||!samePostalReceipt(r,b.postal.last)||
+     (a.postal.last!==null&&r.frame<=a.postal.last.frame&&!sameFrameReturn(a.postal.last,r)))return false;
+  const old=a.postal,next=b.postal;
+  switch(c.op){
+    case 'choose-postal':return !old.chosen&&(old.custody==='none'||old.custody==='dispatch')&&
+      next.chosen&&next.custody===old.custody&&next.letterRef===old.letterRef;
+    case 'take-postal':return old.chosen&&(old.custody==='none'||old.custody==='dispatch')&&
+      next.chosen&&next.custody==='owner'&&(old.letterRef===null||next.letterRef===old.letterRef);
+    case 'deliver-postal':return old.chosen&&old.custody==='owner'&&next.chosen&&next.custody==='relay'&&
+      next.letterRef===old.letterRef;
+    case 'return-postal':return old.chosen&&old.custody==='owner'&&!next.chosen&&next.custody==='dispatch'&&
+      next.letterRef===old.letterRef;
+  }
+}
+function listedPostalResult(view:DawnOwnPostalView,r:DawnOwnPostalReceipt,outcome:'committed'|'historical'):boolean{
+  const last=view.postal.last;
+  if(!last||!postalReceiptAt(view,view.frame,r)||(r.letterRef!==null&&r.letterRef!==view.postal.letterRef))return false;
+  if(samePostalReceipt(r,last))return true;
+  // A former receipt is checked independently by the original native
+  // journal. The latest display is not rewritten to imitate this lookup.
+  return outcome==='historical'&&r.ref!==last.ref&&(r.frame<last.frame||sameFrameReturn(r,last))&&
+    r.action!=='deliver-postal'&&view.postal.letterRef!==null;
+}
+/** Full positive proof must correlate to the exact selected view, not merely
+ * to its last action or to a caller's claimed reference. The native caller
+ * must still have observed the exact already-committed same-file event. */
+export function dawnOwnPostalResultMatches(view:DawnOwnPostalView,proof:unknown,c:DawnOwnPostalCommand,
+    epoch:string,outcome:'committed'|'historical'):boolean{
+  const r=postalReceipt(proof);
+  return r!==null&&dawnOwnPostalReceiptMatches(r,c,epoch)&&listedPostalResult(view,r,outcome);
+}
+export function readDawnOwnPostalOutput(raw:unknown):DawnOwnPostalOutput|null{
+  const v=json(raw,8192);
+  if(!v||v.type!==DAWN_OWN_POSTAL_OUTPUT||!dawnOwnWaterScope(v.scope)||!dawnOwnWaterActor(v.actor)||
+     !dawnOwnWaterRef(v.epoch)||!natural(v.seq))return null;
+  const base={type:DAWN_OWN_POSTAL_OUTPUT,scope:v.scope,actor:v.actor,epoch:v.epoch,seq:v.seq} as const;
+  const head=['type','kind','scope','actor','epoch','seq'];
+  if(v.kind==='wait'&&keys(v,head))return Object.freeze({...base,kind:'wait'});
+  if(v.kind==='welcome'&&v.seq===0&&keys(v,[...head,'view'])){
+    const view=readPostalView(v.view);
+    return view?Object.freeze({...base,kind:'welcome',seq:0,view}):null;
+  }
+  if(v.seq===0)return null;
+  if(v.kind==='view'&&keys(v,[...head,'view'])){
+    const view=readPostalView(v.view);
+    return view?Object.freeze({...base,kind:'view',view}):null;
+  }
+  if(v.kind!=='result'||!keys(v,[...head,'command','attemptEpoch','outcome','view','postalReceipt'])||
+     !dawnOwnWaterRef(v.attemptEpoch)||!oneOf(v.outcome,outcomes))return null;
+  const command=readDawnOwnSelectedCommand(v.command);
+  if(!command)return null;
+  const view=readPostalView(v.view),proof=v.postalReceipt===null?null:postalReceipt(v.postalReceipt);
+  if(v.postalReceipt!==null&&!proof)return null;
+  if(v.outcome==='unconfirmed'){
+    if(proof!==null||(v.view!==null&&(!view?.held||!equalDawnOwnSelectedCommand(view.held.command,command)||
+       view.held.attemptEpoch!==v.attemptEpoch)))return null;
+  }else{
+    if(!view||view.held)return null;
+    if(v.outcome==='not-run'){
+      if(proof!==null||[view.a?.ref,view.b?.ref,view.office?.ref,view.postal.last?.ref].includes(command.ref))return null;
+    }else if(isDawnOwnPostalCommand(command)){
+      if(!proof||!dawnOwnPostalReceiptMatches(proof,command,v.attemptEpoch)||!listedPostalResult(view,proof,v.outcome))return null;
+    }else if(proof!==null||!dawnOwnWaterReceiptMatches(view,command,v.attemptEpoch))return null;
+  }
+  return Object.freeze({...base,kind:'result',command,attemptEpoch:v.attemptEpoch,outcome:v.outcome,view,postalReceipt:proof});
+}

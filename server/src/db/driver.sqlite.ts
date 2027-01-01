@@ -53,6 +53,7 @@ import { readOriginalCloudOwnEmptyKitOwner,type OriginalCloudOwnEmptyKitOwner } 
 import { DAWN_TWO_WATERLINES_FILE_BASENAME,readOriginalDawnTwoWaterlinesOwner }
   from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import { DAWN_TWO_WATERLINE_JOURNAL_TABLE,hasDawnTwoWaterlineExactJournalCas,type DawnTwoWaterlineAction } from './r2_dawn_two_waterline_journal.ts';
+import { DAWN_POSTAL_TABLE,hasDawnPostalExactJournalCas,type DawnPostalAction } from './r2_dawn_postal_shift_journal.ts';
 import type { DawnTwoWaterlinesDriverOpenInput,DawnTwoWaterlinesDriverSelection } from './r2_original_dawn_two_waterlines_private_file.ts';
 import { readOriginalSaltOwnBeaconOwner,type OriginalSaltOwnBeaconOwner } from '../auth/r2_original_salt_beacon_owner.ts';
 import { isActualOriginalOwn711NativeMount,originalOwn711NativeMountedWorld,originalOwn711NativeMountedRoom } from '../net/original_ordinary_play_writer_mount.ts';
@@ -946,6 +947,8 @@ export const R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER='r2_original_n
 export const R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER='r2_original_cloud_own_empty_kit_file_v1';
 export const R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER='r2_original_dawn_two_waterlines_file_v1';
 export const R2_ORIGINAL_DAWN_TWO_WATERLINES_INCUMBENT_MARKER='r2_dawn_two_waterline_incumbent_v1';
+export const R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER='r2_original_dawn_two_waterlines_postal_file_v1';
+export const DAWN_POSTAL_STATION_TABLE='r2_dawn_own_postal_stations_v1';
 export const R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER='r2_original_salt_own_beacon_file_v1';
 const originalFormalFileMarker='r2_formal_original_file_owner_v1';
 const originalFormalD2FileMarker='r2_formal_own_creek_d2_file_v1';
@@ -968,15 +971,18 @@ const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER,
   DAWN_TWO_WATERLINE_JOURNAL_TABLE,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_INCUMBENT_MARKER,
+  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,DAWN_POSTAL_TABLE,DAWN_POSTAL_STATION_TABLE,
 ]);
 const dawnTwoWaterlineFormatTags=Object.freeze([
   R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER,DAWN_TWO_WATERLINE_JOURNAL_TABLE,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_INCUMBENT_MARKER,
+  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,DAWN_POSTAL_TABLE,DAWN_POSTAL_STATION_TABLE,
 ]);
 const privateRegionalSqlSlots=R2_PRIVATE_REGIONAL_MARKERS.map(()=>'?').join(',');
+const dawnTwoWaterlineSqlSlots=dawnTwoWaterlineFormatTags.map(()=>'?').join(',');
 const R2_PRIVATE_REGIONAL_LOOKUP=
   'SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+privateRegionalSqlSlots+')'+
-  ' OR tbl_name COLLATE NOCASE IN (?,?,?) LIMIT 1';
+  ' OR tbl_name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+') LIMIT 1';
 const privateRegionalSqlParams=Object.freeze([...R2_PRIVATE_REGIONAL_MARKERS,...dawnTwoWaterlineFormatTags]);
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
@@ -1920,7 +1926,8 @@ export async function selectOriginalOwn711NativeFile(input:Own711FileChoice){
     return migrations.length===1&&migrations[0]?.name===MIGRATION_BASELINE_NAME&&migrations[0].checksum===baselineChecksum&&
       raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?) LIMIT 1',
         [originalOrdinaryPlayMarker,V1_SWORD_SAVE_MARKER,originalFormalFileMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER])===undefined&&
-      raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?) LIMIT 1',
+      raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+
+        ') OR tbl_name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+') LIMIT 1',
         [...dawnTwoWaterlineFormatTags,...dawnTwoWaterlineFormatTags])===undefined;
   }
   function ownerRoom(raw:SqlConnection,mode:'before-room'|'mount'|'ordinary'|'terminal'){
@@ -2816,9 +2823,12 @@ export function openOriginalSaltOwnBeaconNativeRoot(input:Readonly<{
  * the later lifecycle CAS; nothing here makes a room or a generic adapter. */
 export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWaterlinesDriverOpenInput,
     selection:DawnTwoWaterlinesDriverSelection) {
-  const {consumeDawnTwoWaterlinesDriverSelection}=await import('./r2_original_dawn_two_waterlines_private_file.ts');
+  const {consumeDawnTwoWaterlinesDriverSelection,DAWN_TWO_WATERLINES_POSTAL_FORMAT}=
+    await import('./r2_original_dawn_two_waterlines_private_file.ts');
   if(!consumeDawnTwoWaterlinesDriverSelection(selection,input))throw Error('Private Dawn requires its own verified one-use file construction');
-  const {path:file,mode,owner,installation,readSelectedTerminal}=input;
+  const {path:file,mode,owner,installation,format,readSelectedTerminal}=input;
+  const postal=format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
+  if(!postal&&format!=='two-waterlines-v1')throw Error('Private Dawn exact file format required');
   const source=readOriginalDawnTwoWaterlinesOwner(owner);
   const uuid=(x:unknown):x is string=>typeof x==='string'&&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(x)?.[0]===x;
@@ -2858,7 +2868,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
   if (!samePath()||!clean()||(mode==='create'?first.size!==0n:first.size===0n))
     throw Error('Private Dawn physical file is not distinct and clean');
   const uri=(access:'ro'|'rw')=>{const u=pathToFileURL(file);u.searchParams.set('mode',access);return u.href;};
-  const marker=R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER;
+  const marker=postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER;
   const regional=R2_PRIVATE_REGIONAL_WORKSHOP_MARKER;
   const journal=DAWN_TWO_WATERLINE_JOURNAL_TABLE;
   const incumbent=R2_ORIGINAL_DAWN_TWO_WATERLINES_INCUMBENT_MARKER;
@@ -2872,7 +2882,8 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
     if (!ownerCurrent()||!mainOnly(raw)||originalOrdinaryPlayTagSeen(raw)||
         raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete') return false;
     const foreign=[V1_SWORD_SAVE_MARKER,originalOwn711FileMarker,...R2_PRIVATE_REGIONAL_MARKERS.filter(n=>
-      n!==marker&&n!==regional&&n!==journal&&n!==incumbent)];
+      n!==marker&&n!==regional&&n!==journal&&n!==incumbent&&
+      (!postal||n!==DAWN_POSTAL_TABLE&&n!==DAWN_POSTAL_STATION_TABLE))];
     const slots=foreign.map(()=>'?').join(',');
     if (raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+slots+
       ') OR tbl_name COLLATE NOCASE IN ('+slots+') LIMIT 1',[...foreign,...foreign])!==undefined) return false;
@@ -2888,7 +2899,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
         Buffer.from(h.capsule,'utf8').toString('utf8')!==h.capsule) return false;
     const hash=createHash('sha256').update(JSON.stringify([
       h.edition,h.installation,h.owner_id,h.room_id,h.world_save,h.save_epoch,h.binding_digest,h.map_version,h.visit,
-      h.device,h.inode,h.boot,h.frame,h.tick,h.capsule,
+      h.device,h.inode,h.boot,h.frame,h.tick,h.capsule,...(postal?[format]:[]),
     ])).digest('hex');
     return h.checksum===hash&&readSelectedTerminal(raw,physical)===true&&ownerCurrent()&&mainOnly(raw);
   }
@@ -2914,7 +2925,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
   privateOriginalDawnTwoWaterlinesOpenFiles.set(key,lease);
   let native:NodeSqliteDb|null=null;
   type DawnNativeUse='install'|'turn'|'capture'|'resume'|'admit';
-  let phase:DawnNativeUse|null=null, journalCas=false, transact=false;
+  let phase:DawnNativeUse|null=null,journalCas:string|null=null,turnCasUsed=false,transact=false;
   const close=()=>{
     if (native===null||privateOriginalDawnTwoWaterlinesOpenFiles.get(key)!==lease||phase!==null)
       throw Error('Private Dawn physical close has no exact idle lease');
@@ -2942,6 +2953,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
       'ai_item_instances','room_events','room_systems_state','room_chunk_roofs','room_world_state',
       'room_runtime_state','player_equipment_state','npcs',marker,regional,journal,incumbent,
     ]);
+    const postalInstallTables=new Set<string>(postal?[DAWN_POSTAL_TABLE,DAWN_POSTAL_STATION_TABLE]:[]);
     const installWrites=new Set([
       'sqlite_master','sqlite_schema','sqlite_sequence','schema_migrations','users','rooms','room_players','room_events',
       'room_chunks','room_chunk_roofs','room_world_state','npcs',marker,regional,journal,incumbent,
@@ -2969,11 +2981,12 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
         return c.SQLITE_OK;
       if (phase===null||db!=='main'||gate.held) return c.SQLITE_DENY;
       if (phase==='install') {
-        if (action===ec.SQLITE_CREATE_TABLE&&origin===null&&(installTables.has(table)||table==='sqlite_sequence')) return c.SQLITE_OK;
+        if (action===ec.SQLITE_CREATE_TABLE&&origin===null&&(installTables.has(table)||postalInstallTables.has(table)||table==='sqlite_sequence')) return c.SQLITE_OK;
         if (action===ec.SQLITE_CREATE_INDEX&&origin===null&&(indexNames.has(table)||
             table.startsWith('sqlite_autoindex_')&&b!==null&&installTables.has(b))) return c.SQLITE_OK;
         if (action===ec.SQLITE_CREATE_VIEW&&origin===null&&table==='v_public_rooms') return c.SQLITE_OK;
         if (action===c.SQLITE_CREATE_TRIGGER&&origin===null&&table==='trg_rooms_status_change'&&b==='rooms') return c.SQLITE_OK;
+        if (action===c.SQLITE_INSERT&&origin===null&&postalInstallTables.has(table)) return c.SQLITE_OK;
         if ((action===c.SQLITE_INSERT||action===c.SQLITE_UPDATE)&&installWrites.has(table)&&
             (origin===null||origin==='trg_rooms_status_change'&&table==='room_events')) return c.SQLITE_OK;
       }
@@ -2986,7 +2999,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
           (table==='users'&&b!==null&&profileColumns.has(b)||table==='rooms'&&b==='world_tick')) return c.SQLITE_OK;
       if (phase==='admit'&&(table==='room_players'||table==='player_equipment_state')&&
           (action===c.SQLITE_INSERT||action===c.SQLITE_UPDATE)) return c.SQLITE_OK;
-      if (phase==='turn'&&journalCas&&action===c.SQLITE_UPDATE&&table===journal&&b==='body') return c.SQLITE_OK;
+      if (phase==='turn'&&journalCas!==null&&action===c.SQLITE_UPDATE&&table===journalCas&&b==='body') return c.SQLITE_OK;
       return c.SQLITE_DENY;
     });
     const current=(active:boolean)=>{
@@ -3018,18 +3031,21 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
           if (!current(true)) throw Error('Private Dawn selected root changed before commit');
           return result;
         });
-      } finally { journalCas=false;transact=false;phase=null; }
+      } finally { journalCas=null;turnCasUsed=false;transact=false;phase=null; }
     };
-    const casJournal=(expect:string,next:string,actualAction:DawnTwoWaterlineAction):boolean=>{
-      if (phase!=='turn'||journalCas||!current(true)||expect===next||
-          !hasDawnTwoWaterlineExactJournalCas(expect,next,actualAction)) return false;
-      journalCas=true;
+    const casBody=(table:typeof journal|typeof DAWN_POSTAL_TABLE,expect:string,next:string):boolean=>{
+      if (phase!=='turn'||journalCas!==null||turnCasUsed||!current(true)||expect===next) return false;
+      turnCasUsed=true;journalCas=table;
       try {
-        return raw.run('UPDATE main.'+journal+' SET body=? WHERE slot=1 AND world_save=? AND save_epoch=? AND owner_id=?'+
+        return raw.run('UPDATE main.'+table+' SET body=? WHERE slot=1 AND world_save=? AND save_epoch=? AND owner_id=?'+
           ' AND installation=? AND visit=0 AND body=?',[next,source.worldSaveId,source.saveEpoch,source.ownerId,installation,expect]).changes===1;
-      } finally { journalCas=false; }
+      } finally { journalCas=null; }
     };
-    return Object.freeze({raw,db,physical,current,run,casJournal,close});
+    const casJournal=(expect:string,next:string,actualAction:DawnTwoWaterlineAction):boolean=>
+      hasDawnTwoWaterlineExactJournalCas(expect,next,actualAction)&&casBody(journal,expect,next);
+    const casPostal=(expect:string,next:string,actualAction:DawnPostalAction):boolean=>
+      postal&&hasDawnPostalExactJournalCas(expect,next,actualAction)&&casBody(DAWN_POSTAL_TABLE,expect,next);
+    return Object.freeze({raw,db,physical,current,run,casJournal,casPostal,close});
   } catch (e) {
     if (native===null) { if (privateOriginalDawnTwoWaterlinesOpenFiles.get(key)===lease) privateOriginalDawnTwoWaterlinesOpenFiles.delete(key); }
     else try { close(); } catch { /* Native uncertainty keeps the physical lease. */ }

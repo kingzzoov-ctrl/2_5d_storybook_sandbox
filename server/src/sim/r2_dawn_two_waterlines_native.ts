@@ -14,6 +14,7 @@ import {
 import { readDawnTwoWaterlinesRoot, type DawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesFile } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { PhysicsWorld } from '../physics/world.ts';
+import { DAWN_TOWN_NODES, DAWN_TOWN_SITES } from '../world/chapters/dawn_town_scene.ts';
 import {
   buildDawnTownTwoWaterlinesScene, DAWN_TOWN_TWO_WATERLINES, DAWN_TOWN_TWO_WATERLINES_OFFICE,
   DAWN_TOWN_TWO_WATERLINES_VERSION,
@@ -243,6 +244,85 @@ function withinSight(p: Physical, line: DawnTownWaterline, x: number, y: number)
     if (cx === tx && cy === ty) return readAmount(p, line) === null;
     return p.physics.isSolidCell(cx, cy);
   });
+}
+
+/** The same authored board/foot shapes are observable in the live postal
+ * format, but neither an OBJ nor this physical observation owns a postal slot. */
+export type DawnPostalPhysicalSite = 'office' | 'dispatch' | 'relay';
+const postalSites = Object.freeze({
+  office: Object.freeze({ at: DAWN_TOWN_TWO_WATERLINES_OFFICE.notice.at,
+    obj: DAWN_TOWN_TWO_WATERLINES_OFFICE.notice.obj, foot: DAWN_TOWN_TWO_WATERLINES_OFFICE.playerFoot }),
+  dispatch: Object.freeze({ at: DAWN_TOWN_SITES.dispatch.at, obj: DAWN_TOWN_SITES.dispatch.obj, foot: DAWN_TOWN_NODES.post }),
+  relay: Object.freeze({ at: DAWN_TOWN_SITES.relay.at, obj: DAWN_TOWN_SITES.relay.obj, foot: DAWN_TOWN_NODES.outer }),
+});
+const postalNames: readonly DawnPostalPhysicalSite[] = Object.freeze(['office', 'dispatch', 'relay']);
+function dryPostalCell(p: Physical, x: number, y: number, obj: number): boolean {
+  const at = readTile(p, x, y);
+  return !!at && at.cell.obj === obj && at.cell.elev === Elevation.GROUND &&
+    at.cell.base === BaseFluid.GRASS && at.cell.floor === 2 && at.cell.wire === 0 && at.cell.meta === 0 &&
+    p.base[at.i] === BaseFluid.VOID && p.amount[at.i] === 0 && p.fluid.amountAt(x, y) === 0 &&
+    p.fluid.kindAt(x, y) === FluidKind.NONE && p.physics.isSolidCell(x, y) === (obj === 516);
+}
+function exactPostalSite(p: Physical, name: DawnPostalPhysicalSite): boolean {
+  const { at: [tx, ty], foot: [fx, fy], obj } = postalSites[name];
+  const own = name === 'office' ? tx === 12 && ty === 11 && fx === 11 && fy === 10 :
+    name === 'dispatch' ? tx === 26 && ty === 4 && fx === 25 && fy === 5 :
+      tx === 16 && ty === 15 && fx === 16 && fy === 16;
+  return own && obj === 516 && dryPostalCell(p, tx, ty, obj) && dryPostalCell(p, fx, fy, 0) &&
+    // The two diagonal approaches must also retain the original clear
+    // corner shoulders, not exploit the DDA's exact-corner shortcut.
+    (tx === fx || ty === fy || dryPostalCell(p, tx, fy, 0) && dryPostalCell(p, fx, ty, 0));
+}
+export function pinCurrentDawnPostalPhysicalSites(root: DawnTwoWaterlinesRoot, world: WorldSim,
+    raw: SqlConnection, phase: Phase) {
+  try {
+    const r = rootOf(root, 'turn', world, raw, phase), binding = physicalSources.get(world);
+    if (!r || !binding) return null;
+    const p = binding.source, frame = r.frame;
+    const current = () => {
+      try {
+        return physicalSources.get(world) === binding &&
+          held(r, p) && world.frame === frame && r.room.state.meta.tick === frame &&
+          postalNames.every(name => exactPostalSite(p, name)) && held(r, p) &&
+          rootOf(root, 'turn', world, raw, phase) === r;
+      } catch { return false; }
+    };
+    if (!current()) return null;
+    const pinOwner = (name: DawnPostalPhysicalSite) => {
+      try {
+        if (name !== 'office' && name !== 'dispatch' && name !== 'relay') return null;
+        const active = r.actor;
+        const idle = !active && phase === 'idle' ? r.pinCurrentOwnerMember() : null;
+        const member = active ?? idle;
+        if (!member) return null;
+        const { body, bodyRef } = member, { x, y, z } = body;
+        const { at: [tx, ty], foot: [fx, fy] } = postalSites[name];
+        const standing = (): boolean => {
+          try {
+            if (r.room.members.size !== 1 || !r.room.members.has(r.ownerId) ||
+                world.playerCount !== 1 || p.bodies.get(r.ownerId) !== body || body.id !== r.ownerId ||
+                (active ? r.actor !== active : idle?.current() !== true) ||
+                body.x !== x || body.y !== y || body.z !== z || body.vz !== 0 ||
+                body.radius !== RADIUS_PLAYER || body.state !== BodyState.NORMAL ||
+                body.carrying !== null || body.carriedBy !== null || world.bodyStateOf(r.ownerId) !== BodyState.NORMAL ||
+                x < fx + RADIUS_PLAYER || x > fx + 1 - RADIUS_PLAYER ||
+                y < fy + RADIUS_PLAYER || y > fy + 1 - RADIUS_PLAYER ||
+                !dryFoot(p, x, y, z, fx, fy)) return false;
+            const pos = world.playerPosition(r.ownerId), life = world.vitalsOf(r.ownerId);
+            return !!pos && pos.x === x && pos.y === y && pos.z === z && !!life && life.downed === false &&
+              Number.isFinite(life.hp) && life.hp > 0 &&
+              // Exempt only the already positively proved original solid
+              // #516 endpoint from LOS. A missing or solid middle cell blocks.
+              !losBlocked(x, y, tx + 0.5, ty + 0.5, (cx, cy) =>
+                !(cx === tx && cy === ty) && (!readTile(p, cx, cy) || p.physics.isSolidCell(cx, cy))) &&
+              (active ? r.actor === active : idle?.current() === true) && current();
+          } catch { return false; }
+        };
+        return standing() ? Object.freeze({ frame, bodyRef, current: standing }) : null;
+      } catch { return null; }
+    };
+    return Object.freeze({ frame, current, pinOwner });
+  } catch { return null; }
 }
 
 const sampleBrand: unique symbol = Symbol('actual selected Dawn native waterline');
