@@ -64,6 +64,8 @@ import {
   type Verdict,
   type Violation,
 } from './anticheat.ts';
+import { readGrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { readGrowthEconTerminalHp,readGrowthEconOwn711Core } from './original_ordinary_first_hunt_economy.ts';
 import { originalOrdinaryPlayFrameMayAdvance,originalOrdinaryPlayWriterRoom } from './original_ordinary_play_writer_mount.ts';
 import { isActualOriginalOwn711JoinInvocation,isActualOriginalOwn711MoveInvocation,
   isActualOriginalOwn711RoomBasicInvocation,isActualOriginalOwn711FrameInvocation,isActualOriginalOwn711DisconnectInvocation,
@@ -140,6 +142,7 @@ import { PARTY_MODES } from '../../../shared/constants/bosses.ts';
    修前本文件内联 `8 + (lv-1)` —— 那是同一条规则的第二份实现,改冻结层/改档案都不会
    让容量动一位,而两份数恰好相等 ⇒ 没有判据看得出它们已经分开。 */
 import { carryCapacityOfLevel, carryItemCapacity } from '../combat/progression.ts';
+import { readOriginalGrowthStrikeCarrier } from '../combat/original_ordinary_growth_combat.ts';
 /* ★ WS-FND-163(A3):快照的**范围裁剪**半径 = 既有 AOI 唤醒半径(32 格,
    `server/src/mobs/aoi.ts`)。不新造一个数:同一个「多远算近」的语义在
    攻击结算(`OUT_OF_AOI`)与生物唤醒上都用它,再造一份就是第二份口径。
@@ -168,12 +171,14 @@ import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { claimOriginalNightWhiteBrickInventory,originalNightWhiteBrickRecipe } from './r2_night_own_white_brick_scope.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
   hasOriginalNodeSqliteAdapter,isOriginalSugarOwnLocalNativeConnection,isOriginalDawnCreekKilnArchivePrivateNativeRaw,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isOriginalDawnTwoWaterlinesPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
-  isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,
+  isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,readOriginalFirstHuntGrowthIdentity,
   ownsOriginalOwn711FileRoot,ownsOriginalOwn711FilePlayerSection,ORIGINAL_OWN_711_FILE_EDITION,
   type SqlConnection } from '../db/driver.sqlite.ts';
 import { readOriginalOwn711SlotImage,readOriginalOwn711MainhandView,readOriginalOwn711CanonicalBag,readOriginalOwn711TerminalSlotSection,readOriginalOwn711GrantAbsence,
   readOriginalOwn711SelectedGrantWord,type OriginalOwn711SlotImage } from './original_ordinary_wooden_sword_slot.ts';
 import { stageOriginalOwn711BagChange,type OriginalOwn711BagChangeEvidence } from './original_ordinary_wooden_sword_action.ts';
+import { readGrowthNativeContext as readGrowthEconomyNativeContext,type GrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { readGrowthEconBagTurn,type GrowthEconBagTurn,type GrowthEconBagLeg } from './original_ordinary_first_hunt_economy.ts';
 import { readOriginalOwn711AcquisitionBagProof,readOriginalOwn711AcquisitionDraft,type Own711AssetCheckpoint } from './original_ordinary_wooden_sword_inventory.ts';
 import { originalOwn711LogicalWorkStage,type OriginalOwn711WorkBag } from './original_ordinary_wooden_sword_acquisition_rules.ts';
 import type { OriginalOwn711AcquireAct } from '../../../shared/types/v1_original_own_711_acquisition.ts';
@@ -6040,7 +6045,10 @@ export class RoomRuntime {
       if(!current())return null;
       const absent=read('absent'),dropped=read('dropped');
       if(absent===dropped)return null;
-      const stage=originalOwn711LogicalWorkStage(bag,dropped?1:0);
+      const growth=readOriginalFirstHuntGrowthIdentity(raw,actor,filePhase,inside);
+      const core=growth?readGrowthEconOwn711Core(raw,actor,growth.installation,bag):bag;
+      if(!core)return null;
+      const stage=originalOwn711LogicalWorkStage(core,dropped?1:0);
       return stage!==null&&current()&&read(dropped?'dropped':'absent')&&!read(dropped?'absent':'dropped')&&
         current()?stage:null;
     }catch{return null;}
@@ -6140,6 +6148,99 @@ export class RoomRuntime {
   }
   pinOriginalOwn711HotBag(actorId:string){return this.pinOriginalOwn711Bag(actorId);}
   pinOriginalOwn711TerminalHotBag(actorId:string,token:object){return this.pinOriginalOwn711Bag(actorId,token);}
+
+  /** Only the separately selected first-hunt turn may have this warm bag
+   * stage. The old CRAFT/PICKUP/USE handlers and ordinary ledgers are unchanged. */
+  prepareOriginalFirstHuntEconBag(ctx:GrowthNativeContext,turn:GrowthEconBagTurn):GrowthEconBagLeg|null{
+    try{
+      const root=originalOrdinaryPlayWriterRoom(this),actor=ctx.ownerId,
+        member=this.members.get(actor),generation=this.memberGens.get(actor),player=this.playerState(actor);
+      if(!root||root.raw!==ctx.raw||root.db!==ctx.db||root.world!==ctx.world||root.writer.ownerId!==actor||
+        ctx.room!==this||this.ownerId!==actor||this.id!=='play'||!member?.connected||member.role!==RoomRole.OWNER||
+        generation===undefined||!player||!readGrowthEconBagTurn(ctx,turn,'active')||
+        this.prepareOriginalFirstHuntEconBag!==RoomRuntime.prototype.prepareOriginalFirstHuntEconBag||
+        Object.getPrototypeOf(this.ac)!==AntiCheatRoom.prototype||this.ac.inventory!==AntiCheatRoom.prototype.inventory||
+        this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf)return null;
+      const body=root.world.physics.bodies.get(actor),physics=root.world.physics,capacity=this.carryCapacityOf(actor),
+        tick=this.state.meta.tick,held=this.itemCounts.get(actor),old=this.inventoryTotals.get(actor),
+        slot=readOriginalOwn711SlotImage(ctx.raw,actor),starter=this.ordinaryStarterReads.get(member);
+      if(!body||body.id!==actor||!held||old===undefined||!slot||!starter||starter.uncertain||
+        starter.generation!==generation||player.weaponId!==slot.itemId||!Number.isSafeInteger(capacity)||capacity<1||
+        !Number.isSafeInteger(tick)||tick<0||old!==turn.before.total||
+        slot.count!==(turn.before.counts.get(711)??0)||slot.count!==(turn.after.counts.get(711)??0)||
+        ctx.raw.get('SELECT 1 FROM main.ai_item_instances LIMIT 1',[])!==undefined||peekItemTotalOf(root.db,actor)!==0)return null;
+      const beforeAll=new Map(held),beforePos=new Map([...held].filter(([,n])=>n>0));
+      const equal=(a:ReadonlyMap<number,number>,b:ReadonlyMap<number,number>)=>a.size===b.size&&[...a].every(([id,n])=>b.get(id)===n);
+      if(!equal(beforePos,turn.before.counts)||[...held].some(([id,n])=>!Number.isSafeInteger(id)||id<=0||
+         !Number.isSafeInteger(n)||n<0))return null;
+      const {x,y,z}=body,ops=turn.ops;
+      const pick=turn.kind==='pickup'&&ops.length===1&&ops[0]?.delta===1&&
+        (ops[0].itemId===121||ops[0].itemId===162||ops[0].itemId===755),
+        make=turn.kind==='make-tea'&&ops.length===2&&ops[0]?.itemId===121&&ops[0].delta===-2&&
+        ops[1]?.itemId===601&&ops[1].delta===1,
+        drink=turn.kind==='drink-tea'&&ops.length===1&&ops[0]?.itemId===601&&ops[0].delta===-1;
+      if(!pick&&!make&&!drink)return null;
+      const derived=new Map(turn.before.counts);
+      let net=0;
+      for(const o of ops){
+        const n=(derived.get(o.itemId)??0)+o.delta;
+        if(!Number.isSafeInteger(n)||n<0)return null;
+        if(n===0)derived.delete(o.itemId);else derived.set(o.itemId,n);
+        net+=o.delta;
+      }
+      if(!equal(derived,turn.after.counts)||turn.after.total!==old+net||!Number.isSafeInteger(turn.after.total))return null;
+      let published:Map<number,number>|null=null,entered=false;
+      const current=(phase:'active'|'idle',image:'before'|'after')=>{
+        try{
+          const expect=image==='before'?held:published,now=this.itemCounts.get(actor);
+          return readGrowthEconomyNativeContext(ctx,phase)===ctx&&originalOrdinaryPlayWriterRoom(this)===root&&
+            this.status===RoomStatus.OPEN&&this.members.size===1&&this.members.get(actor)===member&&member.connected&&
+            this.memberGens.get(actor)===generation&&this.ordinaryStarterReads.get(member)===starter&&!starter.uncertain&&
+            !this.visitLedgers.has(actor)&&this.pendingWorldRemovals.size===0&&
+            this.playerState(actor)===player&&player.weaponId===slot.itemId&&this.state.meta.tick===tick&&
+            root.world.physics===physics&&physics.bodies.get(actor)===body&&body.x===x&&body.y===y&&body.z===z&&
+            this.carryCapacityOf(actor)===capacity&&readOriginalOwn711SlotImage(ctx.raw,actor)?.word===slot.word&&
+            !!now&&now===expect&&equal(now,image==='before'?beforeAll:turn.after.counts)&&
+            this.inventoryTotals.get(actor)===(image==='before'?old:turn.after.total)&&ctx.current(phase);
+        }catch{return false;}
+      };
+      if(!current('active','before'))return null;
+      const action=pick?RoomAction.PICKUP_ITEM:make?RoomAction.CRAFT:RoomAction.USE_ITEM;
+      // Reject a known full bag before inspecting/moving the retained target.
+      if(turn.after.total>capacity||!this.authorize(actor,action).allowed||
+        this.consumeActionBudget(actor,action)!==null)return Object.freeze({kind:'denied'});
+      const tokens=new Set<NonNullable<InventoryOp['source']>>();
+      const paid=ops.map(o=>{
+        if(o.delta<0)return o;
+        const source=mintItemSourceToken({actorId:actor,itemId:o.itemId,
+          purpose:pick?ItemSourcePurpose.PICKUP:ItemSourcePurpose.CRAFT,tick});
+        tokens.add(source);
+        return Object.freeze({...o,source});
+      });
+      const verdict=this.ac.inventory(actor,{tick,ops:Object.freeze(paid),allowedSources:tokens,
+        beforeTotal:old,beforeByItem:new Map(beforePos),capacity});
+      if(verdict.violation)this.pendingViolations.push(verdict.violation);
+      if(!current('active','before')||!readGrowthEconBagTurn(ctx,turn,'active'))return null;
+      if(!verdict.allowed)return Object.freeze({kind:'denied'});
+      if(verdict.afterTotal!==turn.after.total)return null;
+      const publish=()=>{
+        try{
+          if(entered||!readGrowthEconBagTurn(ctx,turn,'idle')||!current('idle','before'))return false;
+          const row=ctx.raw.get('SELECT id,inventory_json FROM main.users WHERE id=?',[actor]),
+            cold=observePlayerLedger(root.db,actor);
+          if(row?.id!==actor||row.inventory_json!==turn.after.json||
+            (cold.kind!=='canonical-empty'&&cold.kind!=='canonical-positive')||
+            !equal(cold.ledger.counts,turn.after.counts)||cold.ledger.total!==turn.after.total||!current('idle','before'))return false;
+          entered=true;
+          published=new Map(turn.after.counts);
+          this.itemCounts.set(actor,published);this.inventoryTotals.set(actor,turn.after.total);
+          this.projectAllPlayers();
+          return current('idle','after')&&readGrowthEconBagTurn(ctx,turn,'idle');
+        }catch{return false;}
+      };
+      return Object.freeze({kind:'ready',current,publish});
+    }catch{return null;}
+  }
 
   /** Original acquisition gates stay disjoint from generic inventory and
    * from the already selected no-grant mainhand edition. All permissions
@@ -6366,6 +6467,24 @@ export class RoomRuntime {
     }catch{return null;}
   }
 
+  /** The existing native room/world pair may observe a genuine selected
+   * first-hunt permit. No old mode or structurally supplied object can
+   * invoke any new active actor, file or native world operation. */
+  isActualOriginalGrowthWorldPermit(world:object,raw:SqlConnection,permit:object,
+      operation:'install'|'restore-progress'|'strike-offer'|'strike-act'|'ground-read'|'ground-take'|'snapshot'|'write-cut'|'terminal',
+      phase:'idle'|'active'):boolean{
+    const ctx=readGrowthNativeContext(permit,phase);
+    if(!ctx||ctx.room!==this||ctx.world!==world||ctx.raw!==raw||ctx.ownerId!==this.ownerId||
+       RoomRuntime.prototype.isActualOriginalGrowthWorldPermit!==this.isActualOriginalGrowthWorldPermit)return false;
+    if(operation==='install')return (ctx.mode==='install'||ctx.mode==='restore')&&phase==='active';
+    if(operation==='restore-progress')return ctx.mode==='restore'&&phase==='active';
+    if(operation==='terminal')return (ctx.mode==='capture'||ctx.mode==='restore')&&phase==='active';
+    if(operation==='strike-offer')return ctx.mode==='turn'&&phase==='idle';
+    if(operation==='strike-act'||operation==='ground-take'||operation==='write-cut')
+      return ctx.mode==='turn'&&ctx.actionRef!==null; // idle observation/reversal only; mutation checks active at the World entry
+    if(operation==='ground-read'||operation==='snapshot')return ctx.mode==='turn'||(ctx.mode==='capture'||ctx.mode==='restore')&&phase==='active';
+    return false;
+  }
   hasActualOriginalOwn711RoomConstruction(world:object,db:SqliteDb):boolean{
     return this.#originalOwn711Constructed===true&&isNativeWorld(world)&&hasExactNativeWorldPrototype(world)&&this.worldSaveHost===world&&this.db===db&&this.isOriginalOwn711Room();
   }
@@ -6425,10 +6544,12 @@ export class RoomRuntime {
       const actor=this.ownerId,p=originalOrdinaryPlayWriterRoom(this),member=this.members.get(actor),
         generation=this.memberGens.get(actor),body=p?.world.physics.bodies.get(actor),v=p?.world.vitalsOf(actor),
         bag=readOriginalOwn711CanonicalBag(this,actor,'idle'),slot=p&&readOriginalOwn711SlotImage(p.raw,actor),
-        counts=this.itemCounts.get(actor),player=this.playerState(actor),profiles=p?.world.exportPlayerSnapshots(),profile=profiles?.[0];
+        counts=this.itemCounts.get(actor),player=this.playerState(actor),profiles=p?.world.exportPlayerSnapshots(),profile=profiles?.[0],
+        growth=!!p&&!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',false);
       if(!p||!member||member.role!==RoomRole.OWNER||!generation||this.ordinaryStarterReads.get(member)?.generation!==generation||
         this.ordinaryStarterReads.get(member)?.uncertain||!body||body.id!==actor||!v||v.downed||
-        !Number.isSafeInteger(v.hp)||v.hp<=0||!Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||
+        (growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||
+        !Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||
         body.state!=='NORMAL'||body.carriedBy!==null||body.carrying!==null||body.radius!==RADIUS_PLAYER||body.z!==0||body.vz!==0||
         ![body.x,body.y].every(Number.isFinite)||!p.world.fluid.inBounds(Math.floor(body.x),Math.floor(body.y))||
         p.world.fluid.amountAt(Math.floor(body.x),Math.floor(body.y))!==0||p.world.physics.groundZAt(body.x,body.y)!==0||
@@ -6481,16 +6602,22 @@ export class RoomRuntime {
       const active=readOriginalNodeSqliteNativeTransactionActive(raw);
       if(typeof active!=='boolean'||this.readOriginalOwn711LifecycleStage(p,actor,ledger.ledger,
          active?'active':'idle',true)===null)return null;
+      const growth=readOriginalFirstHuntGrowthIdentity(raw,actor,'terminal',active)??
+        readOriginalFirstHuntGrowthIdentity(raw,actor,'live',active);
+      const precise=growth?readGrowthEconTerminalHp(raw,actor,growth.installation,p.world.frame):null;
+      if(growth&&(!precise||!Number.isFinite(precise.hp)||precise.hp<1||precise.maxHp!==u.max_hp||
+         precise.hp>precise.maxHp||Math.trunc(precise.hp)!==u.hp))return null;
+      const hp=precise?.hp??Number(u.hp);
       const packet=decodePacket(r.snapshot_blob),own=packet.upserts.filter(v=>v.kind===EntityKind.PLAYER);
       if(packet.op!==PacketOp.FULL||packet.bytesConsumed!==r.snapshot_blob.byteLength||packet.tick!==room.world_tick||
          own.length!==1||own[0]?.id!==actor||own[0].fields.x!==dequantizePos(quantizePos(Number(u.pos_x)))||
          own[0].fields.y!==dequantizePos(quantizePos(Number(u.pos_y)))||own[0].fields.z!==0||
-         own[0].fields.hp!==u.hp||own[0].fields.maxHp!==u.max_hp||own[0].fields.level!==u.level||own[0].fields.weaponId!==slot.itemId||
+         own[0].fields.hp!==(growth?Math.round(hp):u.hp)||own[0].fields.maxHp!==u.max_hp||own[0].fields.level!==u.level||own[0].fields.weaponId!==slot.itemId||
          own[0].fields.heldItemId!==0||
          own[0].fields.dir!==u.dir)return null;
-      const digest=createHash('sha256').update(JSON.stringify([u,room,e,{...r,snapshot_blob:Buffer.from(r.snapshot_blob).toString('hex')}])).digest('hex');
+      const digest=createHash('sha256').update(JSON.stringify([u,room,e,{...r,snapshot_blob:Buffer.from(r.snapshot_blob).toString('hex')},...(growth?[precise!.word]:[])])).digest('hex');
       return Object.freeze({digest,tick:Number(room.world_tick),joined:Number(r.joined_at),seen:Number(r.last_seen_at),
-        x:Number(u.pos_x),y:Number(u.pos_y),level:Number(u.level),exp:Number(u.exp),hp:Number(u.hp),maxHp:Number(u.max_hp),
+        x:Number(u.pos_x),y:Number(u.pos_y),level:Number(u.level),exp:Number(u.exp),hp,maxHp:Number(u.max_hp),
         dir:Number(u.dir),weapon:slot.itemId,talent:Object.freeze(Object.keys(setLevel(createProgress(actor),Number(u.level)).talentFlags).sort()),
         counts:new Map(ledger.ledger.counts),total:ledger.ledger.total});
     }catch{return null;}
@@ -6534,10 +6661,11 @@ export class RoomRuntime {
       const p=originalOrdinaryPlayWriterRoom(this),actor=this.ownerId;
       if(!p||!ownsOriginalOwn711FileRoot(token,p.raw,'capture'))return false;
       const hot=this.pinOriginalOwn711TerminalHotBag(actor,token),v=p.world.vitalsOf(actor),
-        profile=p.world.exportPlayerSnapshots()[0],before=p.raw.get('SELECT * FROM main.users WHERE id=?',[actor]);
+        profile=p.world.exportPlayerSnapshots()[0],before=p.raw.get('SELECT * FROM main.users WHERE id=?',[actor]),
+        growth=!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
       if(!hot||!v||v.downed||!profile||profile.userId!==actor||profile.hp!==v.hp||
-         !Number.isSafeInteger(v.hp)||v.hp<=0||!Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||
-         v.maxHp!==statsAtLevel(profile.level).maxHp||!before||before.id!==actor||
+         (growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||
+         !Number.isSafeInteger(v.maxHp)||v.hp>v.maxHp||v.maxHp!==statsAtLevel(profile.level).maxHp||!before||before.id!==actor||
          !Number.isSafeInteger(before.max_hp)||Number(before.max_hp)<=0||!hot.current('active'))return false;
       if(before.max_hp!==v.maxHp&&p.raw.run('UPDATE main.users SET max_hp=? WHERE id=? AND max_hp=?',
           [v.maxHp,actor,before.max_hp as number]).changes!==1)return false;
@@ -6555,8 +6683,8 @@ export class RoomRuntime {
       if(!p||!member||member.connected||!Number.isSafeInteger(nowMs)||nowMs<0||
           !ownsOriginalOwn711FileRoot(token,p.raw,'capture')||!this.pinOriginalOwn711TerminalHotBag(actor,token)||
           !Number.isSafeInteger(this.state.meta.tick)||this.state.meta.tick<0||this.state.meta.tick>0xffffffff)return null;
-      const body=p.world.physics.bodies.get(actor),v=p.world.vitalsOf(actor);
-      if(!body||body.id!==actor||!v||v.downed||!Number.isSafeInteger(v.hp)||v.hp<=0||body.state!=='NORMAL'||body.carriedBy!==null||body.carrying!==null||
+      const body=p.world.physics.bodies.get(actor),v=p.world.vitalsOf(actor),growth=!!readOriginalFirstHuntGrowthIdentity(p.raw,actor,'live',true);
+      if(!body||body.id!==actor||!v||v.downed||(growth?(!Number.isFinite(v.hp)||v.hp<1):(!Number.isSafeInteger(v.hp)||v.hp<=0))||body.state!=='NORMAL'||body.carriedBy!==null||body.carrying!==null||
           body.z!==0||body.vz!==0||body.radius!==RADIUS_PLAYER||![body.x,body.y].every(Number.isFinite)||
           !p.world.fluid.inBounds(Math.floor(body.x),Math.floor(body.y))||p.world.fluid.amountAt(Math.floor(body.x),Math.floor(body.y))!==0||
           p.world.physics.groundZAt(body.x,body.y)!==0||p.world.physics.isBlockedAt(body.x,body.y,body.radius))return null;
@@ -9155,7 +9283,9 @@ export class RoomRuntime {
    * @param mobId 客户端指定的目标;缺省/非法时按「无目标」处理(不结算)。
    * @param useSkill `true` = 本次是 `[Q]` 技;只接受字面 `true`(运输层已收窄)。
    */
-  applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
+  applyAttack(userId: string,claimedBonus=0,mobId?:string,useSkill=false,originalGrowthToken?:object):Verdict {
+    const growthAttack=readOriginalGrowthStrikeCarrier<ReturnType<WorldSaveHost['attackMobAuthorized']>>(
+      originalGrowthToken,this,this.worldSaveHost,userId,mobId,claimedBonus,useSkill);
     if(this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalArchiveCaseRelayRoom())return {allowed:false,worldRejected:true};
     if(this.isDawnTwoWaterlinesRoom())return {allowed:false,worldRejected:true};
     if(this.isDawnCreekKilnArchiveRoom())return {allowed:false,worldRejected:true};
@@ -9163,7 +9293,8 @@ export class RoomRuntime {
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalWindShiftOrderRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711RoomBasicInvocation(this,userId,mobId,claimedBonus,useSkill)||
-        !originalOrdinaryPlayFrameMayAdvance(this)||this.nativeBountyOwnColdHeld(userId)||
+        (originalGrowthToken!==undefined&&growthAttack===null)||
+        (growthAttack===null&&!originalOrdinaryPlayFrameMayAdvance(this))||this.nativeBountyOwnColdHeld(userId)||
         this.nativeTownStorageHeld(userId)){
       // Existing room refusal before AC/world: do not return an older room-wide attack report.
       this.lastAttackReport=null;
@@ -9247,7 +9378,7 @@ export class RoomRuntime {
        仅原文件原生 WorldSim 能在同一次授权调用内观察真实伤害。 */
     const nativeProof = !useSkill && attackMember !== undefined && attackAttempt !== null
       ? this.prepareOwnNativeBasicWildlifeHit(attackMember, attackAttempt, host, mobId, atkTick) : null;
-    const authorized = nativeProof !== null ? nativeProof.direct.attack() : useSkill
+    const authorized = growthAttack!==null?growthAttack.attack():nativeProof !== null ? nativeProof.direct.attack() : useSkill
       ? host.attackMobAuthorized(userId, mobId, { useSkill: true })
       : host.attackMobAuthorized(userId, mobId);
     const hit = authorized.hit;
@@ -9283,7 +9414,11 @@ export class RoomRuntime {
     this.lastAttackRejection = settled
       ? null
       : (authorized.rejected ?? (hit === null ? 'NO_TARGET_MOB' : 'OUT_OF_REACH'));
-    if (settled) this.ac.commitAttackOf(userId, atkTick);
+    if (settled) {
+      if(growthAttack===null)this.ac.commitAttackOf(userId,atkTick);
+      else if(!growthAttack.defer(()=>this.ac.commitAttackOf(userId,atkTick)))
+        throw Error('Original growth same-frame cooldown could not be staged');
+    }
     if (nativeProof !== null && settled && hit !== null && !hit.result.dodged && attackMember !== undefined) {
       try {
         const observed = nativeProof.direct.observe(hit);

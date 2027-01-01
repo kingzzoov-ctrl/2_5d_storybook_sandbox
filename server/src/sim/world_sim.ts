@@ -148,6 +148,10 @@ import {
   type FoodBuff,
   type KitchenState,
 } from '../combat/cooking.ts';
+import { readGrowthNativeContext,type GrowthNativeContext } from '../net/original_ordinary_first_hunt_context.ts';
+import { readGrowthEconRestorePermit,type GrowthEconWorldLeg } from '../net/original_ordinary_first_hunt_economy.ts';
+import { FIRST_HUNT_POT,FIRST_HUNT_POT_X,FIRST_HUNT_POT_Y,FIRST_HUNT_TEA,growthTeaDefinition,
+  growthTeaNativeWire,growthTeaNativeBuff } from '../net/original_ordinary_first_hunt_economy_domain.ts';
 /* ⚠️ `PRANK_HAMMER_KNOCKBACK`(武器击退量)**曾**在这里 import,用于给受击位移取数;
    接上后把 `WS-10` 的三条既有判据打红(见 `damageMob` 的受击点注释)⇒ 撤下。
    等 owner 定受击击退口径再回来取。 */
@@ -531,9 +535,17 @@ import { isActualOriginalOwn711AssetCheckpoint, beginOriginalOwn711AssetWork, ty
 import type { OriginalOwn711AcquireAct } from '../../../shared/types/v1_original_own_711_acquisition.ts';
 import { isActualOriginalOwn711MountedRoomPrototype, originalOrdinaryPlayWriterWorld } from '../net/original_ordinary_play_writer_mount.ts';
 import { isOriginalOwn711InstallingRaw, isOriginalOwn711SelectedRaw, ownsOriginalOwn711FileRoot,
-  ownsOriginalOwn711FileWorldSection, readOriginalNodeSqliteNativeTransactionActive, readOriginalOwn711NativeAssetMode,
+  ownsOriginalOwn711FileWorldSection, readOriginalNodeSqliteNativeTransactionActive, readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,
   SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
 import { createHash, randomBytes } from 'node:crypto';
+import {
+  growthDropIdentity,growthDropItem,growthLifeIdentity,growthProgressFact,growthSlimeId,growthStrikeCommand,
+  growthStrikeFact,growthWorldGeneration,originalGrowthOwnShare,originalGrowthSlime,pinOriginalGrowthStrikeCarrier,
+  projectOriginalGrowthProgress,sameOriginalGrowthProgress,type GrowthDropIdentity,type GrowthKillSettlement,
+  type GrowthLifeIdentity,type GrowthNativePhase,type GrowthProgress,type GrowthStrikeCommand,type GrowthStrikeFact,
+  type GrowthWorldOperation,type GrowthWorldPermit,
+} from '../combat/original_ordinary_growth_combat.ts';
+import { OriginalGrowthGroundRows,type GrowthGroundCut,type GrowthGroundStaging } from '../combat/original_ordinary_growth_ground.ts';
 /*
  * ── 炼金炉(WS-06)—— 2026-11-12 接线 ──
  *
@@ -636,6 +648,7 @@ type NativeBasicWildlifeCapture = {
   direct: Readonly<{ before: number; after: number }> | null;
   hit: Readonly<{ hpLoss: number }> | null;
   contact: NativeMeadowContactMode | null;
+  originalGrowth?: OriginalGrowthStrikeWindow;
 };
 
 /** Only a complete stock AI result may establish the extra personal fact.
@@ -1525,6 +1538,18 @@ type Own711Mode='mainhand-core'|'original-acquisition-v1';
 type Own711Phase='idle'|'active';
 type Own711WorkStage='before'|'applied'|'stored';
 type Own711Mount=NonNullable<ReturnType<typeof originalOrdinaryPlayWriterWorld>>;
+export type GrowthStrikeOffer=Readonly<{lifeRef:string;mobId:string;revision:number}>;
+type OriginalGrowthLifePin=Readonly<{
+  identity:GrowthLifeIdentity;body:DynamicBody;seat:CampSeat;camp:MobCamp;fsm:MobRuntime['fsm'];
+}>;
+type OriginalGrowthCombatMount=Readonly<{
+  root:Own711Mount;installation:string;generation:string;grid:WorldGrid;physics:PhysicsWorld;host:MobHost;
+  ground:GroundItem[];registry:OriginalGrowthGroundRows;life:WeakMap<MobRuntime,OriginalGrowthLifePin>;
+}>;
+type OriginalGrowthStrikeWindow={
+  actor:string;life:MobRuntime;identity:GrowthLifeIdentity;ledger:KillLedger;active():boolean;
+  settled:null|Readonly<{x:number;y:number;result:ShareResult;applied:ReturnType<typeof applyShareResult>;drops:readonly MobDropResult[]}>;
+};
 type Own711Op=OriginalOwn711AcquireAct['op'];
 type Own711OwnDrop=Readonly<{edition:'original-own-711-ground@1';owner:string;epoch:string;ref:string;x:number;y:number;count:1}>;
 type Own711DropRow=Readonly<{itemId:number;count:number;x:number;y:number}>;
@@ -4435,7 +4460,10 @@ export class WorldSim {
 
     // This selected edition reads its own confirmed native slot, never the old
     // reconnect weapon field. A new skill is outside its basic-only authority.
-    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    const g=opts[nativeBasicWildlifeCapture]?.originalGrowth;
+    const own711Slot = this.originalGrowthCombat!==null?
+      g!==undefined&&g===this.originalGrowthStrikeWindow&&g.actor===playerId&&g.life.id===mobId&&g.active()?711 as const:null:
+      readOriginalOwn711WorldSlot(this,playerId);
     if (own711Slot !== 'unselected' && opts.useSkill === true) {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'NO_SKILL' };
     }
@@ -4536,7 +4564,7 @@ export class WorldSim {
       ...(opts.useSkill === true ? { useSkill: true } : {}),
       ...(pinOriginalTimedLife ? { [ordinaryV1TimedSkillLife]: true as const } : {}),
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
-        ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
+        (ordinaryV1BasicWhiffGuardWorlds.has(this)||g!==undefined&&g===this.originalGrowthStrikeWindow&&g.active()) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
     // 未完成任何一次即时受击时，不能向房间报告成功或提交连击。合法格挡仍然算结算。
     if (hit?.impactFailed || (own711Slot !== 'unselected' && hit === null))
@@ -4929,7 +4957,10 @@ export class WorldSim {
 
     // Re-read the very same native selected owner in the actual formula call.
     // Generic/test fixture opts cannot equip or use skills on this selected World.
-    const own711Slot = readOriginalOwn711WorldSlot(this, playerId);
+    const g=opts[nativeBasicWildlifeCapture]?.originalGrowth;
+    const own711Slot = this.originalGrowthCombat!==null?
+      g!==undefined&&g===this.originalGrowthStrikeWindow&&g.actor===playerId&&g.life.id===mobId&&g.active()?711 as const:null:
+      readOriginalOwn711WorldSlot(this,playerId);
     if (own711Slot !== 'unselected' && (own711Slot === null || opts[originalOwn711BasicSlot] !== own711Slot ||
         opts.useSkill === true || opts.skill !== undefined || opts.weaponId !== undefined || opts.kind !== undefined ||
         !this.originalOwn711BasicInvocationCurrent(playerId,mobId))) return null;
@@ -5614,7 +5645,14 @@ export class WorldSim {
          corpse cleanup, but no XP, quest, party, or item settlement. Every
          other world still executes the original settlement unchanged. */
       if (!this.privateSaltT3T4NoKillSettlement) {
-        if(ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&after===rt)
+        if(this.originalGrowthCombat!==null){
+          // No reward producer outside this explicitly selected single
+          // ordinary strike. The old physical creature and death remain.
+          const g=capture?.originalGrowth;
+          if(g!==undefined&&g===this.originalGrowthStrikeWindow&&g.life===after&&rt===after&&g.active()&&
+            capture!==undefined&&capture.direct!==null&&watch!==null&&capture.direct.before===watch.before&&capture.direct.after===0)
+            this.settleKill(mobId,after.x,after.y,undefined,g);
+        }else if(ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&after===rt)
           this.settleKill(mobId,after.x,after.y,after);
         else this.settleKill(mobId, after.x, after.y);
       }
@@ -5638,7 +5676,10 @@ export class WorldSim {
    * 从 `damageMob` 调用(见那里的注释说明为什么是那个位置)。
    * 返回 `ShareResult`,`null` 表示该怪不在 `MOB_BY_ID` 里(查不到等级/经验)。
    */
-  private settleKill(mobId: string, x: number, y: number, nativeLife?:MobRuntime): ShareResult | null {
+  private settleKill(mobId: string, x: number, y: number,nativeLife?:MobRuntime,
+    growthStrike?:OriginalGrowthStrikeWindow): ShareResult | null {
+    if(growthStrike!==undefined&&(growthStrike!==this.originalGrowthStrikeWindow||growthStrike.settled!==null||
+      !growthStrike.active()||growthStrike.life.id!==mobId||this.killLedger.has(mobId)))return null;
     const def = mobDefOf(mobId);
     if (def === undefined) return null;
     // Optional historical feedback only. Capture the real native settlement
@@ -5683,7 +5724,7 @@ export class WorldSim {
     /* ★ 赛局计分的发射点**在 `settleMobExp` 之后** —— 见下方那段:
        先去重再计分,否则同一只怪被二次结算时"经验去重、分数双发"(审查 A4)。 */
 
-    const result = settleMobExp(this.killLedger, {
+    const result = settleMobExp(growthStrike?.ledger??this.killLedger, {
       mobInstanceId: mobId,
       mobLevel: def.level,
       baseExp: def.exp,
@@ -5694,7 +5735,7 @@ export class WorldSim {
     const applied = applyShareResult(this.progresses, result);
     for (const [id, p] of applied.progresses) this.progresses.set(id, p);
     for (const [id, ev] of applied.events) {
-      if (ev.levelUps.length > 0) {
+      if (ev.levelUps.length > 0 && growthStrike===undefined) {
         const list = this.pendingLevelUps.get(id) ?? [];
         for (const lu of ev.levelUps) list.push({ from: lu.from, to: lu.to });
         this.pendingLevelUps.set(id, list);
@@ -5708,7 +5749,7 @@ export class WorldSim {
        ⚠️ 必须在 `settleMobExp` **之后**、且 `deduped` 时**不计分**:
        同一个实例被二次结算(`addMob` 替换旧条目 / 姜饼小人复活)时经验去重、
        分数却会双发 —— 审查 A4 给的最小复现正是"分数 2 → 4、exp total 0"。 */
-    if (!result.deduped) {
+    if (!result.deduped && growthStrike===undefined) {
       for (const p of participants) {
         if (p.distance <= SHARE_RADIUS) {
           this.notePartyEvent({ kind: PARTY_SCORE_EVENT.CREATURE_KILL, source: p.playerId });
@@ -5751,6 +5792,7 @@ export class WorldSim {
     this.lastKillSettle = result;
     this.killSettleCount += 1;
     this.totalExpGranted += result.total;
+    if(growthStrike!==undefined)growthStrike.settled=Object.freeze({x,y,result,applied,drops});
     return result;
   }
 
@@ -7917,6 +7959,181 @@ export class WorldSim {
   /** 每个玩家身上生效中的料理 buff。慢帧推进、过期即删。 */
   private readonly foodBuffs = new Map<string, FoodBuff[]>();
 
+  private originalFirstHuntTeaColdRestored=false;
+  /** The already selected owner and its native map only. No default World,
+   * old #711 file, caller coordinates, generic inventory or public mode. */
+  private originalFirstHuntEconActor(ctx:GrowthNativeContext,phase:'active'|'idle',needsFeet=true){
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this),actor=ctx.ownerId;
+      if(!root||readGrowthNativeContext(ctx,phase)!==ctx||ctx.world!==this||root.raw!==ctx.raw||root.db!==ctx.db||
+        root.room!==ctx.room||root.writer.ownerId!==actor||this.roomId!=='play'||this.sizeCells!==512||
+        this.worldSeed!==0x5eed||this.frame!==ctx.frame||this.wiringOn||!this.collisionOn||
+        Object.getPrototypeOf(this)!==WorldSim.prototype||this.ordinaryAssetCommitUnknown||
+        this.originalOwn711WorkBody!==WorldSim.prototype.originalOwn711WorkBody||
+        this.originalOwn711WorkFoot!==WorldSim.prototype.originalOwn711WorkFoot||
+        this.vitals.get!==VitalsSystem.prototype.get)return null;
+      const body=this.originalOwn711WorkBody(actor),v=this.vitals.get(actor),{grid,physics,fluid}=this;
+      if(!body||!v||needsFeet&&!this.originalOwn711WorkFoot(actor,body)||!ctx.current(phase))return null;
+      return Object.freeze({root,actor,body,v,grid,physics,fluid,x:body.x,y:body.y,z:body.z});
+    }catch{return null;}
+  }
+  readOriginalFirstHuntTeaDoses(ctx:GrowthNativeContext,phase:'active'|'idle'):readonly number[]|null{
+    try{
+      if(ctx.mode!=='turn'&&ctx.mode!=='capture'&&ctx.mode!=='restore')return null;
+      const p=this.originalFirstHuntEconActor(ctx,phase,false);
+      if(!p||[...this.foodBuffs.keys()].some(id=>id!==p.actor))return null;
+      const list=this.foodBuffs.get(p.actor),seconds=(list??[]).map(growthTeaNativeWire);
+      if(seconds.some(n=>n===null)||this.foodBuffs.get(p.actor)!==list||
+        this.originalFirstHuntEconActor(ctx,phase,false)?.body!==p.body)return null;
+      return Object.freeze(seconds as number[]);
+    }catch{return null;}
+  }
+  readOriginalFirstHuntTeaMoveMultiplier(ctx:GrowthNativeContext):number|null{
+    try{
+      const p=this.originalFirstHuntEconActor(ctx,'idle',false);
+      if(!p||ctx.mode!=='turn'||ctx.actionRef!==null||
+        p.physics.speedCapOf!==PhysicsWorld.prototype.speedCapOf||this.buffsOf!==WorldSim.prototype.buffsOf||
+        [...this.foodBuffs.keys()].some(id=>id!==p.actor))return null;
+      const current=this.foodBuffs.get(p.actor);
+      if(current?.some(b=>growthTeaNativeWire(b)===null))return null;
+      const applied=p.physics.speedCapOf(p.actor),expected=foodPhysicsOf(this.buffsOf(p.actor)).speedCapMul??1;
+      const observed=applied===null?1:applied/BASE_MOVE_SPEED;
+      // At the actual drink frame before the next old slow-physics sync,
+      // the real applied cap may still be lower than the newly active list.
+      // Do not expose an uninstalled multiplier as movement authority.
+      return Number.isFinite(observed)&&observed>=1&&observed<=expected+1e-9&&
+        this.originalFirstHuntEconActor(ctx,'idle',false)?.body===p.body&&this.foodBuffs.get(p.actor)===current&&
+        p.physics.speedCapOf(p.actor)===applied?observed:null;
+    }catch{return null;}
+  }
+  restoreOriginalFirstHuntTeaDoses(ctx:GrowthNativeContext,seconds:readonly number[]):boolean{
+    try{
+      const p=this.originalFirstHuntEconActor(ctx,'active');
+      if(!p||ctx.mode!=='restore'||!readGrowthEconRestorePermit(ctx,seconds)||this.originalFirstHuntTeaColdRestored||
+        this.foodBuffs.size!==0||!Object.isFrozen(seconds)||this.syncFoodPhysics!==WorldSim.prototype.syncFoodPhysics)return false;
+      const rows:FoodBuff[]=[];
+      for(const s of seconds){
+        const b=growthTeaNativeBuff(s);
+        if(!b)return false;
+        rows.push(b);
+      }
+      // This is a sealed effect restore before the first reopened input,
+      // not USE_ITEM and not a second heal/debit. Rebuild the original
+      // body's physics projection from the same active original list.
+      const hp=p.v.hp;
+      this.originalFirstHuntTeaColdRestored=true;
+      if(rows.length>0)this.foodBuffs.set(p.actor,rows);
+      this.syncFoodPhysics();
+      const v=this.originalFirstHuntEconActor(ctx,'active'),after=this.readOriginalFirstHuntTeaDoses(ctx,'active');
+      return v?.body===p.body&&v.v===p.v&&p.v.hp===hp&&!!after&&after.length===seconds.length&&
+        after.every((s,i)=>s===seconds[i])&&readGrowthEconRestorePermit(ctx,seconds);
+    }catch{return false;}
+  }
+  prepareOriginalFirstHuntEconWorld(ctx:GrowthNativeContext,kind:'pickup'|'make-tea'|'drink-tea',
+      phase:'active'|'idle'='active'):GrowthEconWorldLeg|null{
+    try{
+      const writable=phase==='active'&&ctx.mode==='turn';
+      if(!writable&&!(phase==='idle'&&ctx.mode==='turn'&&ctx.actionRef===null&&kind!=='pickup'))return null;
+      const p=this.originalFirstHuntEconActor(ctx,phase);
+      if(!p||(kind!=='pickup'&&kind!=='make-tea'&&kind!=='drink-tea'))return null;
+      const {actor,body,v,grid,physics,fluid}=p,fx=Math.floor(p.x),fy=Math.floor(p.y);
+      if(kind!=='pickup'&&this.regionLookup(fx,fy)!=='town')return null;
+      const x=FIRST_HUNT_POT_X,y=FIRST_HUNT_POT_Y,cx=x>>4,cy=y>>4,at=(y&15)*16+(x&15);
+      const fixture=()=>kind!=='make-tea'||(()=>{
+        const t=this.cellView(x,y);
+        if(!t||t.obj!==FIRST_HUNT_POT||this.regionLookup(x,y)!=='town'||
+          this.nativeAt!==WorldSim.prototype.nativeAt||!this.nativeAt(x,y)||
+          this.nativeObjAt?.(x,y)!==FIRST_HUNT_POT||overworldCell(overworld('v1'),x,y)?.obj!==FIRST_HUNT_POT||
+          Math.abs(fx-x)+Math.abs(fy-y)!==1||!fluid.inBounds(x,y)||fluid.amountAt(x,y)!==0||
+          isFluidBase(t.base)||groundZOf(t)!==p.z||this.kitchens.get(FIRST_HUNT_POT)?.fireOut===true)return false;
+        return !losBlocked(p.x,p.y,x+.5,y+.5,(a,b)=>{
+          if(a===x&&b===y)return false;
+          const c=this.cellView(a,b);
+          return c===null||isSolidObj(c.obj);
+        });
+      })();
+      if(!fixture())return null;
+      if(kind==='make-tea'&&writable){
+        if(this.deviceTileOf!==WorldSim.prototype.deviceTileOf)return null;
+        const trueDevice=this.deviceTileOf(FIRST_HUNT_POT);
+        if(trueDevice?.x!==x||trueDevice.y!==y)return null;
+      }
+      const chunk=kind==='make-tea'?grid.getChunk(cx,cy):undefined,packed=chunk?.cells[at];
+      const readPot=()=>{
+        const rows=ctx.raw.all('SELECT room_id,chunk_x,chunk_y,version,tiles_blob,updated_at FROM main.room_chunks'+
+          ' WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',['play',cx,cy]),r=rows[0];
+        if(rows.length!==1||r?.room_id!=='play'||r.chunk_x!==cx||r.chunk_y!==cy||!(r.tiles_blob instanceof Uint8Array)||
+          r.tiles_blob.byteLength!==1024||!own711Nonnegative(r.version)||!own711Nonnegative(r.updated_at))return null;
+        return {version:r.version,at:r.updated_at,
+          packed:new DataView(r.tiles_blob.buffer,r.tiles_blob.byteOffset,r.tiles_blob.byteLength).getUint32(at*4,true)};
+      };
+      const oldPot=kind==='make-tea'?readPot():null;
+      if(kind==='make-tea'&&(!chunk||!oldPot||oldPot.packed!==packed||grid.cellAt(x,y)!==packed||
+        packed===undefined||((packed&OBJ_MASK)>>>OBJ_SHIFT)!==FIRST_HUNT_POT))return null;
+      const verifiesFixture=()=>{
+        if(!fixture())return false;
+        if(kind!=='make-tea')return true;
+        const q=readPot();
+        return !!q&&!!oldPot&&grid.getChunk(cx,cy)===chunk&&grid.cellAt(x,y)===packed&&
+          q.packed===packed&&q.version===oldPot.version&&q.at===oldPot.at;
+      };
+      const before=this.foodBuffs.get(actor),beforeRefs=[...(before??[])],beforeWords=beforeRefs.map(b=>JSON.stringify(b)),
+        hp=v.hp,maxHp=v.maxHp,unrelated=Object.entries(v).filter(([key])=>key!=='hp'),
+        def=growthTeaDefinition();
+      if(!def||this.useItem!==WorldSim.prototype.useItem||this.itemUseKind!==WorldSim.prototype.itemUseKind||
+        this.vitals.heal!==VitalsSystem.prototype.heal||!Number.isSafeInteger(maxHp)||hp<=0||hp>maxHp||
+        !this.readOriginalFirstHuntTeaDoses(ctx,phase))return null;
+      const oldList=(rows:readonly FoodBuff[])=>beforeRefs.every((b,i)=>rows[i]===b&&JSON.stringify(b)===beforeWords[i]);
+      const sameBefore=()=>this.foodBuffs.get(actor)===before&&(before?.length??0)===beforeRefs.length&&
+        oldList(before??[])&&v.hp===hp;
+      const afterHp=Math.min(maxHp,hp+def.instantHealHp),fresh=growthTeaNativeBuff(def.durationSec);
+      if(!fresh)return null;
+      let entered=false,afterList:FoodBuff[]|undefined,closed=false;
+      const original=(phase:'active'|'idle')=>{
+        const q=this.originalFirstHuntEconActor(ctx,phase);
+        return !!q&&q.root===p.root&&q.body===body&&q.v===v&&q.grid===grid&&q.physics===physics&&q.fluid===fluid&&
+          q.x===p.x&&q.y===p.y&&q.z===p.z&&v.maxHp===maxHp&&
+          Object.keys(v).length===unrelated.length+1&&unrelated.every(([k,n])=>Object.is((v as unknown as Record<string,unknown>)[k],n))&&
+          verifiesFixture();
+      };
+      const sameAfter=()=>{
+        if(kind!=='drink-tea')return sameBefore();
+        const list=this.foodBuffs.get(actor);
+        return entered&&!!list&&list===afterList&&list!==before&&list.length===beforeRefs.length+1&&
+          oldList(list)&&JSON.stringify(list[list.length-1])===JSON.stringify(fresh)&&v.hp===afterHp;
+      };
+      return Object.freeze({
+        current:(phase:'active'|'idle',warm:'before'|'after')=>original(phase)&&(warm==='before'?sameBefore():sameAfter()),
+        readDoses:(phase:'active'|'idle')=>original(phase)?this.readOriginalFirstHuntTeaDoses(ctx,phase):null,
+        applyTea:()=>{
+          if(!writable||kind!=='drink-tea'||entered||closed||!original('active')||!sameBefore())
+            throw Error('Original tea turn is not current');
+          entered=true;
+          const out=WorldSim.prototype.useItem.call(this,actor,{itemId:FIRST_HUNT_TEA,targetId:actor});
+          afterList=this.foodBuffs.get(actor);
+          if(!out.applied||!out.consume||out.effect?.itemId!==FIRST_HUNT_TEA||
+            out.effect?.healedHp!==afterHp-hp||out.effect.durationSec!==def.durationSec||
+            out.effect.buffs!==afterList?.length||!original('active')||!sameAfter())
+            throw Error('Original tea effect not positively observed');
+          return Object.freeze({hpBefore:hp,hpAfter:v.hp,maxHp,healedHp:v.hp-hp});
+        },
+        rollback:()=>{
+          // Caller has proved the original cold cut after native rollback.
+          // Never re-drink, re-heal, replace a vital record or reset timers.
+          if(!writable)return false;
+          if(closed)return original('idle')&&sameBefore();
+          if(!original('idle'))return false;
+          if(sameBefore()){closed=true;return true;}
+          if(kind!=='drink-tea'||!sameAfter())return false;
+          if(before===undefined)this.foodBuffs.delete(actor);else this.foodBuffs.set(actor,before);
+          v.hp=hp; // exact known rollback of this one retained native heal
+          closed=true;
+          return original('idle')&&sameBefore();
+        },
+      });
+    }catch{return null;}
+  }
+
   /** 该玩家身上 buff 的合并结果(乘区相乘、加值相加)。只读,不返回内部数组。 */
   /* ── 活人被困进泡泡(227 的"活人半边")────────────────────────── */
 
@@ -9325,6 +9542,366 @@ export class WorldSim {
         !isActualOriginalOwn711AssetCheckpoint(own711, this, db, roomId, phase)) {
       throw Error('Original selected #711 asset checkpoint is not current');
     }
+  }
+
+  /** The added edition borrows the already proved original physical #711
+   * mount, not a caller's World/file predicates. Every positive operation
+   * comes back through the actual new Room's nominal private permit. */
+  private originalGrowthCombat:OriginalGrowthCombatMount|null=null;
+  private originalGrowthStrikeWindow:OriginalGrowthStrikeWindow|null=null;
+  private readonly originalGrowthOwnedTakes=new WeakMap<GrowthGroundStaging,Readonly<{permit:GrowthWorldPermit;identity:GrowthDropIdentity}>>();
+
+  private originalGrowthCombatPermit(permit:GrowthWorldPermit,op:GrowthWorldOperation,phase:GrowthNativePhase):Own711Mount|null{
+    try{
+      const root=originalOrdinaryPlayWriterWorld(this);
+      if(!root||root.world!==this||root.room.worldSaveHost!==this||root.writer.ownerId!==permit.ownerId||
+        root.raw.isTransactionActive?.()!==(phase==='active')||
+        !isActualOriginalOwn711MountedRoomPrototype(root.room,this,root.raw)||
+        this.originalOwn711MountedMode(root,phase)!=='original-acquisition-v1'||
+        this.ordinaryAssetCommitUnknown||!growthWorldGeneration(permit.worldGeneration)||!permit.current(phase))return null;
+      const room=root.room as typeof root.room&{
+        isActualOriginalGrowthWorldPermit?(world:WorldSim,raw:SqlConnection,permit:object,op:GrowthWorldOperation,phase:GrowthNativePhase):boolean;
+      };
+      const proto=Object.getPrototypeOf(room) as typeof room,fn=proto.isActualOriginalGrowthWorldPermit;
+      return typeof fn==='function'&&room.isActualOriginalGrowthWorldPermit===fn&&
+        fn.call(room,this,root.raw,permit,op,phase)===true&&originalOrdinaryPlayWriterWorld(this)===root&&
+        this.originalOwn711MountedMode(root,phase)==='original-acquisition-v1'&&permit.current(phase)?root:null;
+    }catch{return null;}
+  }
+  private currentOriginalGrowthCombat(permit:GrowthWorldPermit,op:GrowthWorldOperation,phase:GrowthNativePhase){
+    const m=this.originalGrowthCombat,r=this.originalGrowthCombatPermit(permit,op,phase);
+    return m!==null&&r===m.root&&m.generation===permit.worldGeneration&&m.installation===permit.installation&&
+      this.grid===m.grid&&this.physics===m.physics&&this.mobHost===m.host&&this.mobGround===m.ground?m:null;
+  }
+  /** Called only at the real new file installation, after the old actual V6
+   * read for cold; cut is separately verified together with its full V6 word. */
+  installOriginalGrowthCombat(permit:GrowthWorldPermit,phase:GrowthNativePhase,cut:GrowthGroundCut|null):boolean{
+    const root=this.originalGrowthCombatPermit(permit,'install',phase);
+    if(!root||this.originalGrowthCombat!==null||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+      this.sizeCells!==512||this.worldSeed!==0x5eed||this.roomId!=='play'||!this.nativeBasicWildlifeStockRandom||
+      this.wiringOn||this.partyScoreSink!==null||this.privateSaltT3T4NoKillSettlement||!originalGrowthSlime())return false;
+    const registry=new OriginalGrowthGroundRows(this.mobGround);
+    if(cut===null?(this.frameCount!==0||this.mobGround.length!==0):!registry.restore(cut))return false;
+    if(this.originalGrowthCombatPermit(permit,'install',phase)!==root)return false;
+    this.originalGrowthCombat=Object.freeze({root,installation:permit.installation,generation:permit.worldGeneration,
+      grid:this.grid,physics:this.physics,host:this.mobHost,ground:this.mobGround,registry,life:new WeakMap<MobRuntime,OriginalGrowthLifePin>()});
+    return true;
+  }
+  private pinOriginalGrowthSlime(m:OriginalGrowthCombatMount,actor:string,mobId:string){
+    const {campList,campSeats,physics,mobHost}=this,frame=this.frameCount,d=originalGrowthSlime();
+    const life=mobHost.runtimeOf(mobId),body=physics.bodies.get(mobId),owner=this.originalOwn711WorkBody(actor);
+    if(!d||!growthSlimeId(mobId)||!life||!body||!owner||body===owner||body.id!==mobId||life.id!==mobId||
+      mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.damage!==MobHost.prototype.damage||
+      life.def!==d||mobDefOf(mobId)!==d||!life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.hp>life.maxHp||
+      life.maxHp!==d.hp||life.fsm.id!==mobId||this.mobShieldOf(life)!==0||life.mem.crystalArmor===1||
+      this.mobBiome.get(mobId)!=='MEADOW'||!campList||campList.length!==campSeats.length||
+      this.isPlayerAfk(actor)||!this.originalOwn711WorkFoot(actor,owner)||
+      !this.aoi.activeMobs.has(mobId)||this.playerIds.has(mobId)||!own711Nonnegative(frame))return null;
+    const near=()=>Math.hypot(life.x-owner.x,life.y-owner.y)<=AOI_WAKE_DISTANCE;
+    const field=(x:number,y:number)=>Number.isFinite(x)&&Number.isFinite(y)&&this.regionLookup(Math.floor(x),Math.floor(y))==='meadow';
+    const camps=campList.flatMap((c,i)=>c.region==='meadow'&&c.biome==='MEADOW'&&c.tier===1&&
+      c.x===life.anchorX&&c.y===life.anchorY?[i]:[]);
+    if(camps.length!==1)return null;
+    const ci=camps[0]!,camp=campList[ci]!,seats=campSeats[ci]!,si=seats.findIndex(s=>s.id===mobId),seat=seats[si];
+    if(!seat||seat.mobId!==d.id||life.fsm.homeX!==camp.x||life.fsm.homeY!==camp.y||life.fsm.leash!==camp.leash||
+      campSeats.flatMap(a=>a.filter(s=>s.id===mobId)).length!==1)return null;
+    const fsm=life.fsm;
+    const pinned=()=>this.originalGrowthCombat===m&&this.campList===campList&&this.campSeats===campSeats&&
+      campList[ci]===camp&&campSeats[ci]===seats&&seats[si]===seat&&seat.id===mobId&&seat.mobId===d.id&&
+      this.physics===physics&&this.mobHost===mobHost&&mobHost.runtimeOf(mobId)===life&&physics.bodies.get(mobId)===body&&
+      physics.bodies.get(actor)===owner&&life.def===d&&life.fsm===fsm&&fsm.id===mobId&&
+      life.anchorX===camp.x&&life.anchorY===camp.y&&fsm.homeX===camp.x&&fsm.homeY===camp.y&&fsm.leash===camp.leash&&
+      field(owner.x,owner.y)&&field(life.x,life.y)&&near();
+    if(!pinned())return null;
+    let stamp=m.life.get(life);
+    if(stamp&&(stamp.body!==body||stamp.seat!==seat||stamp.camp!==camp||stamp.fsm!==fsm))return null;
+    if(!stamp){
+      const key=randomBytes(16);key[6]=(key[6]!&15)|64;key[8]=(key[8]!&63)|128;
+      const k=key.toString('hex'),uuid=k.slice(0,8)+'-'+k.slice(8,12)+'-'+k.slice(12,16)+'-'+k.slice(16,20)+'-'+k.slice(20);
+      const identity=Object.freeze({lifeRef:m.generation+'/'+uuid,worldGeneration:m.generation,mobId,campId:camp.id,seat:si});
+      if(!growthLifeIdentity(identity))return null;
+      stamp=Object.freeze({identity,body,seat,camp,fsm});m.life.set(life,stamp);
+    }
+    return {life,identity:stamp.identity,pinned,owner,frame};
+  }
+  readOriginalGrowthStrikeOffers(permit:GrowthWorldPermit):readonly GrowthStrikeOffer[]|null{
+    const m=this.currentOriginalGrowthCombat(permit,'strike-offer','idle'),slot=permit.readStrikeSlot('idle');
+    if(!m||!slot)return null;
+    if(slot.itemId!==711||slot.count!==1||!m.registry.canIndexKill())return Object.freeze([]);
+    const offers=this.mobHost.runtimes().flatMap(rt=>{
+      const p=this.pinOriginalGrowthSlime(m,permit.ownerId,rt.id);
+      return p?.life===rt?[Object.freeze({lifeRef:p.identity.lifeRef,mobId:rt.id,revision:slot.revision})]:[];
+    });
+    return this.currentOriginalGrowthCombat(permit,'strike-offer','idle')===m?Object.freeze(offers):null;
+  }
+  readOriginalGrowthCombatProgress(permit:GrowthWorldPermit):GrowthProgress|null{
+    const m=this.currentOriginalGrowthCombat(permit,'snapshot','idle'),id=permit.ownerId;
+    if(!m||!this.originalOwn711WorkBody(id))return null;
+    const p=projectOriginalGrowthProgress(id,this.progresses.get(id));
+    return this.currentOriginalGrowthCombat(permit,'snapshot','idle')===m?p:null;
+  }
+  readOriginalGrowthDropOffers(permit:GrowthWorldPermit):readonly GrowthDropIdentity[]|null{
+    const m=this.currentOriginalGrowthCombat(permit,'ground-read','idle'),body=this.originalOwn711WorkBody(permit.ownerId);
+    if(!m||!body)return null;
+    const cut=m.registry.capture();
+    if(!cut)return null;
+    const actual=this.originalOwn711WorkFoot(permit.ownerId,body)?cut.flatMap(row=>
+      row.index!==null&&Math.hypot(row.identity.x-body.x,row.identity.y-body.y)<=2?[row.identity]:[]):[];
+    return this.currentOriginalGrowthCombat(permit,'ground-read','idle')===m?Object.freeze(actual):null;
+  }
+  ownsOriginalGrowthGroundStage(permit:GrowthWorldPermit,stage:GrowthGroundStaging,identity:GrowthDropIdentity):boolean{
+    const p=this.originalGrowthOwnedTakes.get(stage);
+    return p?.permit===permit&&p.identity.ref===identity.ref&&p.identity.lifeRef===identity.lifeRef&&
+      p.identity.itemId===identity.itemId&&p.identity.x===identity.x&&p.identity.y===identity.y&&
+      this.currentOriginalGrowthCombat(permit,'ground-take','active')!==null&&stage.observe()==='present';
+  }
+  prepareOriginalGrowthGroundTake(permit:GrowthWorldPermit,identity:GrowthDropIdentity):GrowthGroundStaging|null{
+    const m=this.currentOriginalGrowthCombat(permit,'ground-take','active'),actor=permit.ownerId;
+    const body=this.originalOwn711WorkBody(actor),stack=m?.registry.stockForPickup(identity);
+    if(!m||!body||!stack||!growthDropIdentity(identity))return null;
+    const frame=this.frameCount,ground=this.mobGround,at=ground.indexOf(stack as GroundItem),before=ground.slice(),
+      remain=before.filter(g=>g!==stack);
+    let changed=false;
+    const current=(phase:GrowthNativePhase)=>this.currentOriginalGrowthCombat(permit,'ground-take',phase)===m&&
+      this.frameCount===frame&&this.originalOwn711WorkFoot(actor,body)&&Math.hypot(identity.x-body.x,identity.y-body.y)<=2;
+    const after=(phase:GrowthNativePhase)=>changed&&current(phase)&&m.registry.observe(identity.ref)==='gone'&&
+      ground.length===remain.length&&remain.every((g,i)=>ground[i]===g);
+    const rollback=()=>{
+      if(!changed)return current('idle')&&m.registry.observe(identity.ref)==='present';
+      if(!after('idle')||ground!==this.mobGround||ground.includes(stack as GroundItem)||stack.count!==0)return false;
+      stack.count=1;ground.splice(at,0,stack as GroundItem);changed=false;
+      return before.length===ground.length&&before.every((g,i)=>g===ground[i])&&m.registry.observe(identity.ref)==='present';
+    };
+    if(at<0||!current('active')||this.debitGroundStackAt!==WorldSim.prototype.debitGroundStackAt)return null;
+    const stage:GrowthGroundStaging=Object.freeze({identity,observe:(phase:GrowthNativePhase='active')=>current(phase)?m.registry.observe(identity.ref):'unknown',
+      stageTake:()=>{
+        if(changed||!current('active')||ground[at]!==stack||m.registry.observe(identity.ref)!=='present')return false;
+        if(!permit.enlistRollback(rollback))return false;
+        // Mark before entering the original mutator. Any partial exception is
+        // not confused with a safe no-run, and propagates to the File hold.
+        changed=true;return this.debitGroundStackAt(at,1)===1&&after('active');
+      },after,rollback});
+    this.originalGrowthOwnedTakes.set(stage,Object.freeze({permit,identity:Object.freeze({...identity})}));
+    return stage;
+  }
+  /** Real stage binds one same-frame World, body, camp instance and active
+   * #711 formula. Caller supplies the genuine Room carrier invocation, which
+   * runs the original AC preview and defers only this action's cooldown. */
+  prepareOriginalGrowthStrike(permit:GrowthWorldPermit,op:GrowthStrikeCommand){
+    const m=this.currentOriginalGrowthCombat(permit,'strike-act','active'),actor=permit.ownerId,slot=permit.readStrikeSlot('active');
+    if(!m||!slot||slot.itemId!==711||slot.count!==1||slot.revision!==op.revision||!growthStrikeCommand(op)||
+      !m.registry.canIndexKill()||this.originalGrowthStrikeWindow!==null||this.killLedger.has(op.mobId))return null;
+    const pin=this.pinOriginalGrowthSlime(m,actor,op.mobId);
+    if(!pin||pin.identity.lifeRef!==op.lifeRef)return null;
+    const {life,identity,frame,owner}=pin,health=life.hp;
+    const oldCombo=this.combos.get(actor),oldProgress=this.progresses.get(actor),oldPlayer=this.vitals.get(actor);
+    const beforeProgress=projectOriginalGrowthProgress(actor,oldProgress);
+    const ground=this.mobGround,beforeGround=ground.slice(),oldDeath=this.deadMobs.get(life.id);
+    const oldCounters=[this.killSettleCount,this.totalExpGranted] as const,oldLastDrops=this.lastMobDrops,oldLastSettle=this.lastKillSettle;
+    const oldUps=this.pendingLevelUps.get(actor);
+    const oldOwner=[owner.x,owner.y,owner.z,oldPlayer?.hp] as const;
+    if(!beforeProgress||!oldPlayer||oldDeath!==undefined||
+      this.attackMobAuthorized!==WorldSim.prototype.attackMobAuthorized||this.attackMob!==WorldSim.prototype.attackMob||
+      this.damageMob!==WorldSim.prototype.damageMob||this.settleKill!==WorldSim.prototype.settleKill||
+      this.dropItem!==WorldSim.prototype.dropItem)return null;
+    const current=(phase:GrowthNativePhase)=>this.currentOriginalGrowthCombat(permit,'strike-act',phase)===m&&
+      pin.pinned()&&this.frameCount===frame&&this.vitals.get(actor)===oldPlayer&&
+      owner.x===oldOwner[0]&&owner.y===oldOwner[1]&&owner.z===oldOwner[2]&&oldPlayer.hp===oldOwner[3]&&
+      this.pendingLevelUps.get(actor)===oldUps;
+    const armed=()=>{
+      if(!current('active'))return false;
+      const s=permit.readStrikeSlot('active');return s?.itemId===711&&s.count===1&&s.revision===op.revision;
+    };
+    const win:OriginalGrowthStrikeWindow={actor,life,identity,ledger:new KillLedger(),active:armed,settled:null};
+    const capture:NativeBasicWildlifeCapture={life,direct:null,hit:null,contact:null,originalGrowth:win};
+    let result:ReturnType<WorldSim['attackMobAuthorized']>|null=null,fact:GrowthStrikeFact|null=null,
+      afterCombo:ComboState|undefined,afterProgress:PlayerProgress|undefined,factDrops:readonly GrowthDropIdentity[]=[];
+    let called=false,tagged=false,published=false,rolled=false;
+    const carrier=pinOriginalGrowthStrikeCarrier({room:m.root.room,world:this,actor,mobId:life.id,
+      active:()=>this.originalGrowthStrikeWindow===win&&armed(),
+      attack:()=>{result=this.attackMobAuthorized(actor,life.id,{[nativeBasicWildlifeCapture]:capture});return result;}});
+    const unchangedBefore=()=>life.hp===health&&life.alive&&this.combos.get(actor)===oldCombo&&
+      this.progresses.get(actor)===oldProgress&&this.deadMobs.get(life.id)===oldDeath&&ground.length===beforeGround.length&&
+      beforeGround.every((g,i)=>ground[i]===g)&&this.killSettleCount===oldCounters[0]&&this.totalExpGranted===oldCounters[1]&&
+      this.lastMobDrops===oldLastDrops&&this.lastKillSettle===oldLastSettle&&!this.killLedger.has(life.id);
+    const after=(phase:GrowthNativePhase)=>{
+      if(!fact||rolled||published||!current(phase)||this.combos.get(actor)!==afterCombo||
+         this.progresses.get(actor)!==afterProgress||life.hp!==fact.hpAfter||life.alive!==(fact.hpAfter>0)||
+         this.killLedger.has(life.id)||beforeGround.some((g,i)=>ground[i]!==g))return false;
+      return fact.strike==='kill'?tagged&&win.settled!==null&&this.deadMobs.get(life.id)===frame&&
+        ground.length===beforeGround.length+3&&factDrops.every(d=>m.registry.observe(d.ref)==='present')&&
+        this.killSettleCount===oldCounters[0]+1&&this.totalExpGranted===oldCounters[1]+win.settled.result.total&&
+        this.lastKillSettle===win.settled.result&&this.lastMobDrops===win.settled.drops:
+        this.deadMobs.get(life.id)===oldDeath&&ground.length===beforeGround.length&&this.killSettleCount===oldCounters[0]&&
+        this.totalExpGranted===oldCounters[1]&&this.lastMobDrops===oldLastDrops&&this.lastKillSettle===oldLastSettle;
+    };
+    const restoreMap=<K,V>(map:Map<K,V>,key:K,value:V|undefined)=>{
+      if(value===undefined)map.delete(key);else map.set(key,value);
+    };
+    const rollback=()=>{
+      if(rolled)return current('idle')&&unchangedBefore();
+      if(published||!current('idle'))return false;
+      if(!fact){
+        // Already rejected without a mutation can roll back; if an unknown
+        // partial impact cannot be described from actual captures, hold.
+        if(!unchangedBefore())return false;
+      }else{
+        if(!after('idle'))return false;
+        if(tagged&&!m.registry.rollbackAppend(factDrops,beforeGround.length))return false;
+        life.hp=health;life.alive=true;
+        restoreMap(this.combos,actor,oldCombo);restoreMap(this.progresses,actor,oldProgress);
+        restoreMap(this.deadMobs,life.id,oldDeath);
+        this.killSettleCount=oldCounters[0];this.totalExpGranted=oldCounters[1];
+        this.lastMobDrops=oldLastDrops;this.lastKillSettle=oldLastSettle;
+      }
+      carrier.discard();rolled=true;return unchangedBefore();
+    };
+    return Object.freeze({
+      apply:(invoke:(token:object)=>void)=>{
+        if(called||this.originalGrowthStrikeWindow||!armed()||!unchangedBefore())return {kind:'denied'} as const;
+        if(!permit.enlistRollback(rollback))throw Error('Original growth strike rollback authority unavailable');
+        called=true;
+        this.originalGrowthStrikeWindow=win;
+        const invokeNow=()=>{invoke(carrier.token);return result;};
+        let shot:ReturnType<WorldSim['attackMobAuthorized']>|null;
+        try{shot=invokeNow();}finally{this.originalGrowthStrikeWindow=null;}
+        if(!armed())throw Error('Original growth native strike root changed during original Room call');
+        if(!shot||!shot.hit||shot.rejected!==null||shot.hit.result.outOfReach===true){
+          if(!unchangedBefore()||carrier.cooldown())throw Error('Original growth denial is not a positive no-mutation result');
+          return {kind:'denied'} as const;
+        }
+        const hpAfter=life.hp,hit=shot.hit,before=health,direct=capture.direct;
+        const progressAfter=projectOriginalGrowthProgress(actor,this.progresses.get(actor));
+        const strike=hpAfter===before?'miss':hpAfter===0?'kill':'hit';
+        if(!carrier.touched()||!carrier.cooldown()||!progressAfter||
+          (strike==='miss'?(hit.hpLoss!==0||direct!==null||win.settled!==null):
+            capture.hit!==hit||direct===null||direct.before!==before||direct.after!==hpAfter||
+            Math.abs(hit.hpLoss-(before-hpAfter))>1e-7||capture.contact!=='melee-weapon'))
+          throw Error('Original growth native single-strike outcome is unknown');
+        let settlement:GrowthKillSettlement|null=null;
+        if(strike==='kill'){
+          const dead=win.settled,share=dead===null?null:originalGrowthOwnShare(actor,identity,dead.result);
+          const event=dead?.applied.events.get(actor);
+          if(!dead||share===null||!event||this.progresses.get(actor)!==event.progress||dead.drops.length!==3||
+            this.deadMobs.get(life.id)!==frame||!win.ledger.has(life.id))throw Error('Original growth original XP is not proved');
+          const observed=dead.drops.map(d=>{
+            if(!growthDropItem(d.itemId)||d.count!==1)throw Error('Original growth stock drift');
+            return Object.freeze({ref:identity.lifeRef+':'+d.itemId,lifeRef:identity.lifeRef,itemId:d.itemId,x:dead.x,y:dead.y});
+          });
+          if(!m.registry.stageAppend(beforeGround,observed))throw Error('Original growth appended stack identity is unknown');
+          tagged=true;factDrops=Object.freeze(observed);
+          settlement=Object.freeze({share,credited:event.gained,drops:factDrops});
+        }else if(win.settled!==null||ground.length!==beforeGround.length)
+          throw Error('Original growth nonlethal strike changed terminal facts');
+        fact=Object.freeze({kind:'hunt-strike',epoch:op.epoch,id:op.id,revision:op.revision,frame,life:identity,strike,
+          hpBefore:before,hpAfter,progressBefore:beforeProgress,progressAfter,settlement});
+        afterCombo=this.combos.get(actor);afterProgress=this.progresses.get(actor);
+        if(!growthStrikeFact(fact)||!after('active'))throw Error('Original growth strike fact/post-image invalid');
+        return {kind:'staged',fact} as const;
+      },
+      after,rollback,publish:()=>{
+        if(!fact||!after('idle'))return false;
+        if(!carrier.publish())return false;
+        if(fact.strike==='kill'){
+          if(!this.killLedger.claim(life.id))return false;
+          const events=win.settled!.applied.events.get(actor)!.levelUps;
+          if(events.length)this.pendingLevelUps.set(actor,[...(oldUps??[]),...events.map(e=>({from:e.from,to:e.to}))]);
+        }
+        published=true;return true;
+      },
+    });
+  }
+  /** Same-root native image, not a generic selected World save permission. */
+  stageOriginalGrowthAssetCut(permit:GrowthWorldPermit,nowMs:number){
+    const m=this.currentOriginalGrowthCombat(permit,'write-cut','active'),actor=permit.ownerId;
+    const frame=this.frameCount,cut=m?.registry.capture(),v=this.vitals.get(actor);
+    const progress=projectOriginalGrowthProgress(actor,this.progresses.get(actor));
+    if(!m||!v||this.playerCount!==1||!cut||!progress||!own711Nonnegative(nowMs)||
+      !this.originalOwn711CheckpointGround(m.root.db))return null;
+    // The old bulk snapshot does not write users.max_hp, and its HP write
+    // clamps to that existing SQL column. Synchronize the real old ceiling
+    // operator first, preserving the selected original #601-only no-hpFlat
+    // scope and the exact observed HP. No new heal or synthetic rank.
+    const ceiling=this.deriveMaxHp(actor,progress.level),beforeMax=v.maxHp,beforeHp=v.hp,beforeBase=this.baseMaxHp.get(actor);
+    if(!ceiling||ceiling.actual!==progress.maxHp||ceiling.base!==progress.maxHp||
+      !Number.isFinite(beforeMax)||beforeMax<1||!Number.isFinite(beforeHp)||beforeHp<0||beforeHp>beforeMax||beforeHp>ceiling.actual||v.downed||
+      this.syncMaxHp!==WorldSim.prototype.syncMaxHp||this.vitals.syncMaxHp!==VitalsSystem.prototype.syncMaxHp)return null;
+    const derivedMax=ceiling.actual,derivedBase=ceiling.base;
+    const still=(phase:GrowthNativePhase)=>this.currentOriginalGrowthCombat(permit,'write-cut',phase)===m&&
+      this.frameCount===frame&&this.vitals.get(actor)===v&&v.hp===beforeHp;
+    if(beforeMax!==derivedMax||beforeBase!==derivedBase){
+      let entered=false;
+      const restored=()=>still('idle')&&v.maxHp===beforeMax&&this.baseMaxHp.get(actor)===beforeBase;
+      const rollback=()=>{
+        if(!entered)return restored();
+        if(!still('idle')||v.maxHp!==derivedMax||this.baseMaxHp.get(actor)!==derivedBase)return false;
+        // This scope did not reduce health. Reapply the old maximum with
+        // the same original sync operator, and restore the old map entry.
+        this.syncMaxHp(actor,beforeMax);
+        if(beforeBase===undefined)this.baseMaxHp.delete(actor);else this.baseMaxHp.set(actor,beforeBase);
+        return restored();
+      };
+      if(!still('active'))return null;
+      if(!permit.enlistRollback(rollback))throw Error('Original growth ceiling rollback authority unavailable');
+      entered=true;
+      this.baseMaxHp.set(actor,derivedBase);this.syncMaxHp(actor,derivedMax);
+      if(!still('active')||v.maxHp!==derivedMax||this.baseMaxHp.get(actor)!==derivedBase)
+        throw Error('Original growth ceiling stage is unknown');
+    }
+    const existing=m.root.raw.all('SELECT id,level,exp,hp,max_hp,updated_at FROM main.users LIMIT 2',[]),u=existing[0];
+    if(existing.length!==1||u?.id!==actor||!own711Nonnegative(u.level)||!own711Nonnegative(u.exp)||
+      !own711Nonnegative(u.hp)||!own711Nonnegative(u.max_hp)||!own711Nonnegative(u.updated_at)||!still('active'))return null;
+    // Persist the true derived ceiling before the existing savePlayerState
+    // clamps HP. CAS the actual previous physical owner row, never a user
+    // provided number. The unchanged old save writes the complete snapshot.
+    if(u.max_hp!==derivedMax){
+      if(m.root.raw.run('UPDATE main.users SET max_hp=?,hp=? WHERE id=? AND level=? AND exp=? AND max_hp=? AND hp=? AND updated_at=?',
+        [derivedMax,Math.trunc(v.hp),actor,u.level,u.exp,u.max_hp,u.hp,u.updated_at]).changes!==1)
+        throw Error('Original growth physical ceiling CAS failed');
+      const exact=m.root.raw.all('SELECT id,max_hp,hp FROM main.users LIMIT 2',[]);
+      if(exact.length!==1||exact[0]?.id!==actor||exact[0].max_hp!==derivedMax||exact[0].hp!==Math.trunc(v.hp)||!still('active'))
+        throw Error('Original growth physical ceiling did not read back');
+    }
+    const row=this.exportPlayerSnapshots()[0];
+    if(!row||row.userId!==actor||row.level!==progress.level||row.exp!==progress.exp||row.hp!==v.hp||v.maxHp!==derivedMax)return null;
+    const runtime=saveRoomRuntimeState(m.root.db,'play',this.exportRoomRuntimeSnapshot(),nowMs,true);
+    const saved=savePlayerSnapshots(m.root.db,[row],nowMs,true);
+    const state=this.originalOwn711ReadNativeDrops(m.root);
+    if(runtime.row!==1||runtime.dropped!==0||saved.saved!==1||saved.skipped!==0||saved.dropped!==0||
+      state?.kind!=='row'||state.savedAt!==nowMs||!state.word||
+      JSON.stringify(m.registry.capture())!==JSON.stringify(cut)||this.frameCount!==frame||
+      this.currentOriginalGrowthCombat(permit,'write-cut','active')!==m)return null;
+    const rows=loadPlayerSnapshots(m.root.db,[actor]),got=rows[0],
+      durable=m.root.raw.all('SELECT id,max_hp,hp FROM main.users LIMIT 2',[]);
+    return still('active')&&v.maxHp===derivedMax&&durable.length===1&&durable[0]?.id===actor&&
+      durable[0].max_hp===derivedMax&&durable[0].hp===Math.trunc(row.hp)&&rows.length===1&&got?.userId===actor&&got.level===row.level&&got.exp===row.exp&&got.hp===Math.trunc(row.hp)&&
+      got.x===row.x&&got.y===row.y&&got.z===row.z?Object.freeze({dropsWord:state.word,cut,progress,frame}):null;
+  }
+  readOriginalGrowthCombatTerminal(permit:GrowthWorldPermit,phase:GrowthNativePhase){
+    const m=this.currentOriginalGrowthCombat(permit,'terminal',phase),actor=permit.ownerId,body=this.originalOwn711WorkBody(actor);
+    if(!m||!body||this.originalGrowthStrikeWindow!==null||!this.originalOwn711WorkFoot(actor,body))return null;
+    const port=this.spawnWorld();
+    if(!bindOriginalOwn711TownSafePort(port,this)||!inSafeZone(port,body.x,body.y))return null;
+    const frame=this.frameCount,cut=m.registry.capture(),progress=projectOriginalGrowthProgress(actor,this.progresses.get(actor));
+    const drops=this.originalOwn711ReadNativeDrops(m.root),v=this.vitals.get(actor),
+      user=m.root.raw.all('SELECT id,max_hp,hp FROM main.users LIMIT 2',[]);
+    if(!cut||!progress||!v||v.downed||v.maxHp!==progress.maxHp||user.length!==1||user[0]?.id!==actor||
+      user[0].max_hp!==progress.maxHp||user[0].hp!==Math.trunc(v.hp)||drops?.kind!=='row'||JSON.stringify(drops.data.items)!==
+      JSON.stringify(m.ground.map(g=>({itemId:groundItemId(g),count:g.count,x:g.x,y:g.y})))||
+      this.currentOriginalGrowthCombat(permit,'terminal',phase)!==m||this.frameCount!==frame)return null;
+    return Object.freeze({dropsWord:drops.word,cut,progress,frame});
+  }
+  /** After the original authenticated same-file native player restore. Do
+   * not call gainExp: the credited original award already happened. */
+  restoreOriginalGrowthCombatProgress(permit:GrowthWorldPermit,expected:GrowthProgress,phase:GrowthNativePhase):boolean{
+    const m=this.currentOriginalGrowthCombat(permit,'restore-progress',phase),id=permit.ownerId,b=this.originalOwn711WorkBody(id);
+    const p=this.progresses.get(id),native=m&&loadPlayerSnapshots(m.root.db,[id]);
+    if(!m||!b||!p||!growthProgressFact(expected)||native?.length!==1||native[0]?.userId!==id||
+      native[0].level!==expected.level||native[0].exp!==expected.exp||p.level!==expected.level||p.exp!==expected.exp||
+      p.maxHp!==expected.maxHp||p.carrySlots!==expected.carrySlots||p.dmgMul!==expected.dmgMul)return false;
+    this.progresses.set(id,{...p,totalExp:expected.totalExp});
+    const now=projectOriginalGrowthProgress(id,this.progresses.get(id));
+    return !!now&&sameOriginalGrowthProgress(now,expected)&&this.currentOriginalGrowthCombat(permit,'restore-progress',phase)===m;
   }
 
   /** Read the actual mounted Room's private accepted carrier. No runtime

@@ -3,9 +3,9 @@
  * derived from any game payload. */
 import { RoomRuntime,type MemberSession,type ActionPayload } from './room.ts';
 import { createHash,randomBytes } from 'node:crypto';
-import { ORIGINAL_OWN_711_FILE_EDITION,matchesOriginalOwn711WriterBinding,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,type SqlConnection } from '../db/driver.sqlite.ts';
+import { ORIGINAL_OWN_711_FILE_EDITION,matchesOriginalOwn711WriterBinding,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,readOriginalOwn711MechanicsMode,readOriginalFirstHuntGrowthIdentity,type SqlConnection } from '../db/driver.sqlite.ts';
 import { applyOriginalOwn711Mainhand,checkOriginalOwn711Mainhand } from './original_ordinary_wooden_sword_action.ts';
-import { readOriginalOwn711MainhandView,readOriginalOwn711CanonicalBag,readOriginalOwn711SlotImage } from './original_ordinary_wooden_sword_slot.ts';
+import { readOriginalOwn711MainhandView,readOriginalOwn711CanonicalBag,readOriginalOwn711SlotImage,pinOriginalOwn711SeatedSlot } from './original_ordinary_wooden_sword_slot.ts';
 import { prepareOriginalOwn711InitialAssetCheckpoint,prepareOriginalOwn711StarterAssetCheckpoint,
   prepareOriginalOwn711WorkAssetCheckpoint,takeOriginalOwn711WorkCommit,takeOriginalOwn711WorkRefusal,holdOriginalOwn711WorkCheckpoint } from './original_ordinary_wooden_sword_inventory.ts';
 import { draftOriginalOwn711WorkBatch,originalOwn711WorkOpOf } from './original_ordinary_wooden_sword_acquisition_rules.ts';
@@ -32,6 +32,9 @@ import type { OriginalOrdinaryPlayWriterView } from '../db/driver.sqlite.ts';
 import type { IncomingMessage } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import type { Duplex } from 'node:stream';
+import type { GrowthActorTurn,GrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { readOriginalFirstHuntBridge,type OriginalFirstHuntBridge } from './original_ordinary_first_hunt_actor.ts';
+import { FIRST_HUNT_EDITION } from '../../../shared/types/v1_original_first_hunt_growth.ts';
 
 export const ORIGINAL_ORDINARY_PLAY_PAGE='/play-native';
 export const ORIGINAL_ORDINARY_PLAY_TLS_PATH='/play-native/original';
@@ -52,8 +55,19 @@ type Own711Offer=Readonly<{offer:string;target:OriginalOwn711WorldOffer;raw:stri
 type Own711Accepted={epoch:string;requests:Map<string,Readonly<{request:Own711Request;result:Own711Result|null}>>;
   pending:Own711Request|null;acquisition:boolean;offers:Map<string,Own711Offer>};
 type Own711Invocation=Readonly<{room:RoomRuntime;owner:string;kind:'join'|'move'|'basic'|'frame';
-  arg:unknown;seatUse:symbol;current(phase:Phase):boolean}>;
+  arg:unknown;seatUse:symbol;current(phase:Phase):boolean;growth?:GrowthNativeContext}>;
 const own711Invocations=new WeakMap<RoomRuntime,Own711Invocation>();
+const firstHuntTurns=new WeakMap<object,GrowthActorTurn>();
+/** Observer only. The accepted C/owner/seat in this actor is the only registrar. */
+export function readOriginalFirstHuntActorTurn(proof:object,room:RoomRuntime,phase:Phase):GrowthActorTurn|null{
+  try{const g=firstHuntTurns.get(proof);return g&&g.room===room&&g.current(phase)?g:null;}
+  catch{return null;}
+}
+export function readOriginalFirstHuntBasicInvocation(room:RoomRuntime,owner:string,mobId:string){
+  const p=own711Invocations.get(room);
+  return p?.growth&&authenticOwn711Invocation(room,owner,'basic',mobId,undefined,'active')&&
+    p.growth.current('active')?p.growth:null;
+}
 const own711NativeClose=new WeakMap<RoomRuntime,Readonly<{actor:string;member:MemberSession;closed:()=>boolean}>>();
 export function isActualOriginalOwn711DisconnectInvocation(room:RoomRuntime,actor:string,member:MemberSession,closed:()=>boolean):boolean{
   const p=own711NativeClose.get(room);return !!p&&p.actor===actor&&p.member===member&&p.closed===closed&&closed();
@@ -76,7 +90,8 @@ export function isActualOriginalOwn711MoveInvocation(room:RoomRuntime,actor:stri
 }
 export function isActualOriginalOwn711RoomBasicInvocation(room:RoomRuntime,actor:string,mobId:string|undefined,
     claimedBonus:number,useSkill:boolean):boolean{
-  return typeof mobId==='string'&&claimedBonus===0&&useSkill===false&&authenticOwn711Invocation(room,actor,'basic',mobId);
+  return typeof mobId==='string'&&claimedBonus===0&&useSkill===false&&(
+    authenticOwn711Invocation(room,actor,'basic',mobId)||readOriginalFirstHuntBasicInvocation(room,actor,mobId)!==null);
 }
 export function isActualOriginalOwn711FrameInvocation(room:RoomRuntime):boolean{
   return authenticOwn711Invocation(room,room.ownerId,'frame');
@@ -89,13 +104,21 @@ export function originalOwn711CustodyDigest(c:LocalCharacterCustody):string{
  * new listener and never a structure supplied to the ordinary actor. */
 export type PreparedOriginalOwn711Transport=Readonly<{edition:typeof ORIGINAL_OWN_711_MAINHAND}>;
 const own711PreparedPorts=new WeakMap<PreparedOriginalOwn711Transport,Readonly<{
-  accounts:LocalAccountAuthenticator;http:LocalAccountHttpController;port:ReturnType<typeof chooseOwnedDirectPlayTransport>
+  accounts:LocalAccountAuthenticator;http:LocalAccountHttpController;port:ReturnType<typeof chooseOwnedDirectPlayTransport>;growth?:true;path?:string
 }>>();
 export function prepareOriginalOwn711Transport(accounts:LocalAccountAuthenticator,http:LocalAccountHttpController):PreparedOriginalOwn711Transport{
   if(!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(http,accounts))
     throw Error('Original 711 requires its actual chosen accounts/controller');
   const port=chooseOwnedDirectPlayTransport({origin:accounts.origin,path:ORIGINAL_ORDINARY_PLAY_TLS_PATH},accounts,http);
   const p=Object.freeze({edition:ORIGINAL_OWN_711_MAINHAND});own711PreparedPorts.set(p,Object.freeze({accounts,http,port}));return p;
+}
+export function prepareOriginalFirstHuntTransport(accounts:LocalAccountAuthenticator,http:LocalAccountHttpController,path:string):PreparedOriginalOwn711Transport{
+  if(!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(http,accounts)||
+    /^\/v1\/first-hunt\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}\/socket$/.exec(path)?.[0]!==path)
+    throw Error('Explicit original first-hunt native route required');
+  const port=chooseOwnedDirectPlayTransport({origin:accounts.origin,path},accounts,http);
+  const p=Object.freeze({edition:ORIGINAL_OWN_711_MAINHAND});
+  own711PreparedPorts.set(p,Object.freeze({accounts,http,port,growth:true,path}));return p;
 }
 type Scoped=Readonly<{room:RoomRuntime;actor:string;action:string;view:ActorRead}>;
 const actionRead=new WeakMap<object,Scoped>(),pendingSeatRead=new WeakMap<RoomRuntime,Readonly<{actor:string;view:ActorRead}>>();
@@ -144,12 +167,21 @@ export function selectAuthenticOriginalOrdinaryPlay(room:RoomRuntime,accounts:Lo
 export function selectAuthenticOriginalOwn711Play(room:RoomRuntime,accounts:LocalAccountAuthenticator,
     http:LocalAccountHttpController,prepared:PreparedOriginalOwn711Transport){
   const p=own711PreparedPorts.get(prepared);
-  if(!p||p.accounts!==accounts||p.http!==http)throw Error('Original 711 actual transport preparation unavailable');
+  if(!p||p.growth||p.accounts!==accounts||p.http!==http)throw Error('Original 711 actual transport preparation unavailable');
   own711PreparedPorts.delete(prepared);
   return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port);
 }
+export function selectAuthenticOriginalFirstHuntPlay(room:RoomRuntime,accounts:LocalAccountAuthenticator,
+    http:LocalAccountHttpController,prepared:PreparedOriginalOwn711Transport,bridge:OriginalFirstHuntBridge){
+  const p=own711PreparedPorts.get(prepared),native=readOriginalFirstHuntBridge(bridge,room);
+  if(!p?.growth||!p.path||p.accounts!==accounts||p.http!==http||!native)
+    throw Error('Actual selected original first-hunt transport required');
+  own711PreparedPorts.delete(prepared);
+  return selectActualOriginalOrdinaryPlay(room,accounts,http,undefined,p.port,{route:p.path,native});
+}
 function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccountAuthenticator,
-    http:LocalAccountHttpController,use?:SelectedOrdinaryGameUse,own711Port?:ReturnType<typeof chooseOwnedDirectPlayTransport>){
+    http:LocalAccountHttpController,use?:SelectedOrdinaryGameUse,own711Port?:ReturnType<typeof chooseOwnedDirectPlayTransport>,
+    growth?:Readonly<{route:string;native:NonNullable<ReturnType<typeof readOriginalFirstHuntBridge>>}>){
   if(!(room instanceof RoomRuntime)||mountedOwnerAdapters.has(room)||!isOriginalLocalAccountAuthenticator(accounts)||
        !isLocalAccountControllerOf(http,accounts))throw Error('Original ordinary selection requires its real mounted account service');
   const mounted=originalOrdinaryPlayWriterRoom(room),claimed=pinOriginalOrdinaryPlayMountedWriter(room);
@@ -162,8 +194,9 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     throw Error('Original owned ordinary file/room cannot accept selected direct transport');
   const root=mounted,writer=claimed;
   const assetMode=selected711?readOriginalOwn711NativeAssetMode(root.raw,writer.ownerId,'live',false):null;
-  if(selected711&&assetMode===null)throw Error('Original 711 explicit native asset mode unavailable');
-  const acquisition=assetMode==='original-acquisition-v1';
+  if(selected711&&assetMode===null||(assetMode==='original-first-hunt-growth-v1')!==(growth!==undefined))
+    throw Error('Original 711 native mode and actual transport disagree');
+  const acquisition=assetMode==='original-acquisition-v1'||assetMode==='original-first-hunt-growth-v1';
   const port=own711Port??chooseOwnedDirectPlayTransport({origin:accounts.origin,path:ORIGINAL_ORDINARY_PLAY_TLS_PATH},accounts,http);
   const configured:SelectedOrdinaryGameUse|undefined=use?Object.freeze({...use}):undefined;
   const byPhysical=new WeakMap<TLSSocket,Accepted>();
@@ -278,7 +311,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     try{
       const o=r.own711,seat=r.seat;
       if(!o?.acquisition||!seat||!authorized(r)||!seat.current('idle')||
-        readOriginalOwn711NativeAssetMode(root.raw,r.owner,'live',false)!=='original-acquisition-v1'||
+        readOriginalOwn711MechanicsMode(root.raw,r.owner,'live',false)!=='original-acquisition-v1'||
         room.pinOriginalOwn711HotBag!==RoomRuntime.prototype.pinOriginalOwn711HotBag||
         room.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf)return null;
       const cold=readOriginalOwn711CanonicalBag(room,r.owner,'idle'),hot=room.pinOriginalOwn711HotBag(r.owner),
@@ -402,6 +435,50 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     });
   }
 
+  function withFirstHuntTurn<T>(r:Accepted,readOnly:boolean,fn:(proof:object)=>T,needSlot=true):T|null{
+    const seat=r.seat,o=r.own711;
+    if(!growth||!seat||!o||!authorized(r)||!seat.current('idle')||(!readOnly&&!busy))return null;
+    const slot=needSlot?pinOriginalOwn711SeatedSlot(room,r.owner):null;
+    if(needSlot&&!slot)return null;
+    let lane=true,invoked=false;
+    const epoch=o.epoch;
+    const samePhysical=(phase:Phase)=>{
+      if(!lane||(!busy&&!readOnly)||r.own711!==o||r.seat!==seat||o.epoch!==epoch||
+         !local(r)||!seat.current(phase)||!writer.current(root.raw,phase)||
+         !readOriginalFirstHuntGrowthIdentity(root.raw,r.owner,'live',phase==='active'))return false;
+      const ob=accounts.inspectSession(r.session),cust=ob?.session==='authenticated'&&accounts.readCharacterCustody(writer.identityScope,ob.principal);
+      return !!cust&&!!ob&&ob.session==='authenticated'&&samePrincipal(ob.principal,r.observation.principal)&&
+        ob.loginGeneration===r.observation.loginGeneration&&ob.entitlementRevision===r.observation.entitlementRevision&&
+        samePrincipal(cust.principal,ob.principal)&&cust.actorId===r.owner&&cust.scope===writer.identityScope&&
+        cust.role==='owner'&&cust.entitled===true&&cust.binding===r.custody.binding&&local(r)&&seat.current(phase);
+    };
+    const turn:GrowthActorTurn=Object.freeze({room,ownerId:r.owner,epoch,current:samePhysical,
+      readStrikeSlot(phase){
+        const image=samePhysical(phase)?slot?.read(phase)?.image:null;
+        return image?Object.freeze({itemId:image.itemId,revision:image.revision,count:image.count}):null;
+      },
+      invokeBasic(op,context,carrier){
+        if(readOnly||invoked||!carrier||!busy||!samePhysical('active')||own711Invocations.has(room)||
+           context.room!==room||context.ownerId!==r.owner||context.epoch!==epoch||context.actionRef!==op.id||
+           !context.current('active')||room.applyAttack!==RoomRuntime.prototype.applyAttack)return null;
+        const image=slot?.read('active')?.image;
+        if(!image||image.itemId!==711||image.revision!==op.revision||image.count<1)return null;
+        invoked=true;
+        const call=Object.freeze({room,owner:r.owner,kind:'basic' as const,arg:op.mobId,seatUse:r.rawSeatUse,growth:context,
+          current:(phase:Phase)=>phase==='active'&&context.current('active')&&samePhysical('active')});
+        own711Invocations.set(room,call);
+        try{return RoomRuntime.prototype.applyAttack.call(room,r.owner,0,op.mobId,false,carrier);}
+        finally{own711Invocations.delete(room);}
+      },
+    });
+    const token=Object.freeze({});
+    firstHuntTurns.set(token,turn);try{return fn(token);}finally{lane=false;firstHuntTurns.delete(token);}
+  }
+  function sendGrowthView(r:Accepted):boolean{
+    if(!growth)return true;
+    const result=withFirstHuntTurn(r,true,proof=>growth.native.view(proof,r.own711!.epoch));
+    return result===null||local(r)&&r.peer?.sendText(JSON.stringify(result))===true;
+  }
   function publishWelcome(r:Accepted){
     const peer=r.peer;if(!peer||r.welcomed||r.seat||busy||!authorized(r))return;
     const prior=room.members.get(r.owner);
@@ -459,7 +536,8 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
       const welcome=JSON.stringify({t:'welcome',playerId:r.owner,roomId:room.id,protocolVersion:PROTOCOL_VERSION,
         contentClaim:'v1-unverified',resumed:result.resumed===true,collision:room.terrainCollisionOn()===true,
         ...(r.own711?{own711Mainhand:{edition:ORIGINAL_OWN_711_MAINHAND,epoch:r.own711.epoch}}:{}),
-        ...(r.own711?.acquisition?{own711Acquire:{edition:ORIGINAL_OWN_711_MAINHAND,epoch:r.own711.epoch}}:{})});
+        ...(r.own711?.acquisition?{own711Acquire:{edition:ORIGINAL_OWN_711_MAINHAND,epoch:r.own711.epoch}}:{}),
+        ...(growth&&r.own711?{firstHunt:{edition:FIRST_HUNT_EDITION,epoch:r.own711.epoch}}:{})});
       // No sword capability is emitted by this base actor consumer. Do not
       // emit a partial known-unavailable WELCOME for a missing native view.
       if(first.byteLength===0||!inventory||!loadOwnTerrain(r)||r.terrainPending.length===0||
@@ -470,6 +548,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
       }
       r.nextViewAt=Date.now()+TERRAIN_RESEND_MIN_INTERVAL_MS;
       r.welcomed=true;
+      if(!sendGrowthView(r))port.closePeer(peer);
     }catch{held=true;writer.holdUnknown();}
     finally{busy=false;}
   }
@@ -549,8 +628,8 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
   function own711Action(r:Accepted,msg:Record<string,unknown>){
     const o=r.own711,seat=r.seat;
     if(!o||!seat||!authorized(r)||!seat.current('idle'))return;
-    const gear=isOriginalOwn711MainhandAct(msg),basic=isOriginalOwn711BasicAttack(msg),
-      gcheck=isOriginalOwn711MainhandCheck(msg),bcheck=isOriginalOwn711BasicAttackCheck(msg),
+    const gear=isOriginalOwn711MainhandAct(msg),basic=!growth&&isOriginalOwn711BasicAttack(msg),
+      gcheck=isOriginalOwn711MainhandCheck(msg),bcheck=!growth&&isOriginalOwn711BasicAttackCheck(msg),
       acq=o.acquisition&&isOriginalOwn711AcquireAct(msg),acheck=o.acquisition&&isOriginalOwn711AcquireCheck(msg);
     if(!gear&&!basic&&!gcheck&&!bcheck&&!acq&&!acheck||msg.epoch!==o.epoch)return;
     // Runtime validators above verify this actual JSON-parsed immutable object,
@@ -623,12 +702,26 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
       const msg=frame!==null&&typeof frame==='object'&&Object.getPrototypeOf(frame)===Object.prototype?
         frame as Record<string,unknown>:null;
       if(!msg)return;
+      if(growth&&registered.own711&&(msg.t==='growth-act'||msg.t==='growth-check')){
+        if(registered.own711.pending)return;
+        const out=withFirstHuntTurn(registered,false,proof=>growth.native.action(proof,registered.own711!.epoch,msg));
+        if(out&&local(registered)&&seat.current('idle'))registered.peer?.sendText(JSON.stringify(out));
+        return;
+      }
+      if(growth?.native.blocked())return;
       if(msg.t==='move'){
         const move=parseMoveIntent(msg);
         if(move.ok&&authorized(registered)&&seat.current('idle')){
           if(registered.own711&&(registered.own711.pending||room.applyMove!==RoomRuntime.prototype.applyMove||
               readOriginalOwn711MainhandView(room,registered.owner,false).kind!=='known'))return;
-          const result=invokeOwn711(registered,'move',move.intent,()=>room.applyMove(registered.owner,move.intent,registered.rawSeatUse));
+          let intent=move.intent;
+          if(growth){
+            if(Object.hasOwn(msg,'speedMul'))return; // no browser speed authority on the new route
+            const mul=withFirstHuntTurn(registered,true,proof=>growth.native.moveScale(proof,registered.own711!.epoch),false);
+            if(mul===null||!Number.isFinite(mul)||mul<1||!authorized(registered)||!seat.current('idle'))return;
+            intent=Object.freeze({...intent,speedMul:mul});
+          }
+          const result=invokeOwn711(registered,'move',intent,()=>room.applyMove(registered.owner,intent,registered.rawSeatUse));
           if(local(registered)&&seat.current('idle')){
             if(result.allowed===false)
               registered.peer?.sendText(JSON.stringify({t:'reject',kind:'MOVE',code:result.worldRejected?'WORLD_REJECTED':'AC_REJECTED',
@@ -677,7 +770,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     const r=byPhysical.get(c);
     if(!r||r.c!==c||!c.destroyed||occupant!==r||r.peer!==peer)return holdOwnClosed();
     r.closed=true;
-    if(busy||held||r.own711?.pending)return holdOwnClosed();
+    if(busy||held||r.own711?.pending||growth?.native.blocked())return holdOwnClosed();
     busy=true;
     try{
       const seat=r.seat;
@@ -720,7 +813,8 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
   }))throw Error('Original ordinary game cannot bind its real selected direct WS peer');
   mountedOwnerAdapters.add(room);
   function canBeginOriginalOwn711TerminalDrain(){
-    if(!selected711||stopping||held||busy||occupant?.own711?.pending||!stableRoom()||
+    if(!selected711||stopping||held||busy||occupant?.own711?.pending||growth?.native.blocked()||
+        growth&&!growth.native.safeTown()||!stableRoom()||
         !writer.current(root.raw,'idle')||room.members.size!==1||root.world.playerCount!==1||
         room.canBeginOriginalOwn711TerminalPlayer!==RoomRuntime.prototype.canBeginOriginalOwn711TerminalPlayer||
         !RoomRuntime.prototype.canBeginOriginalOwn711TerminalPlayer.call(room))return false;
@@ -753,10 +847,10 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
     own711DrainProof=proof;return proof;
   }
   return Object.freeze({
-    path:ORIGINAL_ORDINARY_PLAY_TLS_PATH,
+    path:growth?.route??ORIGINAL_ORDINARY_PLAY_TLS_PATH,
     onUpgrade:(req:IncomingMessage,c:Duplex,head:Buffer)=>port.onUpgrade(req,c,head),
     advanceOriginalRoom(){
-      if(stopping||held||busy||!port.intakeCurrent()||!stableRoom()||!writer.schedulerIdle())return false;
+      if(stopping||held||busy||growth?.native.blocked()||!port.intakeCurrent()||!stableRoom()||!writer.schedulerIdle())return false;
       port.reviewAuthenticatedPeers();
       if(stopping||held||busy||!port.intakeCurrent())return false;
       const before=occupant;
@@ -792,6 +886,7 @@ function selectActualOriginalOrdinaryPlay(room:RoomRuntime,accounts:LocalAccount
         r.nextViewAt=now+TERRAIN_RESEND_MIN_INTERVAL_MS;
         sendOwnInventory(r);
         streamOwnTerrain(r,TERRAIN_FRAMES_PER_WINDOW);
+        if(!sendGrowthView(r))return false;
       }
       return true;
     },

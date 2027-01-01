@@ -41,7 +41,7 @@ function sameHeaders(req:IncomingMessage,name:string):string|null{
  * original seed, authored camps and ordinary wildlife). No live NPC, AI
  * provider, crafting/automation, external world writer, legacy restore,
  * generic original host factory or old private sword source. */
-function createNativeWorld(file:SelectedFile){
+export function createOriginalOwn711NativeWorld(file:SelectedFile){
   const map=overworld('v1');
   const regionAt=(x:number,y:number):string|null=>{
     if(x<0||y<0||x>=map.size||y>=map.size)return null;
@@ -145,7 +145,7 @@ export async function chooseOriginalOwn711NativePlay(choice:Choice,accounts:Loca
       });
       if(!file.installingCurrent('idle'))throw Error('Original 711 slot install not positively committed');
     }
-    const world=createNativeWorld(file);
+    const world=createOriginalOwn711NativeWorld(file);
     const room=new RoomRuntime({roomId:'play',ownerId,name:'原本人木剑私档',clock,requireJoinToken:true,
       maxPlayers:1,worldSeed:0x5eed,spawnOrigin:{x:SPAWN_POINT.x,y:SPAWN_POINT.y},host:world},file.db);
     if(!await bindOriginalOwn711ProvisionalRoom(room,world,file.db,file.provisionalWriter,file.mode==='create'?'installing':'terminal')||
