@@ -142,7 +142,7 @@ function currentPhysical(v:ReadRoot,side:Side,raw:SqlConnection){
   const h=installed.get(m.world);
   return h?.side===side&&h.epoch===m.terrainEpochRef&&h.roomId===m.room.id?pinPhysical(m.world,side):null;
 }
-function expectedBase(side:Side,i:number,base:BaseFluid){
+function expectedBase(side:Side,i:number,base:number){
   return side==='dawn'&&i!==aSource&&i!==bSource?BaseFluid.VOID:base;
 }
 function tileAt(p:Physical,x:number,y:number,route:CreekBayRoute|null,orchardWheat=true,wholeSquare=false){
@@ -452,7 +452,7 @@ export function restoreDcosOrchardCrops(root:DawnCreekOrchardSugarRoot,raw:SqlCo
 
 type WaterValues=Readonly<{fluidDigest:string;terrainRevision:1;split:number;homes:number;nursery:number;nestProtected:true}>;
 type WaterPlan=Readonly<{values:WaterValues}>;
-type WaterPlanData=Readonly<{raw:SqlConnection;world:WorldSim;room:RoomRuntime;ownerId:string;epoch:Epoch;frame:number;
+type WaterPlanData=Readonly<{raw:SqlConnection;world:WorldSim;room:RoomRuntime;ownerId:string;epoch:ReadRoom['terrainEpochRef'];frame:number;
   route:CreekBayRoute;before:Cut;bytes:Uint8Array;amounts:Readonly<Int32Array>;values:WaterValues}>;
 const plans=new WeakMap<WaterPlan,WaterPlanData>();
 const staged=new WeakSet<WaterPlan>();
@@ -699,7 +699,7 @@ function seam(p:Physical,id:keyof typeof DOS_ORIGINAL_SEAMS,route:CreekBayRoute|
     return !!t&&dosDryRoad(p.side,t.word)&&footprint(p,x+.5,y+.5,RADIUS_PLAYER,route,orchardWheat,true,true);
   }))return false;
   if('marker' in s){
-    const t=tileAt(p,...s.marker[0],route,orchardWheat);if(!t||t.tile.obj!==s.marker[1]||t.amount!==0)return false;
+    const t=tileAt(p,s.marker[0][0],s.marker[0][1],route,orchardWheat);if(!t||t.tile.obj!==s.marker[1]||t.amount!==0)return false;
   }
   return true;
 }

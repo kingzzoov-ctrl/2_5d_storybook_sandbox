@@ -8234,7 +8234,7 @@ export class WorldSim {
         if(written||!readBoboWorldClaim(ctx,claim,'active')||!before()||!nativeBefore()||
            this.saveDirtyChunksToDb!==WorldSim.prototype.saveDirtyChunksToDb)return false;
         if(!ctx.enlistRollback(()=>{
-          if(!phaseSafeBoboRollback(ctx)||!nativeBefore()||!after()||published)return false;
+          if(!readBoboWorldClaim(ctx,claim,'idle')||!nativeBefore()||!after()||published)return false;
           chunk.cells.set(old.cells);chunk.roofs.set(old.roofs);chunk.dirty.set(old.dirty);chunk.wet.set(old.wet);chunk.lava.set(old.lava);
           chunk.dirtyCount=old.dirtyCount;chunk.version=old.version;chunk.savedVersion=old.savedVersion;
           if(watch){watch.clear();for(const [k,w] of watches)watch.set(k,w);}

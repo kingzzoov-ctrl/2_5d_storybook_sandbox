@@ -46,7 +46,7 @@ export function parseDcosExposure(raw:unknown,s:DcosSugar,frame:number):Image|nu
     if(s.quarantined&&s.held!=='north'&&s.held!=='south')return null;
     if(s.route===null||s.received||s.quarantined){if(p!==null)return null;}
     else if(!dcosKeys(p,['route','stage','index','spoiled'])||p.route!==s.route||
-      p.stage!==(s.signed?'delivery':'out')||!dcosFrame(p.index)||p.index>=SUGAR_ROUTES[s.route][p.stage].length||
+      p.stage!==(s.signed?'delivery':'out')||!dcosFrame(p.index)||p.index>=SUGAR_ROUTES[s.route][s.signed?'delivery':'out'].length||
       typeof p.spoiled!=='boolean'||s.park&&!s.signed&&(p.spoiled||p.index!==SUGAR_ROUTES[s.route].out.length-1))return null;
     return JSON.stringify({frame,lot:x.lot,condition,path:p})===raw?Object.freeze({frame,lot:x.lot as string|null,
       condition:condition&&Object.freeze({...condition}),path:p===null?null:Object.freeze({...p as Path})}):null;
