@@ -77,17 +77,18 @@ const matchesScopeHistory=(s:DawnTwoWaterlineJournal,epoch:string):boolean=>{
 export function bindDawnTwoWaterlineJournalOwner(
   first: DawnTwoWaterlinesRoot, world: WorldSim, raw: SqlConnection,
 ) {
-  const initial = readDawnTwoWaterlinesRoot(first,'turn',world,raw);
-  if (!initial || initial.phase!=='idle' || initial.mapVersion!==DAWN_TWO_WATERLINE_MAP_VERSION ||
-      initial.visit!==0 || initial.raw!==raw || initial.world!==world ||
+  const selectedRoot = readDawnTwoWaterlinesRoot(first,'turn',world,raw);
+  if (!selectedRoot || selectedRoot.phase!=='idle' || selectedRoot.mapVersion!==DAWN_TWO_WATERLINE_MAP_VERSION ||
+      selectedRoot.visit!==0 || selectedRoot.raw!==raw || selectedRoot.world!==world ||
       !Object.isFrozen(raw) || !hasOriginalNodeSqliteAdapter(raw) || ownJournalRaws.has(raw) ||
-      !token(initial.terrainEpochRef) || !token(initial.fileScope) ||
+      !token(selectedRoot.terrainEpochRef) || !token(selectedRoot.fileScope) ||
       readOriginalNodeSqliteNativeTransactionActive(raw)!==false || raw.isTransactionActive?.()!==false) return null;
-  const scope = parseDawnTwoWaterlineOwnScope({
-    worldSaveId: initial.worldSaveId, saveEpoch: initial.saveEpoch, ownerId: initial.ownerId,
-    installation: initial.installation, visit: initial.visit,
+  const parsedScope = parseDawnTwoWaterlineOwnScope({
+    worldSaveId: selectedRoot.worldSaveId, saveEpoch: selectedRoot.saveEpoch, ownerId: selectedRoot.ownerId,
+    installation: selectedRoot.installation, visit: selectedRoot.visit,
   });
-  if (!scope) return null;
+  if (!parsedScope) return null;
+  const initial = selectedRoot, scope = parsedScope;
   // Failed initial read cannot be renewed as a second in-memory writer for
   // this raw. Native cold with genuinely new raw can only read retained intent.
   ownJournalRaws.add(raw);
