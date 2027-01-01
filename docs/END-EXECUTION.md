@@ -21,6 +21,8 @@
 | [END-13](#end-13) | 异步断言、汇总和退出码一致的测试框架 |
 | [END-14](#end-14) | 翻页图标、命中和提示同格，急行准备度注释准确 |
 | [END-15](#end-15) | 同一账号断线重连前后的主线步数实测记录 |
+| [END-16](#end-16) | Node 原生加载的语法、导出和直接引用链 |
+| [END-17](#end-17) | 主线类型诊断、真实数据来源及跨模块复查 |
 
 ## END-01
 
@@ -48,6 +50,8 @@
 4. 每项保留独立的失败反例和修复后结果。核 [844](../tests/WS-FND-844-screen-relative-move.test.ts) 及 [END-02](#end-02) 的触点范围，合并时保留第六步备料和登录逻辑。
 
 ## END-04
+
+新增[边界与桥面落点](WS-02-physics.md#边界与桥面落点)两组判据。分别记录西缘脱困两拍位置、水中墙旁的无桥与有桥选择。
 
 1. 从[物理世界](../server/src/physics/world.ts)的 `unstickFromSolid` 记录圆心、半径、高度、速度、周围格和落点。分别构造轻微压边、圆心入格、两侧夹墙、四周全封和临近水面或高台。
 2. 对照[通行规则](../shared/world/passable.ts)排除穿墙和非法落点，检查可行时的短距离退出，完全封住时不凭空送出远处。连续数帧确认不会往复弹跳。
@@ -164,6 +168,8 @@
 
 ## END-11
 
+第 6a 项在实际挂载后读取手记行角色。在标题上连写两次同名属性，确认第二次覆盖第一次，手记仍为 `status`。删掉角色写入或让两个元素共用属性表都应失败。
+
 1. 对照[居民面板的挂载代码](../client/src/ui/npc_panel_shell.ts)和 [521 的 FakeEl](../tests/WS-FND-521-npc-panel-shell.test.ts)。挂载时纪要行会执行 `diary.setAttribute('role','status')`。记录首个抛错点，分开核对前五项纯函数和后续六项面板交互。
 2. 只在 `FakeEl` 补足属性写入。按元素分别存储字符串，同名属性再次写入时覆盖旧值。保留原事件传播、文字更新计数及全部断言。不要删生产代码的无障碍属性或绕过挂载。
 3. 集中验收时按文件头指定的环境执行 `tsx tests/WS-FND-521-npc-panel-shell.test.ts`。对照认领板记录的 5/11，核实全部 11 项及原有展开、刷新、关闭和重复挂载行为。临时撤掉替身的属性方法应能重现挂载错误。记录提交号、实际输出及反例结果，浏览器读屏效果另验。
@@ -197,3 +203,15 @@
 1. 集中验收时从 [END-06](#end-06) 选择已完成至少两步的同一账号和原房间，记录最后一次权威步数、可见文案、存档时点与设备尺寸。参考[主线下行](../tests/WS-FND-311-mainline-downlink.test.ts)和[断线隐藏](../tests/WS-FND-315-mainline-offline-hide.test.ts)。
 2. 分别验证宽限期内重连和超时后重进。断开前、离线、重新欢迎后首个有效帧、下一次稳定刷新各取一张同视角图，记下是否换席、原步数、新步数以及对应服务器进度。区分尚未收到数据、界面沿用旧值和服务端确实降步。
 3. 只交脱敏的仓外记录与最短复现路径。未能取得同人同房证据时写明缺失条件。复现回退则交总装追查，未复现也要写清验证范围。该项不改代码、不新增提示、不回写进度。
+
+## END-16
+
+1. 从[开服入口](../scripts/play.ts)和[服务器](../server/src/index.ts)列出直接依赖。先读 [8de1b128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8de1b128) 的三处解析修复。确认[四区地形核对](../server/src/sim/r2_dawn_creek_kiln_archive_native.ts)在 `catch` 后闭合，后续动作与过界函数均在模块顶层导出。
+2. 对照[首猎](../server/src/combat/original_ordinary_growth_ground.ts)和[首王](../server/src/bosses/original_ordinary_meadow_bobo_ground.ts)地面物的构造器。Node 24 类型擦除要求显式字段和构造体赋值，原堆栈引用须保持一致。沿[房间层](../server/src/net/room.ts)确认糖汐读口来自[五房文件](../server/src/db/r2_original_dawn_creek_orchard_sugar_private_file.ts)，与 [b300ff10](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b300ff10) 对照。
+3. 集中验收用项目指定的 Node 版本，在临时副本中分别加载这几个模块和入口的直接引用。记录 Node 版本、首条异常、模块路径及进程退出码。分别还原缺括号、构造器参数属性和错误导入，须能识别解析失败和缺导出两类问题。只核导入时不要执行会监听端口的主函数。服务启动和实际游玩另验。
+
+## END-17
+
+1. 固定待审 SHA、Node 和 TypeScript 版本，按[类型检查脚本](../scripts/typecheck.ts)运行 `npm run typecheck`，保存全部诊断、退出码和错误代码分组。出现解析错误先回 [END-16](#end-16)，消除后重查全部文件。记录原提交报告的 305→225 与本次实际读数，不将不同 SHA 的数字相减。
+2. 核对 [83495375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/83495375) 的两处修复。晨曦 [lookupRequest](../server/src/db/r2_original_dawn_two_waterlines_private_file.ts) 只返回已提交回执或空值。风廊[角色](../server/src/net/r2_original_wind_shift_order_private_actor.ts)在世界判空后捕获同一个实例，后续闭包仍核对原房、原身体和当前连接。其余问题按模块认领，先修错误读口，再修类型推断。
+3. 从实际写入者追踪字段、单位和版本。核对未初始化、过期、重复、失败及冷续分支，遇到错误值不得确认成功。保留严格设置、[类型基线](../scripts/typecheck-baseline.json)及原断言。提交前比较最终树与主干，交文件清单、未消除错误、独立复审人和集中验收场景。按现行基线判定，历史门槛不作为新上限。
