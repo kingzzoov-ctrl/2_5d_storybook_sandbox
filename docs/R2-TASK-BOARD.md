@@ -137,6 +137,8 @@ G40 · 12-31 18:47（UTC+8） · Codex 在 `fix/g40-retire-retry` 交[断线回�
 
 G95 · 01-01 00:27（UTC+8） · Codex 在 `fix/g95-pin-drop-gesture` 交[触屏丢下的按下与松开](WS-12-client-net-wiring.md#触屏丢下的按下与松开)。cross_review 在原 END-03 中查到换包误丢、绕过确认和遮盖，复核至 `8c4b659a` 通过。bench_review 发现隐式捕获下的滑出误丢，修正后复审至 `dfd80607` 通过。补 942-2、11 的钮内滑动及副键反例。未运行测试。基线 `ec4ea443`，另认领 END-02 已交还的 `client/index.html` 快捷栏右侧丢下位置，配套 `client/src/ui/touch_actions.ts` 丢下手势、942 和对应文档。END-05、06 仍归原组。
 
+INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 进行中 · Codex / `fix/ts1317-native-guards` · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 三处地方链 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
+
 ## 当前六路认领
 
 **2027-01-01 01:29（UTC+8）｜现行六路（Dot 原生 GPT-6.2 Sol / XHigh）**：用户 00:40 明确先做可做未认领项，00:43 六路 Max 起步；00:44 用户要求 XHigh，已停止旧六路、保留已交结果并重开。00:56 END-05 已释放，01:26 用户仅批准原生提供者注册，现已完成源合；每路仅以下具体子项，不占 END-01/03/04 外组其余独占文件或全面裁定权。源核基线为实际 [#1292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1292) `601a7f06` 至 [#1293](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1293) `4b96acc9`。
