@@ -87,6 +87,7 @@
 | END-13 | G45：测试框架不等异步回调 | 进行中 | Codex / fix/end13-await-harness | shared/testing/harness.ts；草案点名的套件；docs/CHANGE_REQUESTS.md | 基线 `78a2e826`。只改原测试框架、异步套件的收尾与 460、CR 文档，异步必败断言须进汇总且退出码非 0 | 01-01 14:49 |
 | END-14 | G66 注释订正；G65 补判据（代码已由 a7a99009 修） | 待审 | root-29 / close/small-20270101 `dc99b72a`（未合入） | client/src/ui/rush_readiness.ts（只改注释）；tests/WS-FND-646、906 | 151 12/12、646 9/9、906 10/10；改坏三种实现都变红；tsc 0。待独立只读复审。143、175 在 e642013e 上不带本改动也红 | 01-01 12:04 |
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
+| END-16 | 主干起不了服：3 个文件解析失败 | 进行中 | root-29 / close/loadfix-20270101 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误 | 开服模块能导入；套件留到最后一轮测 | 01-01 23:40 |
 
 ### 裁决记录（01-01）
 
