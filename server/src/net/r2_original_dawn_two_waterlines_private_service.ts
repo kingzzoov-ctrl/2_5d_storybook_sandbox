@@ -11,7 +11,7 @@ import type { DawnTwoWaterlinesFile } from '../db/r2_original_dawn_two_waterline
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { RoomRuntime } from './room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
-import type { OwnedDirectPlayPeer,OwnedDirectPlayTransport } from './original_owned_direct_ws.ts';
+import type { OwnedDirectPlayDrain,OwnedDirectPlayPeer,OwnedDirectPlayTransport } from './original_owned_direct_ws.ts';
 import {
   DAWN_OWN_BOOKMARK_FORMAT,DAWN_OWN_BOOKMARK_OUTPUT,DAWN_OWN_POSTAL_FORMAT,DAWN_OWN_POSTAL_OUTPUT,
   DAWN_OWN_WATER_MAP,DAWN_OWN_WATER_OUTPUT,DAWN_OWN_WATER_VISIT,
@@ -408,16 +408,44 @@ export function chooseOriginalDawnTwoWaterlinesPhoneService(selected:PreparedOri
     res.writeHead(200,{...headers,'content-type':isModule?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});
     res.end(isModule?script:html);return true;
   }
-  function finish(){
-    if(terminal!=='pending'||finishing||!stopped||link!==null)return terminal;
-    const drain=transport.proveEmptyAfterPhysicalDrain();
-    if(!drain||!transport.ownsCurrentDrain(drain)||!nativeCurrent('idle'))return terminal;
+  /** Physical evidence only: no account or file authority is acquired here.
+   * Our link is cleared only by this exact C's positive native close check.
+   * The original transport mints the proof only after it stops and every
+   * physical C has settled; an unknown close remains held in that transport.
+   * An unused transport can drain, but this does not authorize a native seal. */
+  function ownsCurrentPhysicalDrain(proof:OwnedDirectPlayDrain):boolean{
+    return stopped&&link===null&&transport.ownsCurrentDrain(proof);
+  }
+  function provePhysicalDrain():OwnedDirectPlayDrain|null{
+    if(!stopped||link!==null)return null;
+    const proof=transport.proveEmptyAfterPhysicalDrain();
+    return proof!==null&&ownsCurrentPhysicalDrain(proof)?proof:null;
+  }
+  /** Read-only positive native readback before the operator closes the file.
+   * Do not substitute cached terminal state for current file authority. */
+  function confirmedTerminalAfterPhysicalDrain(proof:OwnedDirectPlayDrain):boolean{
+    if(terminal!=='confirmed'||finishing||!ownsCurrentPhysicalDrain(proof))return false;
+    try{return prep.getFile(app.file)===f&&f.terminalConfirmed()&&ownsCurrentPhysicalDrain(proof);}
+    catch{return false;}
+  }
+  function finish(proof?:OwnedDirectPlayDrain){
+    // The legacy no-argument call still obtains this service's native proof.
+    // An explicit wrong/stale proof cannot initiate or confirm any seal.
+    if(proof!==undefined&&!ownsCurrentPhysicalDrain(proof))return 'unknown' as const;
+    if(terminal!=='pending'||finishing||!stopped||link!==null){
+      return proof!==undefined&&terminal==='confirmed'&&!confirmedTerminalAfterPhysicalDrain(proof)
+        ?'unknown' as const:terminal;
+    }
+    const drain=proof??provePhysicalDrain();
+    if(!drain||!ownsCurrentPhysicalDrain(drain)||!nativeCurrent('idle'))return terminal;
     finishing=true;
-    try{terminal=app.captureAfterDrain()===true&&f.terminalConfirmed()&&transport.ownsCurrentDrain(drain)?'confirmed':'unknown';}
-    catch{terminal='unknown';}
+    try{
+      terminal=app.captureAfterDrain()===true&&f.terminalConfirmed()&&ownsCurrentPhysicalDrain(drain)?'confirmed':'unknown';
+    }catch{terminal='unknown';}
     finally{finishing=false;}
     return terminal;
   }
-  return Object.freeze({handlePage,handleUpgrade:transport.onUpgrade,
-    stop(){stopped=true;transport.stopThisTransport();},finish});
+  return Object.freeze({handlePage,handleUpgrade:transport.onUpgrade,entryReady:ready,
+    stop(){stopped=true;transport.stopThisTransport();},provePhysicalDrain,ownsCurrentPhysicalDrain,
+    confirmedTerminalAfterPhysicalDrain,finish});
 }

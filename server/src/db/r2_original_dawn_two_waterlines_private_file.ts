@@ -30,6 +30,10 @@ import { LIVING_WORLD_DDL } from './livingworld_schema.ts';
 import { DAWN_TOWN_TWO_WATERLINES,DAWN_TOWN_TWO_WATERLINES_VERSION,buildDawnTownTwoWaterlinesScene } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
 import type { DawnTwoWaterlinesAttempt,DawnTwoWaterlinesPhoneBinding } from '../net/r2_original_dawn_two_waterlines_private_service.ts';
 import type { DawnTwoWaterlinesNativeSelection } from '../net/r2_original_dawn_two_waterlines_native_application.ts';
+import { currentDawnBookmarkOperatorConstruction,completedDawnBookmarkOperatorConstruction,
+  readDawnBookmarkOperatorPreviousTerminal,parseDawnBookmarkOperatorTerminalReceipt,
+  type DawnBookmarkOperatorConstruction,type DawnBookmarkOperatorTerminalReceipt }
+  from '../net/r2_dawn_bookmark_operator_selection.ts';
 
 const uuid=(x:unknown):x is string=>typeof x==='string'&&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x)&&x.length===36;
@@ -47,6 +51,7 @@ export type DawnTwoWaterlinesDriverSelection=Readonly<{[driverSelectionBrand]:tr
 export type DawnTwoWaterlinesDriverOpenInput=Readonly<{
   path:string;mode:'create'|'reopen';owner:OriginalDawnTwoWaterlinesOwner;installation:string;
   format:DawnTwoWaterlinesFileFormat;
+  operator?:DawnBookmarkOperatorConstruction;
   readSelectedTerminal(raw:SqlConnection,physical:Readonly<{device:string;inode:string}>):boolean;
 }>;
 const driverSelections=new WeakMap<DawnTwoWaterlinesDriverSelection,DawnTwoWaterlinesDriverOpenInput>();
@@ -55,7 +60,7 @@ const driverSelections=new WeakMap<DawnTwoWaterlinesDriverSelection,DawnTwoWater
 export function consumeDawnTwoWaterlinesDriverSelection(selection:DawnTwoWaterlinesDriverSelection,input:DawnTwoWaterlinesDriverOpenInput):boolean {
   if(driverSelections.get(selection)!==input||!readOriginalDawnTwoWaterlinesOwner(input.owner))return false;
   driverSelections.delete(selection);
-  return true;
+  return input.operator===undefined||currentDawnBookmarkOperatorConstruction(input.operator);
 }
 const fileBrand:unique symbol=Symbol('Dawn selected physical file');
 const rootBrand:unique symbol=Symbol('Dawn selected scoped native use');
@@ -280,10 +285,18 @@ const notRun=Object.freeze({status:'not-run'} as const);
 export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoWaterlinesOwner,choice:Choice,
     selection:DawnTwoWaterlinesNativeSelection) {
   const source=readOriginalDawnTwoWaterlinesOwner(owner);
+  if(!source)throw Error('Private Dawn one-use application constructor required');
   const {consumeDawnTwoWaterlinesNativeSelection}=await import('../net/r2_original_dawn_two_waterlines_native_application.ts');
-  if(!source||readOriginalDawnTwoWaterlinesOwner(owner)!==source||
-     !consumeDawnTwoWaterlinesNativeSelection(selection,owner,choice))throw Error('Private Dawn one-use application constructor required');
+  const appSelection=consumeDawnTwoWaterlinesNativeSelection(selection,owner,choice);
+  if(readOriginalDawnTwoWaterlinesOwner(owner)!==source||!appSelection)
+    throw Error('Private Dawn one-use application constructor required');
+  const operator=appSelection.operator;
+  const selecting=()=>operator===null||currentDawnBookmarkOperatorConstruction(operator);
   const choiceCopy=Object.freeze({...choice});
+  const previous=operator===null?null:readDawnBookmarkOperatorPreviousTerminal(operator);
+  if(!selecting()||operator!==null&&(choiceCopy.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||
+     (choiceCopy.mode==='reopen'?previous===null||previous.installation!==choiceCopy.installation:previous!==null)))
+    throw Error('Private Dawn operator exact selected file and preceding terminal required');
   const clock=Object.freeze({nowMs:()=>Date.now()});
   if(source.edition!==DAWN_TOWN_TWO_WATERLINES_VERSION||
      (choiceCopy.format!==undefined&&choiceCopy.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT&&
@@ -296,7 +309,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const [{RoomRuntime},{WorldSim},{ownsDawnTwoWaterlinesPhoneBinding,readDawnTwoWaterlinesAttempt}]=await Promise.all([
     import('../net/room.ts'),import('../sim/world_sim.ts'),import('../net/r2_original_dawn_two_waterlines_private_service.ts'),
   ]);
-  if(readOriginalDawnTwoWaterlinesOwner(owner)!==source)throw Error('Private Dawn current custody changed before native selection');
+  if(readOriginalDawnTwoWaterlinesOwner(owner)!==source||!selecting())
+    throw Error('Private Dawn current custody changed before native selection');
   const pinNativeOwner=RoomRuntime.prototype.pinDawnTwoWaterlinesActor;
   const installation=choiceCopy.mode==='create'?randomUUID():choiceCopy.installation;
   const selectedOwner=source;
@@ -467,16 +481,29 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       return readImage(raw,postal,bookmark)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut}):null;
     }catch{return null;}
   }
+  const receiptPhysical=(p:Physical)=>sha(JSON.stringify(['r2-dawn-bookmark-operator-physical@1',p.device,p.inode]));
+  function originatingColdProof(raw:SqlConnection,physical:Physical){
+    if(!selecting())return null;
+    const saved=coldProof(raw,physical);
+    if(!saved||previous!==null&&(previous.format!==format||previous.edition!==source.edition||
+       previous.worldSaveId!==source.worldSaveId||previous.saveEpoch!==source.saveEpoch||
+       previous.installation!==installation||previous.physicalDigest!==receiptPhysical(physical)||
+       previous.terminalChecksum!==saved.h.checksum||previous.frame!==saved.h.frame||previous.tick!==saved.h.tick)||
+       !selecting())return null;
+    return saved;
+  }
   const driverChoice:DawnTwoWaterlinesDriverOpenInput=Object.freeze({path:choiceCopy.path,mode:choiceCopy.mode,owner,installation,format,
-    readSelectedTerminal:(raw:SqlConnection,physical:Physical)=>coldProof(raw,physical)!==null});
+    ...(operator===null?{}:{operator}),readSelectedTerminal:(raw:SqlConnection,physical:Physical)=>originatingColdProof(raw,physical)!==null});
   const driverTicket=Object.freeze({[driverSelectionBrand]:true as const});
-  if(!sameOwner())throw Error('Private Dawn owner changed before issuing its physical construction');
+  if(!sameOwner()||!selecting())throw Error('Private Dawn owner changed before issuing its physical construction');
   driverSelections.set(driverTicket,driverChoice);
   let native:Awaited<ReturnType<typeof openOriginalDawnTwoWaterlinesNativeRoot>>;
   try{native=await openOriginalDawnTwoWaterlinesNativeRoot(driverChoice,driverTicket);}
   finally{driverSelections.delete(driverTicket);}
-  if(!sameOwner()||!native.current(false)){
-    try{native.close();}catch{/* Do not falsify a failed native close. */}
+  if(!sameOwner()||!selecting()||!native.current(false)){
+    if(operator===null)try{native.close();}catch{/* Do not falsify a failed native close. */}
+    // The operator branch retains actual native ownership after an uncertain
+    // physical acquisition; it does not assert a clean refusal or retry.
     throw Error('Private Dawn owner or physical root changed during acquisition');
   }
   const {raw,db,physical}=native,id=getId(physical),file=Object.freeze({[fileBrand]:true as const});
@@ -519,8 +546,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     const frame=restoreFrame??world.frame,tick=frame,nowMs=clock.nowMs();
     const sameFrame=()=>use==='resume'?(world.frame===0||world.frame===frame)&&
       (activeRoom.state.meta.tick===0||activeRoom.state.meta.tick===tick):world.frame===frame&&activeRoom.state.meta.tick===tick;
-    const permit=()=>working&&h===before&&ownsRoom(activeRoom,world)&&tickNo(frame)&&whole(nowMs)&&sameFrame()&&
-      matches(before,p)&&turnCurrent()&&(!actor||world.physics.bodies.get(id.ownerId)===actor.body);
+    const constructionUse=use==='install'||use==='resume'||use==='mount';
+    const ownsConstruction=()=>!constructionUse||selecting();
+    const permit=()=>working&&h===before&&ownsConstruction()&&ownsRoom(activeRoom,world)&&tickNo(frame)&&whole(nowMs)&&sameFrame()&&
+      matches(before,p)&&turnCurrent()&&(!actor||world.physics.bodies.get(id.ownerId)===actor.body)&&ownsConstruction();
     if(!permit())throw Error('Private Dawn current scoped native phase is unconfirmed');
     const root=Object.freeze({[rootBrand]:true as const});
     // Only the two actorless idle observation roots used by the original
@@ -643,11 +672,11 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
        before.frame,before.tick,before.capsule,before.checksum]).changes===1&&matches(after,'active');
   }
   function finishMount(run:InstallOptions['mount']){
-    if(!installed||h!==live||!scope('mount','idle',live,run,installed))return false;
-    mounted=true;return current('idle');
+    if(!selecting()||!installed||h!==live||!scope('mount','idle',live,run,installed)||!selecting())return false;
+    mounted=true;return current('idle')&&selecting();
   }
   function install(opt:InstallOptions){
-    if(choiceCopy.mode!=='create'||working||held||room!==null||h!==null||!nativePhase('idle'))return false;
+    if(!selecting()||choiceCopy.mode!=='create'||working||held||room!==null||h!==null||!nativePhase('idle'))return false;
     working=true;
     try{
       native.run('install',()=>{
@@ -706,30 +735,33 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         },null);
         if(!swap(installing,live))throw Error('Private Dawn live stamp not positively written');
       });
-      if(!matches(live,'idle'))throw Error('Private Dawn fresh commit unconfirmed');
+      if(!selecting()||!matches(live,'idle'))throw Error('Private Dawn fresh commit unconfirmed');
       h=live;
       if(!finishMount(opt.mount))throw Error('Private Dawn physical incumbent postcommit mount unconfirmed');
       return true;
     }catch{held=true;return false;}finally{working=false;}
   }
   function resume(opt:ResumeOptions){
-    if(choiceCopy.mode!=='reopen'||working||held||!nativePhase('idle')||room!==null||h!==null)return false;
-    const saved=coldProof(raw,physical);
+    if(!selecting()||choiceCopy.mode!=='reopen'||working||held||!nativePhase('idle')||room!==null||h!==null)return false;
+    const saved=originatingColdProof(raw,physical);
     if(!saved)return false;
     const {h:before,cut}=saved;
     h=before;working=true;
     try {
       room=buildRoom();
-      if(coldProof(raw,physical)?.cut.image!==cut.image)throw Error('Private Dawn cold Room construction changed source');
+      if(originatingColdProof(raw,physical)?.cut.image!==cut.image)
+        throw Error('Private Dawn cold Room construction changed source');
       native.run('resume',()=>{
         coldAttempted=true;
-        if(coldProof(raw,physical)?.cut.image!==cut.image)throw Error('Private Dawn cold source changed inside root');
+        if(originatingColdProof(raw,physical)?.cut.image!==cut.image)
+          throw Error('Private Dawn cold source changed inside root');
         const ok=scope('resume','active',before,r=>opt.terrain(r)&&opt.incumbent(r)&&opt.player(r)&&
           readDawnTwoWaterlinesRoot(r,'resume',world,raw)!==null,cut.sections,null,undefined,cut.frame);
         if(!ok||world.frame!==cut.frame||room?.state.meta.tick!==cut.tick||room.members.size!==1||world.playerCount!==1||
            readImage(raw,postal,bookmark)!==cut.image||!swap(before,live))throw Error('Private Dawn exact cold cut restore unconfirmed');
       });
-      if(!matches(live,'idle')||readImage(raw,postal,bookmark)!==cut.image)throw Error('Private Dawn cold commit did not retain exact verified rows');
+      if(!selecting()||!matches(live,'idle')||readImage(raw,postal,bookmark)!==cut.image)
+        throw Error('Private Dawn cold commit did not retain exact verified rows');
       installed=cut.sections;h=live;
       if(!finishMount(opt.mount))throw Error('Private Dawn cold incumbent postcommit mount unconfirmed');
       return true;
@@ -976,8 +1008,20 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     }catch{held=true;return false;}finally{working=false;}
   }
   return Object.freeze({file,db,raw,world,room:()=>room,install,resume,admit,runTurn,readTurn,capture,terminalConfirmed,retainedTurn:()=>retained,
-    closeTerminal(){if(!terminalConfirmed())return false;try{native.close();closed=true;return true;}catch{held=true;return false;}},
-    releaseUntouchedCold(){if(choiceCopy.mode!=='reopen'||working||closed||coldAttempted||!nativePhase('idle')||!coldProof(raw,physical))return false;
+    closeTerminal(){if(operator!==null||!terminalConfirmed())return false;try{native.close();closed=true;return true;}catch{held=true;return false;}},
+    closeOperatorTerminal():DawnBookmarkOperatorTerminalReceipt|null{
+      if(operator===null||!completedDawnBookmarkOperatorConstruction(operator)||!bookmark||!terminalConfirmed())return null;
+      const proof=coldProof(raw,physical);
+      if(!proof||proof.cut.image!==terminalImage||!h||!same(h,proof.h)||!nativePhase('idle'))return null;
+      const receipt=parseDawnBookmarkOperatorTerminalReceipt({format:id.format,edition:id.edition,
+        worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,installation:id.installation,physicalDigest:receiptPhysical(physical),
+        terminalChecksum:proof.h.checksum,frame:proof.h.frame,tick:proof.h.tick});
+      if(!receipt)return null;
+      try{native.close();closed=true;return receipt;}catch{held=true;return null;}
+    },
+    holdOperatorSelection(){if(operator!==null)held=true;},
+    releaseUntouchedCold(){if(operator!==null||choiceCopy.mode!=='reopen'||working||closed||coldAttempted||
+         !nativePhase('idle')||!coldProof(raw,physical))return false;
       try{native.close();closed=true;return true;}catch{held=true;return false;}},
   });
 }

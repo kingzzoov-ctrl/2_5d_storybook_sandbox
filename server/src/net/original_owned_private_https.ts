@@ -22,7 +22,25 @@ export type OriginalHttpsApp=Readonly<{
 type AccountPaths=Parameters<typeof configureLocalAccountHttp>[0];
 export type OriginalPrivateHttpsChoice=Readonly<{
   bindAddress:string;port:number;certificate:Uint8Array;privateKey:Uint8Array;accountPaths:AccountPaths;
+  accountMode?:'existing-only';clockMode?:'manual';
 }>;
+const selectionLeaseBrand:unique symbol=Symbol('owned original HTTPS exact selection lease');
+export type OriginalHttpsSelectionLease=Readonly<{[selectionLeaseBrand]:true}>;
+export type OriginalHttpsSelectionAuthority=Readonly<{
+  claim(physical:TLSSocket):OriginalHttpsSelectionLease|null;
+  hasObservedUpgradeClose(physical:TLSSocket):boolean;
+}>;
+const originalSelectionLeases=new WeakMap<OriginalHttpsSelectionLease,Readonly<{
+  controller:LocalAccountHttpController;physical:TLSSocket;current():boolean;
+}>>();
+/** A carrier freeze is only local exclusivity on this exact native upgrade C.
+ * A consumer must independently prove its RFC-accepted peer, current original
+ * account session, selected owner grant and explicit app consent. */
+export function ownsCurrentOriginalHttpsSelectionLease(lease:OriginalHttpsSelectionLease,
+    controller:LocalAccountHttpController,physical:TLSSocket):boolean{
+  const saved=originalSelectionLeases.get(lease);
+  return !!saved&&saved.controller===controller&&saved.physical===physical&&saved.current();
+}
 type State='prepared'|'starting'|'listening'|'closing'|'closed'|'held';
 const exactPath=(v:unknown):v is string=>typeof v==='string'&&
   /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+){0,6}$/.exec(v)?.[0]===v&&
@@ -39,8 +57,12 @@ const one=(r:IncomingMessage,h:string)=>{
 };
 
 export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accounts:LocalAccountAuthenticator,
-    routes:OriginalHttpsRoutes,chooseApp:(actualController:LocalAccountHttpController)=>OriginalHttpsApp){
-  const {bindAddress,port,certificate,privateKey}=input;
+    routes:OriginalHttpsRoutes,chooseApp:(actualController:LocalAccountHttpController,
+      selection?:OriginalHttpsSelectionAuthority)=>OriginalHttpsApp){
+  const {bindAddress,port,certificate,privateKey,accountMode,clockMode}=input;
+  if((accountMode!==undefined&&accountMode!=='existing-only')||(clockMode!==undefined&&clockMode!=='manual'))
+    throw Error('Unknown explicit private account mode or clock mode');
+  const existingOnly=accountMode==='existing-only',manualClock=clockMode==='manual';
   if(!ordinaryPrivateBind(bindAddress)||!Number.isInteger(port)||port<1||port>65535||
      !(certificate instanceof Uint8Array)||certificate.byteLength<1||certificate.byteLength>1024*1024||
      !(privateKey instanceof Uint8Array)||privateKey.byteLength<1||privateKey.byteLength>65536)
@@ -56,27 +78,51 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
   server.maxConnections=160;
   // Take the complete static route selection before a native game
   // allocator/install callback can claim the configured file.
-  const post=new Set<string>([accountPaths.registerPath,accountPaths.loginPath,accountPaths.logoutPath]);
+  const reservedAccountPaths=[accountPaths.registerPath,accountPaths.loginPath,accountPaths.logoutPath];
+  const post=new Set<string>(existingOnly?[accountPaths.loginPath,accountPaths.logoutPath]:reservedAccountPaths);
   if(!Array.isArray(routes.pagePaths)||routes.pagePaths.length<1||routes.pagePaths.length>5)
     throw Error('Explicit native page paths required');
   const upgradePath=routes.upgradePath,pages=new Set(routes.pagePaths);
-  const used=[...post,upgradePath,...routes.pagePaths];
+  // A disabled registration route remains reserved against a page or parser.
+  const used=[...reservedAccountPaths,upgradePath,...routes.pagePaths];
   if(used.some(p=>!exactPath(p))||new Set(used).size!==used.length)
     throw Error('Overlapping, unknown or legacy entry path');
+  let state:State='prepared',nativeClosed=false,terminalHeld=false,listenerRequested=false;
+  let timer:ReturnType<typeof setInterval>|null=null;
+  let ownedStart:(ok:boolean)=>void=()=>{};
+  const known=new Set<TLSSocket>(),passedUpgrade=new Set<TLSSocket>(),closedUpgrade=new WeakSet<TLSSocket>();
+  type HttpTurn={req:IncomingMessage;res:ServerResponse;finished:boolean;settled:boolean;closed:boolean};
+  const httpTurns=new WeakMap<TLSSocket,HttpTurn>(),accountTurns=new Set<HttpTurn>();
+  let selectedLease:OriginalHttpsSelectionLease|null=null;
+  const selectedSocketCurrent=(c:TLSSocket)=>!terminalHeld&&state==='listening'&&server.listening&&
+    known.has(c)&&passedUpgrade.has(c)&&!httpTurns.has(c)&&isOriginalDirectTlsHttp1Socket(c);
+  const selectionAuthority:OriginalHttpsSelectionAuthority=Object.freeze({
+    claim(physical:TLSSocket){
+      // Same synchronous event-loop turn as the caller's actual native peer
+      // verification. A candidate HTTP upgrade alone is not RFC acceptance.
+      if(selectedLease!==null||accountTurns.size!==0||!selectedSocketCurrent(physical))return null;
+      const lease=Object.freeze({[selectionLeaseBrand]:true as const});
+      selectedLease=lease; // irreversible for this listener; logout stays real
+      originalSelectionLeases.set(lease,Object.freeze({controller,physical,
+        current:()=>selectedLease===lease&&accountTurns.size===0&&selectedSocketCurrent(physical)}));
+      return lease;
+    },
+    hasObservedUpgradeClose(physical:TLSSocket){
+      return closedUpgrade.has(physical)&&physical.destroyed&&!known.has(physical)&&!passedUpgrade.has(physical);
+    },
+  });
   // One actual game app per service. Do not inject identities or cohost
   // another gameplay world with unknown original process-global hooks.
-  const app=chooseApp(controller);
+  const app=existingOnly&&manualClock?chooseApp(controller,selectionAuthority):chooseApp(controller);
   if(!app||typeof app.handlePage!=='function'||typeof app.handleUpgrade!=='function'||
      typeof app.advanceNativeFrame!=='function'||typeof app.stop!=='function'||
      typeof app.provePhysicalDrain!=='function')throw Error('Explicit native consumer required');
   const cfg=Object.freeze({...app});
-  let state:State='prepared',nativeClosed=false,terminalHeld=false,listenerRequested=false;
-  let timer:ReturnType<typeof setInterval>|null=null;
-  let ownedStart:(ok:boolean)=>void=()=>{};
-  const known=new Set<TLSSocket>(),passedUpgrade=new Set<TLSSocket>();
-  type HttpTurn={req:IncomingMessage;res:ServerResponse;finished:boolean;settled:boolean};
-  const httpTurns=new WeakMap<TLSSocket,HttpTurn>();
   function retireHttpTurn(c:TLSSocket,turn:HttpTurn){
+    // Native C close ends physical use, not the awaited account handler.
+    // Keep its separate busy record until both settle. A finished response
+    // also permits retirement while a keep-alive C remains open.
+    if(turn.settled&&(turn.finished||turn.closed))accountTurns.delete(turn);
     if(httpTurns.get(c)!==turn||!turn.finished||!turn.settled)return;
     if(turn.req.socket!==c||turn.res.req!==turn.req||!turn.res.writableFinished||c.destroyed||passedUpgrade.has(c)){
       c.destroy();return;
@@ -112,7 +158,13 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
   server.prependListener('secureConnection',(c:TLSSocket)=>{
     if(state!=='listening'||!isOriginalDirectTlsHttp1Socket(c)){c.destroy();return;}
     known.add(c);
-    c.once('close',()=>{known.delete(c);passedUpgrade.delete(c);httpTurns.delete(c);});
+    c.once('close',()=>{
+      known.delete(c);
+      if(passedUpgrade.delete(c)&&existingOnly&&manualClock)closedUpgrade.add(c);
+      const turn=httpTurns.get(c);
+      httpTurns.delete(c);
+      if(turn){turn.closed=true;retireHttpTurn(c,turn);}
+    });
   });
   server.on('request',(req,res)=>{
     const c=req.socket,path=req.url;
@@ -123,7 +175,7 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
     // Even a genuine C cannot be promoted from an unsettled HTTP turn into
     // WebSocket. Node removes the HTTP parser at upgrade without awaiting
     // this application's asynchronous POST or its pending response.
-    const turn:HttpTurn={req,res,finished:false,settled:false};
+    const turn:HttpTurn={req,res,finished:false,settled:false,closed:false};
     httpTurns.set(c,turn);
     res.once('finish',()=>{turn.finished=res.writableFinished;retireHttpTurn(c,turn);});
     res.once('close',()=>{
@@ -131,6 +183,11 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
     });
     const finish=()=>{turn.settled=true;retireHttpTurn(c,turn);};
     if(post.has(path)){
+      if(selectedLease!==null&&path===accountPaths.loginPath){
+        try{end(res,409);}catch{c.destroy();}finally{finish();}
+        return;
+      }
+      if(existingOnly&&manualClock)accountTurns.add(turn);
       void controller.handleAccountPost(req,res).then(
         handled=>{try{if(!handled&&current(req,c))end(res,403);}catch{c.destroy();}finally{finish();}},
         ()=>{try{if(current(req,c))end(res,503);}catch{c.destroy();}finally{finish();}},
@@ -174,7 +231,7 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
         if(state!=='starting'||!server.listening||!address||typeof address==='string'||
            address.port!==port||address.address!==bindAddress){resetState(true);return;}
         state='listening';
-        timer=setInterval(()=>{
+        if(!manualClock)timer=setInterval(()=>{
           if(state!=='listening'||!server.listening)return;
           // Exactly one original step per interval; no unverified catch-up.
           try{cfg.advanceNativeFrame();}catch{resetState(true);}
@@ -187,7 +244,7 @@ export function prepareOwnedOriginalHttps(input:OriginalPrivateHttpsChoice,accou
   function drainStatus():'not-started'|'pending'|'unknown'|'physical-only'{
     if(terminalHeld)return 'unknown';
     if(!listenerRequested)return 'not-started';
-    if(!nativeClosed||state!=='closed'||known.size!==0||passedUpgrade.size!==0)return 'pending';
+    if(!nativeClosed||state!=='closed'||known.size!==0||passedUpgrade.size!==0||accountTurns.size!==0)return 'pending';
     try{return cfg.provePhysicalDrain()!==null?'physical-only':'unknown';}
     catch{return 'unknown';}
   }

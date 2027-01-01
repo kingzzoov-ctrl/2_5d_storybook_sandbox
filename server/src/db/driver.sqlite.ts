@@ -2830,9 +2830,15 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
   const {consumeDawnTwoWaterlinesDriverSelection,DAWN_TWO_WATERLINES_POSTAL_FORMAT,DAWN_TWO_WATERLINES_BOOKMARK_FORMAT}=
     await import('./r2_original_dawn_two_waterlines_private_file.ts');
   if(!consumeDawnTwoWaterlinesDriverSelection(selection,input))throw Error('Private Dawn requires its own verified one-use file construction');
-  const {path:file,mode,owner,installation,format,readSelectedTerminal}=input;
+  const {path:file,mode,owner,installation,format,readSelectedTerminal,operator}=input;
   const bookmark=format===DAWN_TWO_WATERLINES_BOOKMARK_FORMAT,postal=bookmark||format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
-  if(!postal&&format!=='two-waterlines-v1')throw Error('Private Dawn exact file format required');
+  if(!postal&&format!=='two-waterlines-v1'||operator!==undefined&&!bookmark)
+    throw Error('Private Dawn exact file format required');
+  const operatorProof=operator===undefined?null:await import('../net/r2_dawn_bookmark_operator_selection.ts');
+  const selecting=()=>operator===undefined||operatorProof?.currentDawnBookmarkOperatorConstruction(operator)===true;
+  const noteOperatorTouch=()=>operator===undefined||operatorProof?.noteDawnBookmarkOperatorNativeTouch(operator)===true;
+  const possiblyTouched=()=>operator!==undefined&&operatorProof?.didDawnBookmarkOperatorPossiblyTouch(operator)===true;
+  if(!selecting())throw Error('Private Dawn actual operator control changed during native preflight');
   const source=readOriginalDawnTwoWaterlinesOwner(owner);
   const uuid=(x:unknown):x is string=>typeof x==='string'&&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(x)?.[0]===x;
@@ -2858,9 +2864,32 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
   };
   const ownerCurrent=()=>readOriginalDawnTwoWaterlinesOwner(owner)===source;
   const clean=()=>['-wal','-shm','-journal'].every(s=>lstatSync(file+s,{throwIfNoEntry:false})===undefined);
-  if (!sameParent()||!ownerCurrent()||!clean()) throw Error('Private Dawn physical save parent is not currently verified');
-  if (mode==='create') closeSync(openSync(file,'wx',0o600));
+  if (!sameParent()||!ownerCurrent()||!clean()||!selecting()) throw Error('Private Dawn physical save parent is not currently verified');
+  let native:NodeSqliteDb|null=null;
+  // On an uncertain operator acquisition this lexical lease retains the
+  // native handle, if one exists. No reconnect may claim its physical key.
+  const lease=Object.freeze({retainedNative:()=>native});
+  const keyFor=(device:bigint,inode:bigint)=>JSON.stringify([String(device),String(inode)]);
+  let createdKey:string|null=null;
+  if(mode==='create'){
+    if(operator===undefined)closeSync(openSync(file,'wx',0o600));
+    else{
+      if(!sameParent()||!ownerCurrent()||!clean()||!noteOperatorTouch())
+        throw Error('Private Dawn actual operator lost before exclusive file creation');
+      const fd=openSync(file,'wx',0o600);
+      try{
+        const created=fstatSync(fd,{bigint:true});
+        if(!created.isFile()||created.ino===0n)throw Error('Private Dawn exclusive created physical inode not proved');
+        createdKey=keyFor(created.dev,created.ino);
+        if(privateOriginalDawnTwoWaterlinesOpenFiles.has(createdKey))throw Error('Private Dawn physical lease already claimed');
+        privateOriginalDawnTwoWaterlinesOpenFiles.set(createdKey,lease);
+      }finally{closeSync(fd);}
+    }
+  }
   const first=lstatSync(file,{bigint:true});
+  const key=keyFor(first.dev,first.ino);
+  if(createdKey!==null&&(createdKey!==key||privateOriginalDawnTwoWaterlinesOpenFiles.get(key)!==lease))
+    throw Error('Private Dawn created physical selection changed');
   const physical=Object.freeze({device:String(first.dev),inode:String(first.ino)});
   const samePath=()=>{
     try {
@@ -2869,7 +2898,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
         f.uid===uid&&(f.mode&0o077n)===0n&&realpathSync(file)===file;
     } catch { return false; }
   };
-  if (!samePath()||!clean()||(mode==='create'?first.size!==0n:first.size===0n))
+  if (!selecting()||!samePath()||!clean()||(mode==='create'?first.size!==0n:first.size===0n))
     throw Error('Private Dawn physical file is not distinct and clean');
   const uri=(access:'ro'|'rw')=>{const u=pathToFileURL(file);u.searchParams.set('mode',access);return u.href;};
   const marker=bookmark?R2_ORIGINAL_DAWN_BOOKMARK_FILE_MARKER:
@@ -2884,7 +2913,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
       raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
   };
   function terminal(raw:SqlConnection) {
-    if (!ownerCurrent()||!mainOnly(raw)||originalOrdinaryPlayTagSeen(raw)||
+    if (!selecting()||!ownerCurrent()||!mainOnly(raw)||originalOrdinaryPlayTagSeen(raw)||
         raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete') return false;
     const foreign=[V1_SWORD_SAVE_MARKER,originalOwn711FileMarker,...R2_PRIVATE_REGIONAL_MARKERS.filter(n=>
       n!==marker&&n!==regional&&n!==journal&&n!==incumbent&&
@@ -2907,9 +2936,10 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
       h.edition,h.installation,h.owner_id,h.room_id,h.world_save,h.save_epoch,h.binding_digest,h.map_version,h.visit,
       h.device,h.inode,h.boot,h.frame,h.tick,h.capsule,...(postal?[format]:[]),
     ])).digest('hex');
-    return h.checksum===hash&&readSelectedTerminal(raw,physical)===true&&ownerCurrent()&&mainOnly(raw);
+    return h.checksum===hash&&readSelectedTerminal(raw,physical)===true&&ownerCurrent()&&mainOnly(raw)&&selecting();
   }
   if (mode==='reopen') {
+    if(!selecting()||!samePath()||!ownerCurrent())throw Error('Private Dawn operator cold header request is stale');
     const fd=openSync(file,'r');
     try {
       const nativeFile=fstatSync(fd,{bigint:true}),header=Buffer.alloc(20);
@@ -2917,6 +2947,7 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
           readSync(fd,header,0,20,0)!==20||!header.subarray(0,16).equals(Buffer.from('SQLite format 3\0','ascii'))||
           header[18]!==1||header[19]!==1||!clean()||!samePath()) throw Error('Private Dawn requires a verified rollback SQLite header');
     } finally { closeSync(fd); }
+    if(!selecting()||!samePath()||!ownerCurrent())throw Error('Private Dawn operator cold proof request is stale');
     const reader=new engine.DatabaseSync(uri('ro'),{readOnly:true,allowExtension:false});
     try {
       const raw=selfOpenedNodeSqliteConnection(reader);
@@ -2925,11 +2956,11 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
         throw Error('Private Dawn durable terminal is not verified');
     } finally { reader.close(); }
   }
-  if (!samePath()||!clean()||!ownerCurrent()) throw Error('Private Dawn ownership changed during native preflight');
-  const lease=Object.freeze({}),key=JSON.stringify([physical.device,physical.inode]);
-  if (privateOriginalDawnTwoWaterlinesOpenFiles.has(key)) throw Error('Private Dawn file is already claimed');
-  privateOriginalDawnTwoWaterlinesOpenFiles.set(key,lease);
-  let native:NodeSqliteDb|null=null;
+  if (!samePath()||!clean()||!ownerCurrent()||!selecting()) throw Error('Private Dawn ownership changed during native preflight');
+  if(createdKey===null){
+    if(privateOriginalDawnTwoWaterlinesOpenFiles.has(key))throw Error('Private Dawn file is already claimed');
+    privateOriginalDawnTwoWaterlinesOpenFiles.set(key,lease);
+  }
   type DawnNativeUse='install'|'turn'|'capture'|'resume'|'admit';
   let phase:DawnNativeUse|null=null,journalCas:string|null=null,turnCasUsed=false,transact=false;
   const close=()=>{
@@ -2940,18 +2971,23 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
     privateOriginalDawnTwoWaterlinesOpenFiles.delete(key);
   };
   try {
+    if(!samePath()||!clean()||!ownerCurrent()||!noteOperatorTouch())
+      throw Error('Private Dawn actual operator lost before writable open');
     native=new engine.DatabaseSync(uri('rw'),{allowExtension:false});
+    if(!selecting()||!samePath()||!ownerCurrent())throw Error('Private Dawn writable acquisition not positively confirmed');
     const raw=selfOpenedNodeSqliteConnection(native,originalDawnTwoWaterlinesNativePhaseMode);
     const gate=originalDawnTwoWaterlinesNativePhaseControls.get(raw);
     if (!gate||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false||
         Object.getPrototypeOf(native)!==auth.prototype) throw Error('Private Dawn actual self-opened adapter unavailable');
     gate.ownPath=samePath;
     Object.freeze(raw);
-    if (raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive'||
+    if (!selecting()||raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive'||
         !(mode==='reopen'?terminal(raw):mainOnly(raw)&&
           raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])===undefined&&
           raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete')) throw Error('Private Dawn file changed before writable gate');
+    if(!selecting())throw Error('Private Dawn actual operator lost before configuring native writer');
     raw.exec('PRAGMA foreign_keys = ON; PRAGMA main.synchronous = FULL; PRAGMA temp_store = MEMORY');
+    if(!selecting())throw Error('Private Dawn native writer configuration unconfirmed for this operator');
     const c=auth.constants;
     const readPragmas=new Set([...originalOwn711TerminalPragmas,'query_only','trusted_schema']);
     const installTables=new Set([
@@ -3026,17 +3062,19 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
     };
     privateOriginalDawnTwoWaterlinesNativeRoots.add(raw);
     const db=new SqliteDb(raw);
-    if (!current(false)) throw Error('Private Dawn selected owner/file/native identity cannot be re-observed');
+    if (!current(false)||!selecting()) throw Error('Private Dawn selected owner/file/native identity cannot be re-observed');
     const run=<T,>(next:DawnNativeUse,work:()=>T):T=>{
-      if (phase!==null||!current(false)) throw Error('Private Dawn has no idle selected SQL root');
+      const construction=next==='install'||next==='resume';
+      const allowed=()=>!construction||selecting();
+      if (phase!==null||!current(false)||!allowed()) throw Error('Private Dawn has no idle selected SQL root');
       phase=next;transact=true;
       try {
         return raw.transaction(()=>{
-          if (!current(true)||next==='resume'&&!terminal(raw)) throw Error('Private Dawn active file/terminal check failed');
+          if (!current(true)||!allowed()||next==='resume'&&!terminal(raw)) throw Error('Private Dawn active file/terminal check failed');
           const result=work();
           if ((typeof result==='object'&&result!==null||typeof result==='function')&&'then' in (result as object))
             throw Error('Private Dawn refuses async work inside an active root');
-          if (!current(true)) throw Error('Private Dawn selected root changed before commit');
+          if (!current(true)||!allowed()) throw Error('Private Dawn selected root changed before commit');
           return result;
         });
       } finally { journalCas=null;turnCasUsed=false;transact=false;phase=null; }
@@ -3057,8 +3095,12 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
       bookmark&&hasDawnBookmarkExactJournalCas(expect,next,actualAction)&&casBody(DAWN_BOOKMARK_TABLE,expect,next);
     return Object.freeze({raw,db,physical,current,run,casJournal,casPostal,casBookmark,close});
   } catch (e) {
-    if (native===null) { if (privateOriginalDawnTwoWaterlinesOpenFiles.get(key)===lease) privateOriginalDawnTwoWaterlinesOpenFiles.delete(key); }
-    else try { close(); } catch { /* Native uncertainty keeps the physical lease. */ }
+    if(!possiblyTouched()){
+      if (native===null) { if (privateOriginalDawnTwoWaterlinesOpenFiles.get(key)===lease) privateOriginalDawnTwoWaterlinesOpenFiles.delete(key); }
+      else try { close(); } catch { /* Native uncertainty keeps the physical lease. */ }
+    }
+    // An unconfirmed operator acquisition never releases this actual lease
+    // or reports that the database was never touched.
     throw e;
   }
 }
