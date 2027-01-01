@@ -73,6 +73,8 @@
 
 ## END-07
 
+**01-01 13:13:21（UTC+8）｜[#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334) `aced647c` 晨曦原邮班源码静态复核：** 实际10源目标（3 新生产文件、7 替换）及 README；五原应用根390/576，联合原两个明确实际 CLI 静态根394/576；新增独立纯域邮账、真实原生站方证明与同档本人邮账 owner 三文件均静态可达，无旧可达丢失。不可达182＝43登记＋139未登记，直接零引用46（38有测试引用、8无）；ORPHAN42/CROSS41 未改，四缺项仍为两炼金纯域、#711 composer、晨曦独立phone。623实际测试源码、CLI根与五原应用加载探针未改；严格缺口仍红，源码计数并非实际运行门禁或加载。新选版手机独立入口未打包/安装，普通R2仍0/9；未运行 CLI、门禁、测试、构建或启用。
+
 **01-01 12:00:12（UTC+8）｜[#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330) `cf15c8a4` 晨曦双水线源码静态复核：** 13源码目标（11新生产文件、原 Driver/Room 两文件）及 README；五原应用根387/573，联合原两个实际 CLI 静态根391/573；182不可达＝43在册＋139未列，直接零引用46（38有测试引用、8无），ORPHAN42/CROSS41。新增11生产文件中10静态可达，既有现任居民源及原战役手册2文件静态可达，无旧可达丢失；新增独立phone无直接生产/CLI或测试引用，未列4个（两炼金纯域、#711 composer、晨曦独立phone）。623测试源码含外组 WS-FND-943，文件清点非已执行；未改入口、CLI 根/加载探针、允许名单或门禁，严格缺口仍红，不称门禁、浏览器、正式区域或全项通过。
 
 **01-01 08:30（UTC+8）｜[#1318](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1318) `acb1f978` 已合｜实际基线 `0a2747b5`。** 用户 08:18 仅批准摘除 actor 三处共同过时登记、同步准确计数。双独立实际源码复审 `actor_registry_x_0101`、`wld_codec_x_0101`；378/561可达，183不可达＝43有效在册＋140未列；ORPHAN42/CROSS41，原 CLI 口径、探针、严格模式与测试原样。源码合入，未运行门禁或测试。
@@ -99,6 +101,8 @@
 另按直接导入口径，生产零引用且含顶层导出45个（38有测试引用、7无测试引用）；`ORPHAN_KNOWN` 字面43条中42有效，`CROSS_ANNOTATION` 字面42条中41有效，过期均仅同一 actor；未列3个仍为 [forge_collect_plan](../server/src/alchemy/forge_collect_plan.ts)、[discovery_offer](../server/src/alchemy/discovery_offer.ts)（真实测试消费）与 [#711 composer](../server/src/net/original_ordinary_own_711_composer.ts)（真实零引用导出），不可把前两项列进白名单。[云缆 phone](../client/src/r2_original_cloud_empty_kit_private_phone.ts)／[夜窑 phone](../client/src/r2_original_night_rack_shift_private_phone.ts) 是独立自挂载且无实际生产/CLI 相对导入的未列源（无顶层导出，不属于这45个）；[云缆 composer](../server/src/net/r2_original_cloud_empty_kit_private_composer.ts)／[夜窑 composer](../server/src/net/r2_original_night_rack_shift_private_composer.ts) 经各自 composition-read 的字面动态导入进入静态闭包，但原自选装配 API 仍没有外部装配者、监听或手机正式入口，不能据此宣称运行接入。当前 verify 源内计数自称仍为44/44，而两张表实际字面44/43；旧自称、actor 摘除与其他门禁变更均待单独裁定。本次两个扫描器、加载探针、白名单、严格判据、自校、测试均不改；622个测试源码 SHA 与前次逐源清点完全相同，未执行 CLI、门禁、测试、构建或运行。本快照并非 actor 摘除授权，也非欠账销项。
 
 ## END-08
+
+**01-01 13:13:21（UTC+8）｜[#1334](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1334) `aced647c` 晨曦原邮班静态目录图：** 全部真实新增 postal 源码接线落既有目录边，服务端82条（未登记17条）、客户端16条（未登记2条）、原17目录大环保持。#711 原选档排斥查询仅使新增私档标记的动态占位与真实实参相符；原许可及其他私档规则不扩。不改 MODULES、244允许名单或旧判据；未运行244/门禁、未称 END-08 解决。
 
 **01-01 12:00:12（UTC+8）｜[#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330) `cf15c8a4` 晨曦双水线静态目录图：** 实源服务端82条（未登记17）及客户端16条（未登记2）均保持，原17目录大环仍在。仅新选版 NPC 原人观察经实际 scoped RootView 内当前本人 Room 成员钉后失效，移除候选中的 NPC→net 值回引；未新增实际目录边。不改 MODULES、244允许表、其他组认领及现有判据；未运行244或门禁，不称 END-08 解决。
 
