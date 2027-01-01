@@ -84,6 +84,8 @@
 
 ## R2-INT-02
 
+> 执行中：`nightarchive_entry_x_0101` / `growth_entry_x_0101`｜各自独立新选档、唯一真写者、本人入口、手机及原号冷续；总装串行共享接线｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+
 > 本批已交件并合入、待验：archive_native_x_0101｜回页同档 File [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原生 V5/V6、两真人五岗/章账冷续 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐同档原地形、工料/真箱槽/冷续 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`（16:35:22（UTC+8））。彼此独立唯一写者，不互借权限，[实际六路](R2-TASK-BOARD.md#当前六路认领)；本批认领释放，三地均未运行。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_coldfile_x_0101`。@5 同选物理档唯一原生 CAS、三房独立原帧及真实终存冷续；不迁旧档。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
@@ -317,6 +319,8 @@
 
 ## R2-INT-04
 
+> 执行中：`nightarchive_entry_x_0101` / `growth_entry_x_0101`｜各自独立新选档、唯一真写者、本人入口、手机及原号冷续；总装串行共享接线｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+
 > 本批已交件并合入、待验：archive_entry_x_0101｜回页独立既有账号入口 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_entry_x_0101｜绯樱本人私有入口 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_entry_x_0101｜糖汐本人私有入口 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。独立真实控制与游戏 C/H、既有账号不置权；[实际六路](R2-TASK-BOARD.md#当前六路认领)，本批认领释放，未运行。
 
 > 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_app_x_0101`、`creek_phone_x_0101`。既有账号本人显式私有 @5 选择、独立控制及产物源码，不取凭证、不注册/置权。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
@@ -394,6 +398,8 @@
 **独审要点（未执行）**：双向各一次真实落脚；等待中换席、撤权或目标被占不误提交；区分写前失败、已知回滚、提交未知和提交后待落身；重复请求和迟到的源保存都不产生第二个活席或第二次写入。进程重建不算原身原样归还。
 
 ## R2-INT-05
+
+> 执行中：`nightarchive_entry_x_0101` / `growth_entry_x_0101`｜各自独立新选档、唯一真写者、本人入口、手机及原号冷续；总装串行共享接线｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
 
 > 本批已交件并合入、待验：archive_entry_x_0101｜本人原案/继电签回 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_entry_x_0101｜原站脚、实际等待、一次性班签与原号回查 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_entry_x_0101｜原工料/炉/箱托、本地签收及原号回查 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。各自独立手机/source 回执；[实际六路](R2-TASK-BOARD.md#当前六路认领)，本批认领释放，未运行或开放普通入口。
 
