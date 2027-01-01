@@ -3878,3 +3878,11 @@ CR-30 起指纹按整字段投影,`FINGERPRINT_EXCLUDED` 只剔 `note`,所以 `r
 ### 5. 关联
 
 - 提交 `6cb8b91` · `tests/WS-FND-540` ~ `546` · `shared/constants/items.ts`(文件头币的说明)· `server/src/net/actions/buy_item.ts`
+
+## [CR-35] 2027-01-01 总装 · END-13 异步用例汇总
+
+- **文件与符号**　[测试框架](../shared/testing/harness.ts)的 `test` 接收同步或异步回调，保留同步返回。新增 `reportAsync(moduleName: string): Promise<number>`，原 `report` 仍同步返回失败数。
+- **原因**　异步断言抛错时，旧汇总可能已经把该用例记为成功。背景见[原提案 CR-HARNESS-1](HARNESS-ASYNC-CR-DRAFT.md)。
+- **影响面**　只动测试。直接把异步回调交给 `test` 的脚本须等待 `reportAsync`。手动串行等待的 [WS-06](../tests/WS-06.test.ts) 继续保留原调度，禁止改为并发。游戏、存档、协议和发布流程不变。
+- **处理**　登记顺序决定输出顺序。未落定的用例在旧同步报告里按失败显示。异步报告等待所有已登记的回调，包括执行中登记的后续用例，再沿用同一汇总格式和退出码。检查要求见 [END-13](END-EXECUTION.md#end-13)。
+- **Lead 裁决**　按[01-01 已批准范围](R2-TASK-BOARD.md#裁决记录01-01)采用原提案 B，限定在 `shared/testing` 和必要的调用方、回归判据。合并前由非作者复审。回退时同步回退依赖新导出的套件，不能只回退框架。
