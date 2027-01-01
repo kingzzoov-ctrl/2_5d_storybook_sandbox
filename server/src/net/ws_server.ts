@@ -123,7 +123,13 @@ import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.
 import { ORIGINAL_TOWN_OWN_STORAGE,readOriginalTownOwnStorageRequest,readOriginalTownOwnStorageReply } from '../../../shared/types/r2_original_town_own_storage.ts';
 import { originalTownStorageWelcomeOf,originalTownStorageVerifiedActorOf,provesOriginalTownStorageInventory,
   takeOriginalTownStorageInventory } from './original_town_storage_transport.ts';
-import { decodeTerrainFrames, encodeTerrainFrames, terrainChunkKey } from '../../../shared/net/terrain.ts';
+import { CHUNK_TILES_BYTES, decodeTerrainFrames, encodeTerrainFrame, encodeTerrainFrames, terrainChunkKey, type TerrainChunkInput } from '../../../shared/net/terrain.ts';
+import {
+  ORDINARY_TERRAIN_GENERATION, ORDINARY_TERRAIN_MAX_CHUNKS_PER_FRAME,
+  encodeOrdinaryTerrainFrame, makeOrdinaryTerrainManifest, ordinaryTerrainHasChunk,
+  type OrdinaryTerrainComplete, type OrdinaryTerrainManifest, type OrdinaryTerrainUnavailable,
+} from '../../../shared/net/terrain_generation.ts';
+import { readNativeOrdinaryTerrainGeneration, type NativeOrdinaryTerrainGeneration } from './native_world_port.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
 
@@ -655,6 +661,32 @@ export type WsConn = {
    *   插队后有不满的帧,帧数可以比这多,也只是多排几轮。
    */
   terrainPending: Uint8Array[];
+};
+
+type WsOrdinaryTerrainStream = {
+  manifest: OrdinaryTerrainManifest;
+  known: Map<string, { identity: object; version: number }>;
+  owed: Map<string, TerrainChunkInput>;
+  urgent: Map<string, TerrainChunkInput>;
+  coverage: Set<string>;
+  complete: boolean;
+};
+type WsOrdinaryTerrainSeat = {
+  userId: string;
+  seatUse: symbol;
+  negotiated: boolean;
+  seq: number;
+  stream: number;
+  ready: WsOrdinaryTerrainStream | null;
+  retiredGeneration: string | null;
+  retirementPending: OrdinaryTerrainUnavailable['reason'] | null;
+  unavailable: boolean;
+  rootCurrent: (() => boolean) | null;
+  legacyRawRoot: boolean;
+};
+type ScopedLegacyTerrain = {
+  current: () => boolean;
+  delta: (known: Record<string, number>) => { frames: Uint8Array[]; versions: Record<string, number> } | null;
 };
 
 /**
@@ -1254,6 +1286,7 @@ export interface HelloFrame {
   protocolVersion?: number;
   contentClaim?: unknown;
   originalValleyCrabView?:unknown;
+  ordinaryTerrainGeneration?: typeof ORDINARY_TERRAIN_GENERATION;
   passwordHash?: string;
   asGuest?: boolean;
   /** 账号会话令牌(G106)。只在装了 `accounts` 时核对。 */
@@ -1441,6 +1474,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
   const currentSeatByUser = new Map<string, WsConn>();
   const rawSeatUses = new WeakMap<WsConn, symbol>();
+  const ordinaryTerrainSeats = new WeakMap<WsConn, WsOrdinaryTerrainSeat>();
   // A real accepted legacy unsigned join only. This is a diagnostic
   // display selector, never an admission, #513 credential or write grant.
   const ordinaryUnsignedBagDisplays=new WeakMap<WsConn,symbol>();
@@ -1486,11 +1520,13 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * ⚠️ 「返回 false」**不是丢帧**:Node 的 `write` 返回 false 只是"队列满了",
    *   字节**已经交给** socket ⇒ 计数文案必须说清(否则下一个人会以为帧丢了,
    *   去补一条重发逻辑 —— 那才是把差量协议改坏)。 */
-  const write = (c: WsConn, bytes: Uint8Array): boolean => {
+  const write = (c: WsConn, bytes: Uint8Array, handoff?: { accepted: boolean }): boolean => {
     if (c.closed || c.socket.destroyed) return false;
     let writable: boolean;
     try {
       writable = c.socket.write(bytes);
+      // V2 terrain counts socket handoff, not the boolean backpressure signal.
+      if (handoff !== undefined) handoff.accepted = true;
     } catch (e) {
       /* ★ WS-FND-134(P2):修前这里是 `catch { c.closed = true }` ——
          下行写失败**一点痕迹都没有**:报文丢了、连接被标记关闭,
@@ -1566,6 +1602,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   const revokeSubscription = (c: WsConn): void => {
     if (!c.inRoom) return;
     c.inRoom = false;
+    ordinaryTerrainSeats.delete(c);
     seatsRevoked += 1;
     log('conn', '连接不再拥有当前席位，移出广播集'
       + `${c.userId === null ? '' : `,userId=${c.userId}`}`);
@@ -1580,6 +1617,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     currentSeatByUser.delete(userId);
     rawSeatUses.delete(c);
     ordinaryUnsignedBagDisplays.delete(c);
+    ordinaryTerrainSeats.delete(c);
     c.inRoom = false;
     try {
       if (consented) {
@@ -1643,10 +1681,10 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     if (payload.byteLength === 0 || activeSeatUserId(c) === null) return false;
     return write(c, encodeFrame(OP_BINARY, payload));
   };
-  const writeJsonFrame = (c: WsConn, obj: unknown): boolean => {
+  const writeJsonFrame = (c: WsConn, obj: unknown, handoff?: { accepted: boolean }): boolean => {
     /* 下行文本发裸 JSON，不加 tag（契约 §12.1）。 */
     const b = new TextEncoder().encode(JSON.stringify(obj));
-    return write(c, encodeFrame(OP_TEXT, b));
+    return write(c, encodeFrame(OP_TEXT, b), handoff);
   };
   const sendJson = (c: WsConn, obj: unknown): boolean => {
     /* 尚无绑定的首握拒因照发；已绑定过的线只给当前席位发应用回执。 */
@@ -1673,24 +1711,85 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * @param maxFrames 本轮最多发几帧(0 = 只入队不发 —— 目前没有调用方这么用)
    * @returns 实际写出去的帧数
    */
-  const pushTerrain = (c: WsConn, maxFrames: number): number => {
-    const delta = opts.room.terrainDeltaFor;
+  const pushLegacyTerrain = (
+    c: WsConn, maxFrames: number, scoped?: ScopedLegacyTerrain,
+  ): number => {
+    const scopedCurrent = scoped?.current;
+    if (scopedCurrent !== undefined && !scopedCurrent()) {
+      clearLegacyTerrainQueue(c);
+      return 0;
+    }
+    const delta = scoped === undefined ? opts.room.terrainDeltaFor : undefined;
     /* 房间没实现(单机演示房 / 测试桩)⇒ 整段跳过:不发、不报错、不计数。
        这是**刻意**的"没有这件事",不是静默失败 —— `WsRoomLike` 的那个成员
        本来就是可选的(理由见它的 docblock)。 */
-    if (typeof delta !== 'function') return 0;
+    if (scoped === undefined && typeof delta !== 'function') return 0;
 
     /* ★ WS-FND-847:队列没发完时**也要问**这一步的变更。
        进场时整张图要排好几秒,期间刚放下的方块若等队列清空才算,玩家约 6 秒看不到它,
        而服务端已经按它挡人 ⇒ 往上走被逐帧拉回(2026-12-27 触屏实测)。 */
     let out: { frames: Uint8Array[]; versions: Record<string, number> } | null = null;
     try {
-      out = delta.call(opts.room, c.terrainKnown, c.userId ?? undefined);
+      out = scoped === undefined
+        ? delta!.call(opts.room, c.terrainKnown, c.userId ?? undefined)
+        : scoped.delta(c.terrainKnown);
     } catch (e) {
       /* 与 `step` 抛错同一取舍:地形这一条**断了**不该拖垮快照通道 ⇒
          计数 + 日志 + 本轮不算新变更(不关连接);已经排队的帧照发。 */
       terrainErrors += 1;
+      if (scopedCurrent !== undefined) clearLegacyTerrainQueue(c);
       log('terrain', `terrainDeltaFor 抛错(本轮不下发地形):${(e as Error).message}`);
+      if (scopedCurrent !== undefined) return 0;
+    }
+    if (scopedCurrent !== undefined) {
+      if (out === null || out === undefined || !scopedCurrent()) {
+        clearLegacyTerrainQueue(c);
+        return 0;
+      }
+      try {
+        // The scoped native v1 reader returned actual present versions, not
+        // a finite absence assertion. Do not hand an obsolete queued chunk
+        // to the socket if that present key disappeared or changed version.
+        const present = out.versions;
+        const freshKeys = new Set<string>();
+        for (const chunk of decodeTerrainFrames(out.frames)) {
+          const key = terrainChunkKey(chunk.cx, chunk.cy);
+          if (!Object.hasOwn(present, key) || present[key] !== chunk.version || freshKeys.has(key))
+            throw Error('Original ordinary terrain fresh queue proof');
+          freshKeys.add(key);
+        }
+        const pending: Uint8Array[] = [];
+        for (const frame of c.terrainPending) {
+          const chunks = decodeTerrainFrames([frame]);
+          const keep = chunks.filter(chunk => {
+            const key = terrainChunkKey(chunk.cx, chunk.cy);
+            if (!Object.hasOwn(present, key)) return false;
+            if (present[key] !== chunk.version && !freshKeys.has(key))
+              throw Error('Original ordinary terrain pending version proof');
+            // If a current fresh chunk replaces this version, the normal
+            // promotion below keeps the urgent position and discards stale
+            // owed bytes. No stale present key is drained before promotion.
+            return true;
+          });
+          if (keep.length === chunks.length) pending.push(frame);
+          else if (keep.length !== 0) {
+            for (const part of encodeTerrainFrames(keep)) {
+              if (promotedTerrainFrames.has(frame)) promotedTerrainFrames.add(part);
+              pending.push(part);
+            }
+          }
+        }
+        if (!scopedCurrent()) { clearLegacyTerrainQueue(c); return 0; }
+        c.terrainPending = pending;
+        // Even a no-payload delta can retire a known key. A later actual
+        // reappearance is unseen (including a real version zero).
+        c.terrainKnown = present;
+      } catch {
+        terrainErrors += 1;
+        clearLegacyTerrainQueue(c);
+        log('terrain', '原普通房地形旧队列当前在册版本未能确认');
+        return 0;
+      }
     }
     if (out !== null && out.frames.length > 0) {
       try {
@@ -1702,22 +1801,285 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       } catch (e) {
         /* 基线不推进 ⇒ 队列发完后这批变更会重新算出来,不会丢。 */
         terrainErrors += 1;
+        if (scopedCurrent !== undefined) {
+          clearLegacyTerrainQueue(c);
+          log('terrain', '原普通房地形队列插队失败(撤回未证实的旧队列)');
+          return 0;
+        }
         log('terrain', `地形队列插队失败(保持原队列):${(e as Error).message}`);
       }
     }
 
     let sent = 0;
     while (sent < maxFrames && c.terrainPending.length > 0) {
+      if (scopedCurrent !== undefined && !scopedCurrent()) {
+        clearLegacyTerrainQueue(c);
+        break;
+      }
       const frame = c.terrainPending.shift();
       if (frame === undefined) break;
       /* ⚠️ `sendBinary` 返回 false **不回队**:那是"已交给 socket,但对端读得慢"
          (见 `write` 的注释),不是丢帧 ⇒ 回队会让同一帧在下一轮重发一遍。 */
+      if (scopedCurrent !== undefined) {
+        const handoff = { accepted: false };
+        const writable = write(c, encodeFrame(OP_BINARY, frame), handoff);
+        if (!handoff.accepted) { clearLegacyTerrainQueue(c); break; }
+        sent += 1;
+        terrainFramesSent += 1;
+        lastTerrainBytes = frame.byteLength;
+        if (!writable) break;
+        continue;
+      }
       sendBinary(c, frame);
       sent += 1;
       terrainFramesSent += 1;
       lastTerrainBytes = frame.byteLength;
     }
     return sent;
+  };
+
+  /* Original ordinary play only. A scoped connection never drains a queued
+     postimage unless its exact accepted seat and actual native source still agree. */
+  const ordinarySeatCurrent = (c: WsConn, userId: string, seatUse: symbol): boolean =>
+    !c.socket.destroyed && rawSeatUses.get(c) === seatUse && activeSeatUserId(c) === userId &&
+    !c.socket.destroyed && rawSeatUses.get(c) === seatUse;
+  const captureOrdinaryTerrain = (
+    c: WsConn, userId: string, seatUse: symbol,
+  ): NativeOrdinaryTerrainGeneration | null => {
+    if (opts.room.id !== 'play' || !ordinarySeatCurrent(c, userId, seatUse)) return null;
+    try {
+      const source = readNativeOrdinaryTerrainGeneration(opts.room, userId);
+      return ordinarySeatCurrent(c, userId, seatUse) ? source : null;
+    } catch {
+      terrainErrors += 1;
+      log('terrain', '原普通房地形来源未能确认');
+      return null;
+    }
+  };
+  const clearLegacyTerrainQueue = (c: WsConn): void => {
+    c.terrainKnown = {};
+    c.terrainPending = [];
+  };
+  const nextTerrainCursor = (c: WsConn, n: number): number | null => {
+    if (n < 0xffff_ffff) return n + 1;
+    closeRejected(c, 1011, 'terrain cursor exhausted');
+    return null;
+  };
+  const retireOrdinaryTerrain = (
+    c: WsConn, s: WsOrdinaryTerrainSeat, reason: OrdinaryTerrainUnavailable['reason'],
+  ): boolean => {
+    const retired = s.ready?.manifest.generation ?? s.retiredGeneration;
+    s.ready = null;
+    s.retiredGeneration = retired;
+    s.legacyRawRoot = false;
+    s.rootCurrent = null;
+    clearLegacyTerrainQueue(c);
+    if (!s.negotiated || s.unavailable) return ordinarySeatCurrent(c, s.userId, s.seatUse);
+    s.retirementPending ??= reason;
+    if (!ordinarySeatCurrent(c, s.userId, s.seatUse)) return false;
+    const seq = nextTerrainCursor(c, s.seq);
+    if (seq === null) return false;
+    const stream = s.stream || 1;
+    const control: OrdinaryTerrainUnavailable = {
+      t: 'terrainMapUnavailable', roomId: opts.room.id, generation: retired, stream, seq,
+      reason: s.retirementPending,
+    };
+    const handoff = { accepted: false };
+    const writable = writeJsonFrame(c, control, handoff);
+    if (handoff.accepted) {
+      s.seq = seq;
+      s.stream = stream;
+      s.unavailable = true;
+      s.retirementPending = null;
+    }
+    return writable && ordinarySeatCurrent(c, s.userId, s.seatUse);
+  };
+  const ordinaryRootCurrent = (s: WsOrdinaryTerrainSeat): boolean => {
+    try { return s.rootCurrent?.() === true; }
+    catch { return false; }
+  };
+
+  const pushOrdinaryTerrain = (c: WsConn, s: WsOrdinaryTerrainSeat, maxFrames: number): number => {
+    let sent = 0;
+    const seat = () => ordinarySeatCurrent(c, s.userId, s.seatUse);
+    if (!seat()) return 0;
+    if (s.retirementPending !== null && !retireOrdinaryTerrain(c, s, s.retirementPending)) return 0;
+    const oldFallbackRootCurrent = s.legacyRawRoot && ordinaryRootCurrent(s);
+    const source = captureOrdinaryTerrain(c, s.userId, s.seatUse);
+    if (source === null || source.kind === 'unavailable') {
+      // V1 has no finite absence proof, but a genuine current rooted native
+      // Room can still send present-only bytes with its bound legacy reader.
+      // A true cut or lost positive proof first discards all old queued bytes.
+      if (!s.negotiated && source?.kind === 'unavailable' && source.legacyDelta !== undefined) {
+        const scopedCurrent = (): boolean => {
+          try { return seat() && source.rootCurrent() && seat(); }
+          catch { return false; }
+        };
+        if (scopedCurrent()) {
+          if (s.ready !== null || !oldFallbackRootCurrent) {
+            retireOrdinaryTerrain(c, s, source.reason);
+          }
+          s.legacyRawRoot = true;
+          s.rootCurrent = source.rootCurrent;
+          if (maxFrames === 0) return 0;
+          return pushLegacyTerrain(c, maxFrames, {
+            current: scopedCurrent, delta: source.legacyDelta,
+          });
+        }
+      }
+      retireOrdinaryTerrain(c, s, source?.reason ?? 'no-source');
+      return 0;
+    }
+    const current = () => seat() && source.current() && seat();
+    try {
+      let st = s.ready;
+      if (st !== null && st.manifest.generation !== source.generation) {
+        if (!retireOrdinaryTerrain(c, s, 'changed-root')) return 0;
+        st = null;
+      }
+      if (maxFrames === 0) {
+        if (s.legacyRawRoot && !oldFallbackRootCurrent) retireOrdinaryTerrain(c, s, 'changed-root');
+        return 0; // the RESET/root cut sends only retirement; copy the new map at the normal window
+      }
+      const fresh = st === null || st.manifest.revision !== source.revision;
+      // Same-G membership replacement is itself the cut; old pending data is
+      // never tagged as the new stream. Only a real G transition sends RETIRE.
+      if (fresh) {
+        const seq = s.negotiated ? nextTerrainCursor(c, s.seq) : 1;
+        if (seq === null) return 0;
+        const stream = s.negotiated ? nextTerrainCursor(c, s.stream) : 1;
+        if (stream === null) return 0;
+        const manifest = makeOrdinaryTerrainManifest({
+          generation: source.generation, revision: source.revision, stream, seq,
+          roomId: opts.room.id, emptyPacked: source.emptyPacked,
+        }, source.chunks);
+        st = {
+          manifest, known: new Map(), owed: new Map(), urgent: new Map(),
+          coverage: new Set(), complete: false,
+        };
+      }
+      if (st === null) return 0;
+      if (st.manifest.presentCount !== source.chunks.length || st.manifest.emptyPacked !== source.emptyPacked)
+        throw new Error('原生地形成员不能沿用这个版本');
+      const changes: Array<{ key: string; identity: object; data: TerrainChunkInput }> = [];
+      const seen = new Set<string>();
+      for (const chunk of source.chunks) {
+        const key = terrainChunkKey(chunk.cx, chunk.cy);
+        if (seen.has(key) || !ordinaryTerrainHasChunk(st.manifest, chunk.cx, chunk.cy) ||
+            !Number.isInteger(chunk.version) || chunk.version < 0 || chunk.version > 0xffff_ffff ||
+            !(chunk.tiles instanceof Uint32Array) || chunk.tiles.byteLength !== CHUNK_TILES_BYTES)
+          throw new Error('原生地形块或成员证据失实');
+        seen.add(key);
+        const known = st.known.get(key);
+        if (known !== undefined && known.identity === chunk.identity && known.version === chunk.version) continue;
+        // Copy a positive read in this synchronous source window, not a
+        // live array deferred to a future terrain window.
+        changes.push({
+          key, identity: chunk.identity,
+          data: { cx: chunk.cx, cy: chunk.cy, version: chunk.version, tiles: chunk.tiles.slice() },
+        });
+      }
+      if (!current()) throw new Error('地形来源在成队时失效');
+      if (fresh) {
+        s.ready?.owed.clear();
+        s.ready?.urgent.clear();
+        clearLegacyTerrainQueue(c);
+        s.legacyRawRoot = false;
+        let writable = true;
+        if (s.negotiated) {
+          const handoff = { accepted: false };
+          writable = writeJsonFrame(c, st.manifest, handoff);
+          if (!handoff.accepted) return 0;
+          s.seq = st.manifest.seq;
+          s.stream = st.manifest.stream;
+        }
+        s.ready = st;
+        s.unavailable = false;
+        s.retiredGeneration = null;
+        s.rootCurrent = source.rootCurrent;
+        for (const { key, identity, data } of changes) {
+          st.known.set(key, { identity, version: data.version });
+          st.owed.set(key, data);
+        }
+        if (!writable) return 0;
+      } else {
+        s.rootCurrent = source.rootCurrent;
+        for (const { key, identity, data } of changes) {
+          st.known.set(key, { identity, version: data.version });
+          st.owed.delete(key); // no later stale initial frame for this key
+          st.urgent.set(key, data);
+        }
+      }
+
+      // The existing frame windows remain the cap. Prefer changed chunks,
+      // but reserve one batch for initial coverage while both queues have debt.
+      while (sent < maxFrames && (st.owed.size > 0 || st.urgent.size > 0)) {
+        const reserveOwed = st.owed.size > 0 && sent === maxFrames - 1;
+        const queue = reserveOwed || st.urgent.size === 0 ? st.owed : st.urgent;
+        const batch: Array<[string, TerrainChunkInput]> = [];
+        for (const entry of queue) {
+          batch.push(entry);
+          if (batch.length >= ORDINARY_TERRAIN_MAX_CHUNKS_PER_FRAME) break;
+        }
+        const seq = s.negotiated ? nextTerrainCursor(c, s.seq) : 1;
+        if (seq === null) return sent;
+        const chunks = batch.map(([, data]) => data);
+        const bytes = s.negotiated
+          ? encodeOrdinaryTerrainFrame(st.manifest, seq, chunks)
+          : encodeTerrainFrame(chunks);
+        if (!current()) throw new Error('地形来源在下发前失效');
+        const handoff = { accepted: false };
+        const writable = write(c, encodeFrame(OP_BINARY, bytes), handoff);
+        if (!handoff.accepted) return sent;
+        if (s.negotiated) s.seq = seq;
+        for (const [key] of batch) {
+          queue.delete(key);
+          st.coverage.add(key);
+        }
+        sent += 1;
+        terrainFramesSent += 1;
+        lastTerrainBytes = bytes.byteLength;
+        if (!writable) return sent; // already accepted by socket; never requeue
+      }
+      if (s.negotiated && maxFrames > 0 && !st.complete && st.coverage.size === st.manifest.presentCount) {
+        const seq = nextTerrainCursor(c, s.seq);
+        if (seq === null) return sent;
+        if (!current()) throw new Error('地形来源在完成标记前失效');
+        const control: OrdinaryTerrainComplete = {
+          t: 'terrainMapComplete', roomId: st.manifest.roomId,
+          generation: st.manifest.generation, revision: st.manifest.revision,
+          stream: st.manifest.stream, seq, presentCount: st.manifest.presentCount,
+        };
+        const handoff = { accepted: false };
+        writeJsonFrame(c, control, handoff);
+        if (handoff.accepted) { s.seq = seq; st.complete = true; }
+      }
+    } catch {
+      terrainErrors += 1;
+      // Retire before the diagnostic callback and never send stale queued data.
+      retireOrdinaryTerrain(c, s, 'unknown-scope');
+      log('terrain', '原普通房地形源未证实（待发块与本代覆盖均已撤回）');
+    }
+    return sent;
+  };
+
+  const pushTerrain = (c: WsConn, maxFrames: number): number => {
+    const ordinary = ordinaryTerrainSeats.get(c);
+    return ordinary === undefined ? pushLegacyTerrain(c, maxFrames) : pushOrdinaryTerrain(c, ordinary, maxFrames);
+  };
+
+  /* RESET_WORLD is already authorized and executed by the original room.
+     Neither its input nor its receipt mints a generation: both normal and
+     thrown exits compare the actual native source for every accepted seat. */
+  const fenceOrdinaryTerrain = (): void => {
+    for (const c of conns) {
+      const ordinary = ordinaryTerrainSeats.get(c);
+      if (ordinary === undefined || !ordinarySeatCurrent(c, ordinary.userId, ordinary.seatUse)) continue;
+      if (ordinary.ready === null && !ordinary.legacyRawRoot) continue;
+      if (ordinaryRootCurrent(ordinary)) continue;
+      // Controls now; chunk windows remain unchanged.
+      pushOrdinaryTerrain(c, ordinary, 0);
+    }
   };
 
   /**
@@ -2515,6 +2877,17 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     if(!c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse&&originalTownStorageWelcomeOf(opts.room,claimed)&&
        !c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse)
       welcome.originalTownOwnStorage=ORIGINAL_TOWN_OWN_STORAGE.version;
+    const ordinaryTerrain = captureOrdinaryTerrain(c, claimed, seatUse);
+    if (ordinaryTerrain !== null && ordinarySeatCurrent(c, claimed, seatUse)) {
+      const negotiated = hello.ordinaryTerrainGeneration === ORDINARY_TERRAIN_GENERATION;
+      ordinaryTerrainSeats.set(c, {
+        userId: claimed, seatUse, negotiated, seq: 0, stream: 0, ready: null,
+        retiredGeneration: null, retirementPending: null, unavailable: false, rootCurrent: ordinaryTerrain.rootCurrent,
+        legacyRawRoot: !negotiated && ordinaryTerrain.kind === 'unavailable' &&
+          ordinaryTerrain.legacyDelta !== undefined,
+      });
+      if (negotiated) welcome.ordinaryTerrainGeneration = ORDINARY_TERRAIN_GENERATION;
+    }
     const welcomed=writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
@@ -2716,6 +3089,7 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
   try {
     out = dispatch.call(opts.room, userId, action, msg);
   } catch (e) {
+    if (action === 'RESET_WORLD') fenceOrdinaryTerrain();
     log('action', `dispatchAction 抛错(已丢弃该动作,连接保持):${(e as Error).message}`);
     /* ★ WS-FND-134(P2):**内部错**必须与"参数/状态不对"分开档 ——
        修前这里回 `kind:'INVALID'`,与真·参数错同码 ⇒ 客户端(与排障的人)
@@ -2724,6 +3098,7 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     sendJson(c, { t: 'actionResult', action, ok: false, kind: 'INTERNAL', reason: '服务端执行抛错' });
     return;
   }
+  if (action === 'RESET_WORLD') fenceOrdinaryTerrain();
   /* 回执里带 `action`:一个连接可能连着发多个动作,回执必须能对上号
      (否则客户端"我发的是哪个"只能靠猜)。 */
   // The selected reply can carry private drawer rows. Only the exact
@@ -2897,6 +3272,7 @@ function onMove(c: WsConn, userId: string | null, msg: {
     }
     /* 补帧到此为止:世界已推进,`prevState` 不动 ⇒ 下一次下发的差量从上次发出的状态算起。 */
     if (!send) return;
+    fenceOrdinaryTerrain(); // O(1) root checks; ordinary 200ms chunk reads stay separate.
     if (payload.byteLength > 0) {
       /* ★★ D-14:包头那 4 字节 ack 是**每连接**的量,而 `step()` 只算一次、
          一份字节要发给所有人 ⇒ 逐连接重写它(拷贝,不动 `payload` 本体)。 */

@@ -198,7 +198,7 @@ import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type S
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, isNativeWorld, hasExactNativeWorldPrototype,
   sameNativeWorldMethod, nativeWorldOriginalMethod, type NativeWorld, type NativeBasicWildlifeHit,
-  type OriginalOwn711WorldOffer } from './native_world_port.ts';
+  type OriginalOwn711WorldOffer, type NativeOrdinaryTerrainGeneration, installNativeOrdinaryTerrainRoomReader } from './native_world_port.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort, NativeStoneAxeAlchemyOverflowReadPort, NativeLegacyBottleAlchemyOverflowReadPort } from './actions/use_alchemy_furnace.ts';
@@ -2628,6 +2628,24 @@ type DepartedOrdinaryPersonalLedger = Readonly<{
 }>;
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
+
+type OrdinaryTerrainRoomMount = {
+  host: NativeWorld;
+  db: DbLike | null;
+  checkSavedTerrain: ((grid: NativeWorld['grid']) => boolean) | null;
+  lastGeneration: string | null;
+};
+const ordinaryTerrainRooms = new WeakMap<RoomRuntime, OrdinaryTerrainRoomMount>();
+
+/** Explicit original play assembly only; this is not membership or reset authorization. */
+export function bindOriginalOrdinaryTerrainGenerationRoom(room: RoomRuntime, host: NativeWorld, db: DbLike | null,
+  checkSavedTerrain: OrdinaryTerrainRoomMount['checkSavedTerrain']): void {
+  if (Object.getPrototypeOf(room) !== RoomRuntime.prototype || !isNativeWorld(host) ||
+      !hasExactNativeWorldPrototype(host) || room.id !== 'play' || host.roomId !== room.id ||
+      room.db !== db || room.worldSaveHost !== host || host.sizeCells !== 512 ||
+      (db === null) !== (checkSavedTerrain === null) || ordinaryTerrainRooms.has(room)) return;
+  ordinaryTerrainRooms.set(room, { host, db, checkSavedTerrain, lastGeneration: null });
+}
 
 const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: NativeWorld; db: SqliteDb }>();
 // Pure publication eligibility, never an action or room-custody decision.
@@ -7001,6 +7019,8 @@ export class RoomRuntime {
       ? this.captureOwnFinaleTownTalk(actorId, payload.npcId) : undefined;
     const playerPlaced = action === RoomAction.PLACE_BLOCK && handler === placeBlock
       ? this.captureOriginalNearNpcPlayerPlacement(actorId, payload) : undefined;
+    const terrainReset = action === RoomAction.RESET_WORLD ? this.originalOrdinaryTerrainRoomMount() : null;
+    const terrainBefore = terrainReset?.host.grid;
     const outcome = action === RoomAction.CRAFT ? (() => {
       const inventory: CraftInventoryScope = { persisted: undefined };
       try {
@@ -7025,7 +7045,23 @@ export class RoomRuntime {
        已经告诉玩家「世界换了」—— 那正是「回执与存档两份真值」的形态。
        ⚠️ 只存**新世界**(旧世界由宿主的 `resetWorld` 走归档,见 D-06);
           本行不碰归档,也不改 DDL。 */
-    if (outcome.ok && action === RoomAction.RESET_WORLD) this.saveWorldNow('reset');
+    if (outcome.ok && action === RoomAction.RESET_WORLD) {
+      const saved = this.saveWorldNow('reset');
+      if (terrainReset !== null && terrainBefore !== undefined) {
+        try {
+          const { host, db, checkSavedTerrain } = terrainReset;
+          if (this.originalOrdinaryTerrainRoomMount() === terrainReset &&
+              sameNativeWorldMethod(host, 'confirmOriginalOrdinaryTerrainReset')) {
+            const after = host.grid;
+            const ready = db === null || (saved && sameNativeWorldMethod(host, 'saveToDb') &&
+              checkSavedTerrain?.(after) === true);
+            if (this.originalOrdinaryTerrainRoomMount() === terrainReset && host.grid === after)
+              nativeWorldOriginalMethod('confirmOriginalOrdinaryTerrainReset')
+                .call(host, db, terrainBefore, ready ? after : null);
+          }
+        } catch { /* A missing terrain proof never changes the original reset result. */ }
+      }
+    }
     /* ★ WS-FND-123(P1-4/P1-5):回执出口。只在**成功**回执上加新键,
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
     // Private storefront replies leave room-wide notices for the next ordinary action receipt.
@@ -12832,6 +12868,75 @@ export class RoomRuntime {
 
   /* ── 4.6 ★ WS-FND-182:地形下行 ── */
 
+  private originalOrdinaryTerrainRoomMount(): OrdinaryTerrainRoomMount | null {
+    const m = ordinaryTerrainRooms.get(this);
+    if (!m || this.worldSaveHost !== m.host || this.db !== m.db || this.id !== 'play' ||
+        this.state.roomId !== this.id || this.status !== RoomStatus.OPEN || this.swordSource !== null ||
+        originalOrdinaryPlayWriterRoom(this) !== null || !isNativeWorld(m.host) ||
+        !hasExactNativeWorldPrototype(m.host) || m.host.roomId !== this.id || m.host.sizeCells !== 512)
+      return null;
+    return m;
+  }
+
+  /** Original play terrain projection for the active Room seat. The raw
+   * transport separately proves the current physical connection of that seat. */
+  ordinaryTerrainGenerationFor(forUserId: string): NativeOrdinaryTerrainGeneration | null {
+    const mounted = ordinaryTerrainRooms.get(this), seat = this.members.get(forUserId);
+    const generation = this.memberGens.get(forUserId), state = this.state;
+    if (!mounted || !seat?.connected || seat.userId !== forUserId || generation === undefined) return null;
+    const { host, db } = mounted;
+    const roomCurrent = () => this.originalOrdinaryTerrainRoomMount() === mounted && this.state === state &&
+      this.members.get(forUserId) === seat && seat.connected && seat.userId === forUserId &&
+      this.memberGens.get(forUserId) === generation &&
+      sameNativeWorldMethod(host, 'captureOriginalOrdinaryTerrainGeneration');
+    try {
+      if (roomCurrent()) {
+        const view = nativeWorldOriginalMethod('captureOriginalOrdinaryTerrainGeneration').call(host, db);
+        if (view?.kind === 'ready' && roomCurrent() && view.rootCurrent()) {
+          // Preserve the original terrainDeltaFor transmission priority.
+          // Ordering is only for bytes; the native membership and proof stay
+          // order-independent, with no client position or movement authority.
+          const at = sameNativeWorldMethod(host, 'playerPosition') ? this.hostPositionOf(forUserId) : null;
+          const chunks = [...view.chunks];
+          if (at !== null && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+            const fx = Math.floor(at.x / 16);
+            const fy = Math.floor(at.y / 16);
+            chunks.sort((a, b) => Math.hypot(a.cx - fx, a.cy - fy) - Math.hypot(b.cx - fx, b.cy - fy)
+              || a.cy - b.cy || a.cx - b.cx);
+          } else chunks.sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+          if (roomCurrent() && view.current()) {
+            mounted.lastGeneration = view.generation;
+            return { ...view, chunks, rootCurrent: () => roomCurrent() && view.rootCurrent(),
+              current: () => roomCurrent() && view.current() };
+          }
+        }
+        if (view?.kind === 'unavailable' && roomCurrent() && view.rootCurrent()) {
+          const rootCurrent = () => roomCurrent() && view.rootCurrent();
+          const { pinLegacyPresent, ...surface } = view;
+          const legacyCurrent = () => rootCurrent() && pinLegacyPresent !== undefined &&
+            sameNativeWorldMethod(host, 'terrainChunks') &&
+            sameNativeWorldMethod(host, 'playerPosition') &&
+            this.terrainDeltaFor === originalTerrainDeltaFor &&
+            RoomRuntime.prototype.terrainDeltaFor === originalTerrainDeltaFor;
+          const legacyDelta = (known: Record<string, number>): TerrainDelta | null => {
+            // This is the original bytes-only v1 path with a fresh unseen
+            // key baseline. It grants neither a manifest nor a blank chunk.
+            try {
+              if (!legacyCurrent()) return null;
+              const currentPresent = pinLegacyPresent?.();
+              if (!currentPresent || !legacyCurrent()) return null;
+              const delta = originalTerrainDeltaFor.call(this, known, forUserId, true);
+              return legacyCurrent() && currentPresent() && legacyCurrent() ? delta : null;
+            } catch { return null; }
+          };
+          return { ...surface, rootCurrent, ...(legacyCurrent() ? { legacyDelta } : {}) };
+        }
+      }
+    } catch { /* Refuse positive coverage if the native read cannot be confirmed. */ }
+    return { kind: 'unavailable', reason: 'changed-root', generation: mounted.lastGeneration,
+      rootCurrent: () => false };
+  }
+
   /**
    * **一步地形下行**:拿调用方**已知的**块版本表,给出「该发的块帧」与
    * 「这一轮之后的当前版本表」。
@@ -12861,7 +12966,7 @@ export class RoomRuntime {
    * ## ⚠️ 基线(known)由**调用方**持有,而且是**每连接**一份
    * 断线重连 ⇒ 新连接从 `{}` 起 ⇒ 全量重发一遍(那正是想要的:块没到就是没到)。
    */
-  terrainDeltaFor(known: Record<string, number>, forUserId?: string): TerrainDelta {
+  terrainDeltaFor(known: Record<string, number>, forUserId?: string, includeUnseen = false): TerrainDelta {
     const host = this.worldSaveHost;
     /* 没有世界源 / 老世界源没实现这个读口 ⇒ 空结果(与 `levelOf` 同一 null 契约:
        不报错、也不假装发过)。 */
@@ -12874,13 +12979,27 @@ export class RoomRuntime {
     const chunks = host.terrainChunks();
     const versions: Record<string, number> = {};
     const byKey = new Map<string, TerrainChunkInput>();
+    if (includeUnseen && chunks.length > 1024) throw Error('Original ordinary terrain legacy scope');
     for (const c of chunks) {
       const k = terrainChunkKey(c.cx, c.cy);
+      if (includeUnseen && (!Number.isInteger(c.cx) || !Number.isInteger(c.cy) ||
+          c.cx < 0 || c.cx >= 32 || c.cy < 0 || c.cy >= 32 || byKey.has(k) ||
+          !Number.isInteger(c.version) || c.version < 0 || c.version > 0xffffffff ||
+          !(c.tiles instanceof Uint32Array) || c.tiles.length !== 256))
+        throw Error('Original ordinary terrain legacy page');
       versions[k] = c.version;
       byKey.set(k, c);
     }
 
-    const changed = diffChunkVersions(known, versions);
+    // Our scoped old-client cut must re-send every actual unseen key,
+    // including a present chunk with version zero. The generic legacy path
+    // keeps its original baseline, encoding, and priority unchanged.
+    const changed = includeUnseen
+      ? chunks.filter(c => {
+          const key = terrainChunkKey(c.cx, c.cy);
+          return !Object.hasOwn(known, key) || known[key] !== c.version;
+        }).sort((a, b) => a.cy - b.cy || a.cx - b.cx)
+      : diffChunkVersions(known, versions);
     if (changed.length === 0) return { frames: [], versions };
 
     const want: TerrainChunkInput[] = [];
@@ -13217,6 +13336,33 @@ export class RoomRuntime {
 }
 
 registerOriginalTownStorageRoomPrototype(RoomRuntime.prototype);
+
+// Register the exact actual Room once, following the native World port's
+// trusted assembly discipline. A nominal prototype is still not a mount.
+const originalTerrainGenerationFor = RoomRuntime.prototype.ordinaryTerrainGenerationFor;
+const originalTerrainDeltaFor = RoomRuntime.prototype.terrainDeltaFor;
+installNativeOrdinaryTerrainRoomReader((value, userId) => {
+  if (!(value instanceof RoomRuntime)) return null;
+  const mount = ordinaryTerrainRooms.get(value);
+  const currentRoom = () => mount !== undefined && ordinaryTerrainRooms.get(value) === mount &&
+    Object.getPrototypeOf(value) === RoomRuntime.prototype &&
+    value.ordinaryTerrainGenerationFor === originalTerrainGenerationFor &&
+    RoomRuntime.prototype.ordinaryTerrainGenerationFor === originalTerrainGenerationFor;
+  if (!currentRoom()) return null;
+  const view = originalTerrainGenerationFor.call(value, userId);
+  if (view === null || !currentRoom()) return null;
+  const rootCurrent = () => currentRoom() && view.rootCurrent();
+  if (view.kind === 'ready')
+    return { ...view, rootCurrent, current: () => currentRoom() && view.current() };
+  const legacyDelta = view.legacyDelta;
+  return { ...view, rootCurrent, ...(legacyDelta === undefined ? {} : {
+    legacyDelta: (known: Record<string, number>) => {
+      if (!rootCurrent()) return null;
+      const result = legacyDelta(known);
+      return rootCurrent() ? result : null;
+    },
+  }) };
+});
 
 /* ═══════════════════════════ 5. 房间管理器 ═══════════════════════════ */
 
