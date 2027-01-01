@@ -213,6 +213,7 @@
   body.bag-open #alchemy_entry,
   body.bag-open #bounty_entry,
   body.bag-open #gh_prompt,
+  body.bag-open #gh_bobo_altar_read,
   body.bag-open [data-action-key="e"],
   body.bag-open [data-action-key="f"] { display: none !important; }
   /* ★ WS-FND-913:配方面板开着时背包同屏可点,右侧动作钮、快捷栏、「炼」「悬」照样让开。 */
@@ -222,16 +223,24 @@
   body.recipe-open #alchemy_entry,
   body.recipe-open #bounty_entry,
   body.recipe-open #gh_prompt,
+  body.recipe-open #gh_bobo_altar_read,
   body.recipe-open [data-action-key="e"],
   body.recipe-open [data-action-key="f"] { display: none !important; }
-  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到背包,不收;竖屏开配方时血条卡、主线卡仍压着详情框(390×844 实量,未修)。 */
+  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到背包,不收;竖屏开配方原先血条卡、主线卡压着详情框(390×844 实量),现由布局留高,窄屏再挪主线卡。 */
   @media (pointer: coarse) and (max-height: 500px) {
     body.bag-open #gh_me, body.bag-open #gh_target, body.bag-open #mainline_line,
     body.recipe-open #gh_me, body.recipe-open #gh_target, body.recipe-open #mainline_line { display: none !important; }
   }
   /* ★ WS-FND-930:竖着拿开配方时,顶栏压在详情框上(390×844、320×568 实量);与横屏的让位一样只留「关」。 */
-  @media (pointer: coarse) and (max-width: 479px) {
+  @media (pointer: coarse) and (max-width: 640px) {
     body.recipe-open #touch_bar > :not([data-touch-id="close"]) { display: none !important; }
+    /* 配方竖屏把主线移进顶栏空位。右边留「关」,下方从 62px 起留给血量卡。 */
+    body.recipe-open #mainline_line {
+      top: env(safe-area-inset-top, 0px) !important;
+      box-sizing: border-box !important;
+      max-width: calc(100vw - 68px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+      max-height: 60px !important;
+    }
   }
   /* ★ WS-FND-930:画架、音高、组队面板画在画布上,网页控件在它上面,会盖住内容、截走点按(568 宽实量两到四成)。
      页面上认得出"开的是哪个面板"的只有按钮栏那颗钮的高亮色(`ui/touch_bar.ts#setActivePanel` 写的行内样式),

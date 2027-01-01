@@ -26,6 +26,8 @@
 
 ## END-02
 
+补查[配方与背包同屏](WS-12-client-net-wiring.md#配方与背包同屏)。用第二页首末两格核实坐标，记录第六步长提示、选档时比分让位及旋转切换的逐帧变化。
+
 1. 从[入口样式](../client/index.html)追到[操作卡](../client/src/ui/game_hud.ts)与[主线卡](../client/src/ui/mainline_line.ts)。至少对照 568×270、568×320、667×375，与 320×568 竖屏。记下安全区、浏览器缩放和方向。
 2. 每个尺寸分别记录进场、长主线提示、战斗目标和触摸摇杆，再逐一展开背包、合成、炼金、悬赏、对话。检查面板底部、返回键、关闭键和长文字。键盘弹出后再关闭，旋转回来重测。
 3. 同时核对矩形相交、可见文字和触点实际命中对象。用 [909](../tests/WS-FND-909-landscape-entry-buttons.test.ts)、[912](../tests/WS-FND-912-landscape-cards.test.ts)、[913](../tests/WS-FND-913-recipe-panel-uncovered.test.ts)、[914](../tests/WS-FND-914-touch-bar-clears-panel.test.ts) 补漏。交同尺寸前后截图和触点坐标，真机结论留给 [END-10](#end-10)。
