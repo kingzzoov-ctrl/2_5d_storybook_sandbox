@@ -15,12 +15,39 @@ export interface TestResult {
 
 export const results: TestResult[] = [];
 
-export function test(name: string, fn: () => void): void {
+/** CR-35。同步脚本保持原有调用顺序。异步回调立即接管拒绝,在原序位回填。
+ * 若误用同步 report,未落定的用例按失败报告,不能提前显示全绿。 */
+const inFlight = new Set<Promise<void>>();
+const unsettled = '异步用例尚未落定，请用 await reportAsync(...) 汇总';
+
+function failureMessage(error: unknown): string {
   try {
-    fn();
-    results.push({ name, ok: true });
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return '无法读取异常信息';
+  }
+}
+
+export function test(name: string, fn: () => void | PromiseLike<void>): void {
+  try {
+    const value = fn();
+    const then = value == null ? undefined : value.then;
+    if (typeof then !== 'function') {
+      results.push({ name, ok: true });
+      return;
+    }
+    const slot: TestResult = { name, ok: false, msg: unsettled };
+    results.push(slot);
+    // 只取一次 then,兼容带访问器的对象。抛错、重复回调均由 Promise 的首次落定规则处理。
+    const completion = new Promise<void>((resolve, reject) => { then.call(value, resolve, reject); });
+    const tracked = completion.then(
+      () => { slot.ok = true; delete slot.msg; },
+      (err) => { slot.msg = failureMessage(err); },
+    );
+    inFlight.add(tracked);
+    void tracked.then(() => { inFlight.delete(tracked); });
   } catch (err) {
-    results.push({ name, ok: false, msg: err instanceof Error ? err.message : String(err) });
+    results.push({ name, ok: false, msg: failureMessage(err) });
   }
 }
 
@@ -195,4 +222,10 @@ export function report(moduleName: string): number {
   console.log(`[${moduleName}] ${results.length - failed.length}/${results.length} 通过`);
   if (failed.length > 0) process.exitCode = 1;
   return failed.length;
+}
+
+/** 等待所有已登记用例,包括执行期间新登记的子用例。只在最后汇总一次。 */
+export async function reportAsync(moduleName: string): Promise<number> {
+  while (inFlight.size > 0) await Promise.all(inFlight);
+  return report(moduleName);
 }
