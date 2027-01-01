@@ -167,7 +167,7 @@ import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orch
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { claimOriginalNightWhiteBrickInventory,originalNightWhiteBrickRecipe } from './r2_night_own_white_brick_scope.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
+  hasOriginalNodeSqliteAdapter,isOriginalOrchardPrivateNativeRaw,isOriginalSaltOwnBeaconPrivateNativeRaw,isOriginalCloudOwnEmptyKitPrivateNativeRaw,isOriginalNightOwnRackShiftPrivateNativeRaw,isOriginalDawnTwoWaterlinesPrivateNativeRaw,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb,
   isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,isOriginalOwn711InstallingRaw,isOriginalOwn711TerminalRaw,readOriginalOwn711NativeAssetMode,
   ownsOriginalOwn711FileRoot,ownsOriginalOwn711FilePlayerSection,ORIGINAL_OWN_711_FILE_EDITION,
   type SqlConnection } from '../db/driver.sqlite.ts';
@@ -189,6 +189,10 @@ import { ownsOriginalCloudOwnEmptyKitWorldRoot,readOriginalCloudOwnEmptyKitFile,
 import { ownsOriginalCloudOwnEmptyKitArrival,pinOriginalCloudOwnEmptyKitActor,readOriginalCloudOwnEmptyKitNativeFull,type OriginalCloudOwnEmptyKitArrival,
   type OriginalCloudOwnEmptyKitHandle } from './r2_original_cloud_empty_kit_private_actor.ts';
 import { CLOUD_OWN_EMPTY_KIT_LANDING } from '../world/r2_cloud_own_empty_kit_layout.ts';
+import { readDawnTwoWaterlinesFile,readDawnTwoWaterlinesRoot,type DawnTwoWaterlinesFile,type DawnTwoWaterlinesRoot }
+  from '../db/r2_original_dawn_two_waterlines_private_file.ts';
+import { ownsDawnTwoWaterlinesPhoneBinding,type DawnTwoWaterlinesPhoneBinding }
+  from './r2_original_dawn_two_waterlines_private_service.ts';
 import { ownsOriginalNightOwnRackShiftWorldRoot,readOriginalNightOwnRackShiftFile,type OriginalNightOwnRackShiftFile }
   from '../db/r2_original_night_rack_shift_private_file.ts';
 import { ownsOriginalNightOwnRackShiftArrival,pinOriginalNightOwnRackShiftActor,readOriginalNightOwnRackShiftNativeFull,type OriginalNightOwnRackShiftArrival,
@@ -2885,6 +2889,10 @@ export class RoomRuntime {
     file:OriginalCloudOwnEmptyKitFile;world:NativeWorld}>|null=null;
   private originalCloudEmptyKitStepping=false;
   private originalCloudEmptyKitMoving=false;
+  #dawnTwoWaterlinesJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:DawnTwoWaterlinesRoot;
+    file:DawnTwoWaterlinesFile;world:NativeWorld}>|null=null;
+  #dawnTwoWaterlinesMoving=false;
+  #dawnTwoWaterlinesStepping=false;
   private originalNightRackShiftJoin:Readonly<{landing:TrustedVisitLanding;previous:Uint8Array|null;root:object|null;
     file:OriginalNightOwnRackShiftFile;world:NativeWorld}>|null=null;
   private originalNightRackShiftStepping=false;
@@ -3275,7 +3283,7 @@ export class RoomRuntime {
     this.lastPlayerSnapshotAtMs = this.lastActivityMs;
     /* ★ WS-FND-450:短周期落库轨的水位,建房即「刚存过」(理由同上:否则首帧就会写一次库)。 */
     this.lastLedgerTrackAtMs = this.lastActivityMs;
-    if(!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom())this.restoreRoomSystems();
+    if(!this.isOriginalOwnOrchardRoom()&&!this.isOriginalOwn711Room()&&!this.isOriginalOwnSaltBeaconRoom()&&!this.isOriginalOwnCloudEmptyKitRoom()&&!this.isOriginalOwnNightRackShiftRoom()&&!this.isDawnTwoWaterlinesRoom())this.restoreRoomSystems();
   }
 
   /* ══════════════ ★ WS-FND-155:起始背包(只与入场段有关)══════════════
@@ -3600,6 +3608,87 @@ export class RoomRuntime {
     finally{this.originalCloudEmptyKitStepping=false;}
   }
 
+  private isDawnTwoWaterlinesRoom():boolean{
+    return this.db instanceof SqliteDb&&isOriginalDawnTwoWaterlinesPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
+  }
+
+  /** Only the new selected native visit can admit the authenticated
+   * original owner or restore its exact previously settled FULL. */
+  joinDawnTwoWaterlinesSelected(file:DawnTwoWaterlinesFile,world:NativeWorld,root:DawnTwoWaterlinesRoot,
+      landing:TrustedVisitLanding,saved:Readonly<{tick:number;snapshot:Uint8Array}>|null):JoinResult{
+    const no=():JoinResult=>({ok:false,code:'JOIN_FAILED',reason:'晨曦双水线本人席待核'});
+    const f=readDawnTwoWaterlinesFile(file),actor=this.ownerId,db=this.db;
+    if(!f||!isNativeWorld(world)||!(db instanceof SqliteDb)||!this.isDawnTwoWaterlinesRoom()||
+       !f.ownsRoom(this,world)||f.raw!==SqliteDb.prototype.connection.call(db)||f.ownerId!==actor||
+       this.#dawnTwoWaterlinesJoin!==null||this.status!==RoomStatus.OPEN||this.members.size!==0||
+       this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||this.state.players.length!==0||
+       world.playerCount!==0||world.physics.bodies.has(actor)||this.state.meta.tick!==0||landing.actorId!==actor||
+       !readDawnTwoWaterlinesRoot(root,saved?'resume':'admit',world,f.raw,'active'))return no();
+    try{
+      let stable:Uint8Array|null=null;
+      if(saved){
+        const p=loadReconnectSnapshot(db,this.id,actor);
+        if(landing.profileRoom!==this.id||!Number.isSafeInteger(saved.tick)||saved.tick<0||saved.tick>0xffffffff||
+           world.frame!==saved.tick||!p||!(saved.snapshot instanceof Uint8Array)||
+           p.length!==saved.snapshot.length||!p.every((v,i)=>v===saved.snapshot[i])||
+           db.get('room_players',{room_id:this.id,user_id:actor})?.role!==RoomRole.OWNER)return no();
+        const full=decodePacket(p),owners=full.upserts.filter(v=>v.kind===EntityKind.PLAYER),one=owners[0];
+        if(full.op!==PacketOp.FULL||full.bytesConsumed!==p.length||full.tick!==saved.tick||owners.length!==1||
+           one?.id!==actor||one.fields.x!==dequantizePos(quantizePos(landing.x))||
+           one.fields.y!==dequantizePos(quantizePos(landing.y))||one.fields.z!==0||
+           one.fields.weaponId!==0||one.fields.heldItemId!==0)return no();
+        stable=p;
+      }else if(!f.current('active')||world.frame!==0||landing.profileRoom!==null||landing.x!==4.5||landing.y!==12.5||
+          db.get('room_players',{room_id:this.id,user_id:actor})!==undefined)return no();
+      const ledger=observePlayerLedger(db,actor);
+      if(ledger.kind!=='canonical-empty'||ledger.ledger.total!==0||ledger.ledger.counts.size!==0)return no();
+      if(saved)this.state.meta.tick=saved.tick;
+      this.#dawnTwoWaterlinesJoin=Object.freeze({landing,previous:stable,root,file,world});
+      return RoomRuntime.prototype.join.call(this,{userId:actor},landing);
+    }catch{return no();}finally{this.#dawnTwoWaterlinesJoin=null;}
+  }
+
+  /** Read the true current native member and body generation. The
+   * connection's opaque binding owns authority, not this observation. */
+  pinDawnTwoWaterlinesActor(file:DawnTwoWaterlinesFile,world:NativeWorld){
+    const f=readDawnTwoWaterlinesFile(file),actor=this.ownerId;
+    if(!f||f.ownerId!==actor||!f.ownsRoom(this,world)||!this.isDawnTwoWaterlinesRoom()||
+       !isNativeWorld(world)||this.members.size!==1||this.state.players.length!==1||world.playerCount!==1)return null;
+    const generation=this.memberGens.get(actor),p=world.physics.bodies.get(actor),
+      member=RoomRuntime.prototype.pinOriginalNativeStoryActor.call(this,f.db,world,actor);
+    if(generation===undefined||!p||p.id!==actor||!member?.())return null;
+    const bodyRef=createHmac('sha256',this.authSecret).update(JSON.stringify([
+      f.fileScope,f.installation,actor,generation,
+    ])).digest('hex');
+    const current=()=>f.ownsRoom(this,world)&&this.members.size===1&&this.state.players.length===1&&
+      world.playerCount===1&&this.members.get(actor)?.role===RoomRole.OWNER&&
+      this.memberGens.get(actor)===generation&&world.physics.bodies.get(actor)===p&&member();
+    return current()?Object.freeze({body:p,bodyRef,current}):null;
+  }
+
+  moveDawnTwoWaterlinesSelected(file:DawnTwoWaterlinesFile,world:NativeWorld,link:DawnTwoWaterlinesPhoneBinding,
+      intent:Omit<MoveIntent,'playerId'>):Verdict{
+    const f=readDawnTwoWaterlinesFile(file),p=RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(this,file,world);
+    if(!f||!p?.current()||!f.current('idle')||!ownsDawnTwoWaterlinesPhoneBinding(link,file)||
+       !link.current('idle')||this.#dawnTwoWaterlinesMoving)return {allowed:false,worldRejected:true};
+    this.#dawnTwoWaterlinesMoving=true;
+    try{return RoomRuntime.prototype.applyMove.call(this,f.ownerId,intent);}
+    finally{this.#dawnTwoWaterlinesMoving=false;}
+  }
+  advanceDawnTwoWaterlinesSelected(file:DawnTwoWaterlinesFile,world:NativeWorld,link:DawnTwoWaterlinesPhoneBinding):boolean{
+    const f=readDawnTwoWaterlinesFile(file),p=RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(this,file,world);
+    if(!f||!p?.current()||!f.current('idle')||!ownsDawnTwoWaterlinesPhoneBinding(link,file)||
+       !link.current('idle')||this.#dawnTwoWaterlinesStepping||world.frame!==this.state.meta.tick||
+       world.frame>=0xffffffff)return false;
+    const old=world.frame;
+    this.#dawnTwoWaterlinesStepping=true;
+    try{
+      RoomRuntime.prototype.step.call(this,null);
+      return p.current()&&f.current('idle')&&link.current('idle')&&
+        world.frame===old+1&&this.state.meta.tick===old+1;
+    }catch{return false;}finally{this.#dawnTwoWaterlinesStepping=false;}
+  }
+
   private isOriginalOwnNightRackShiftRoom():boolean{
     return this.db instanceof SqliteDb&&isOriginalNightOwnRackShiftPrivateNativeRaw(SqliteDb.prototype.connection.call(this.db));
   }
@@ -3725,6 +3814,10 @@ export class RoomRuntime {
     if(this.isOriginalOwnCloudEmptyKitRoom()&&(privateCloudEmptyKit===null||landing===undefined||
        privateCloudEmptyKit.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
       return {ok:false,code:'JOIN_FAILED',reason:'原云缆只支持已核本人新私档进场'};
+    const twoWaterlines=this.#dawnTwoWaterlinesJoin;
+    if(this.isDawnTwoWaterlinesRoom()&&(twoWaterlines===null||landing===undefined||
+       twoWaterlines.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
+      return {ok:false,code:'JOIN_FAILED',reason:'晨曦双水线只支持已核本人新专档入席'};
     const privateNightRackShift=this.originalNightRackShiftJoin;
     if(this.isOriginalOwnNightRackShiftRoom()&&(privateNightRackShift===null||landing===undefined||
        privateNightRackShift.landing!==landing||input.userId!==this.ownerId||input.requireToken!==undefined||input.token!==undefined))
@@ -4228,8 +4321,8 @@ export class RoomRuntime {
         // The first stored snapshot itself must contain the admitted foot. A
         // later movement or second save cannot correct a false first receipt.
         const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
-        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
-        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
+        const savedX=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous)?dequantizePos(quantizePos(landing.x)):landing.x;
+        const savedY=(privateOrchard?.previous||privateSaltBeacon?.previous||privateCloudEmptyKit?.previous||privateNightRackShift?.previous||twoWaterlines?.previous)?dequantizePos(quantizePos(landing.y)):landing.y;
         if (own.length !== 1 || own[0]!.fields.x !== savedX || own[0]!.fields.y !== savedY ||
             own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
         if(privateOrchard?.previous&&privateOrchard.root){
@@ -4255,6 +4348,13 @@ export class RoomRuntime {
              !ownsOriginalCloudOwnEmptyKitWorldRoot(privateCloudEmptyKit.root,'resume',privateCloudEmptyKit.world,selected.raw)||
              !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==privateCloudEmptyKit.previous.length||
              !old.every((v,i)=>v===privateCloudEmptyKit.previous?.[i]))throw Error('原云缆冷席原生快照没有确认');
+          requireLanding('written');
+        }else if(twoWaterlines?.previous){
+          const selected=readDawnTwoWaterlinesFile(twoWaterlines.file),old=loadReconnectSnapshot(db,this.id,starterUserId);
+          if(!selected||!selected.ownsRoom(this,twoWaterlines.world)||
+             !readDawnTwoWaterlinesRoot(twoWaterlines.root,'resume',twoWaterlines.world,selected.raw,'active')||
+             !starter.hasVisitLedger||role!==RoomRole.OWNER||!old||old.length!==twoWaterlines.previous.length||
+             !old.every((v,i)=>v===twoWaterlines.previous?.[i]))throw Error('晨曦双水线冷席原生快照没有确认');
           requireLanding('written');
         }else if(privateNightRackShift?.previous&&privateNightRackShift.root){
           const selected=readOriginalNightOwnRackShiftFile(privateNightRackShift.file);
@@ -4588,6 +4688,7 @@ export class RoomRuntime {
     if(this.isOriginalOwnSaltBeaconRoom())return record({...base,verdict:'FAILED',reason:'潮盐本人私档不发起始物'});
     if(this.isOriginalOwnCloudEmptyKitRoom())return record({...base,verdict:'FAILED',reason:'云缆本人私档不发起始物'});
     if(this.isOriginalOwnNightRackShiftRoom())return record({...base,verdict:'FAILED',reason:'夜窑本人私档不发起始物'});
+    if(this.isDawnTwoWaterlinesRoom())return record({...base,verdict:'FAILED',reason:'晨曦双水线不发起始物'});
     /* 闸 0(★ WS-FND-156):**库里的发放台账** —— 跨进程唯一的真值。
        顺序:先把表确保在(`migrateStartingInventory` 幂等 + 漂移判定),再读这一行。
        漂移 ⇒ FAILED 且零副作用:台账写不进去时继续发,就等于退化成
@@ -5522,6 +5623,7 @@ export class RoomRuntime {
   /** 幂等唤醒:SLEEPING → OPEN。 */
   wake(): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     if (this.status !== RoomStatus.SLEEPING) return false;
@@ -5535,6 +5637,7 @@ export class RoomRuntime {
   /** 进入休眠:状态落盘、成员保留、世界帧号冻结。 */
   sleep(): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     if (this.status !== RoomStatus.OPEN) return false;
@@ -5553,6 +5656,7 @@ export class RoomRuntime {
   close(): boolean {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if (this.status === RoomStatus.CLOSED) return false;
     if(this.isOriginalOwn711Room()||originalOrdinaryPlayWriterRoom(this)){
@@ -5594,6 +5698,7 @@ export class RoomRuntime {
    * status must not rerun a successful final save. */
   closeSavedEmptyVisit(db: DbLike): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(originalOrdinaryPlayWriterRoom(this))return false;
     if (db !== this.db || this.members.size || this.visitLedgers.size || this.pendingWorldRemovals.size ||
@@ -5836,6 +5941,7 @@ export class RoomRuntime {
   leave(userId: string): boolean {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     return this.leaveMember(userId);
   }
@@ -5843,6 +5949,7 @@ export class RoomRuntime {
   /** The raw adapter calls this only for the owning socket's incoming close. */
   leaveRawSocket(userId: string, rawSeatUse: symbol): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     return this.leaveMember(userId, rawSeatUse);
   }
@@ -6623,6 +6730,7 @@ export class RoomRuntime {
   disconnect(userId: string): boolean {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if(this.isOriginalOwn711Room())return false;
     const s = this.members.get(userId);
@@ -6710,6 +6818,7 @@ export class RoomRuntime {
   setMemberRole(actorId: string, targetId: string, role: RoomRole): { ok: boolean; reason?: string } {
     if(this.isOriginalOwnSaltBeaconRoom())return {ok:false,reason:'潮盐本人私档没有普通角色变更'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通角色变更'};
+    if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通角色变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通角色变更'};
     const gate = this.authorize(actorId, RoomAction.SET_MEMBER_ROLE);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
@@ -6742,6 +6851,7 @@ export class RoomRuntime {
 
   setAccess(actorId: string, mode: AccessMode, passwordHash: string | null): { ok: boolean; reason?: string } {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有普通入席权限变更'};
+    if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有普通入席权限变更'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有普通入席权限变更'};
     const gate = this.authorize(actorId, RoomAction.SET_ROOM_ACCESS);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
@@ -6759,6 +6869,7 @@ export class RoomRuntime {
 
   setPartyModeBy(actorId: string, mode: PartyMode): { ok: boolean; reason?: string } {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,reason:'云缆本人私档没有派对模式'};
+    if(this.isDawnTwoWaterlinesRoom())return {ok:false,reason:'晨曦双水线没有派对模式'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,reason:'夜窑本人私档没有派对模式'};
     const gate = this.authorize(actorId, RoomAction.SET_PARTY_MODE);
     if (!gate.allowed) return { ok: false, reason: gate.reason };
@@ -6879,6 +6990,7 @@ export class RoomRuntime {
   /** Single synchronous native WS request; all economics still use ordinary BUY_ITEM dispatch and budget. */
   dispatchWsStorefront(actorId: string, request: StorefrontRequest, ownsSocket: () => boolean): ActionOutcome {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人空检具不接普通用料与交易'};
+    if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通用料与交易'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人空箱交班不接普通用料与交易'};
     if(this.isOriginalOwn711Room())return {ok:false,kind:'INVALID',reason:'原本人木剑私档未授权商店'};
     const db = this.db, host = this.worldSaveHost, member = this.members.get(actorId);
@@ -6956,6 +7068,7 @@ export class RoomRuntime {
   dispatchAction(actorId: string, action: RoomAction, payload: ActionPayload = {}): ActionOutcome {
     if(this.isOriginalOwnSaltBeaconRoom())return {ok:false,kind:'INVALID',reason:'潮盐本人私档不接普通玩法动作'};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {ok:false,kind:'INVALID',reason:'云缆本人私档不接普通玩法动作'};
+    if(this.isDawnTwoWaterlinesRoom())return {ok:false,kind:'INVALID',reason:'晨曦双水线不接普通玩法动作'};
     if(this.isOriginalOwnNightRackShiftRoom())return {ok:false,kind:'INVALID',reason:'夜窑本人私档不接普通玩法动作'};
     if(this.isOriginalOwn711Room())return {ok:false,kind:'INVALID',reason:'原本人 #711 当前未开放其它普通动作'};
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INVALID',reason:'当前存档结果待核，不要重做'};
@@ -7646,6 +7759,7 @@ export class RoomRuntime {
   applyMove(userId: string, intent: Omit<MoveIntent, 'playerId'>, rawSeatUse?: symbol): Verdict {
     if(this.isOriginalOwnSaltBeaconRoom()&&!this.originalSaltBeaconMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnCloudEmptyKitRoom()&&!this.originalCloudEmptyKitMoving)return {allowed:false,worldRejected:true};
+    if(this.isDawnTwoWaterlinesRoom()&&!this.#dawnTwoWaterlinesMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnNightRackShiftRoom()&&!this.originalNightRackShiftMoving)return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711MoveInvocation(this,userId,intent,rawSeatUse))
       return {allowed:false,worldRejected:true};
@@ -7989,6 +8103,7 @@ export class RoomRuntime {
    */
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
     if(this.isOriginalOwnCloudEmptyKitRoom())return {allowed:false,worldRejected:true};
+    if(this.isDawnTwoWaterlinesRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,worldRejected:true};
     if(this.isOriginalOwn711Room()&&!isActualOriginalOwn711RoomBasicInvocation(this,userId,mobId,claimedBonus,useSkill)||
         !originalOrdinaryPlayFrameMayAdvance(this)||this.nativeBountyOwnColdHeld(userId)||
@@ -8230,6 +8345,7 @@ export class RoomRuntime {
     if(this.isOriginalOwn711Room())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnSaltBeaconRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnCloudEmptyKitRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
+    if(this.isDawnTwoWaterlinesRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.isOriginalOwnNightRackShiftRoom())return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     if(this.nativeTownStorageHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
@@ -10892,7 +11008,7 @@ export class RoomRuntime {
    *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
-    if(this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalOwnNightRackShiftRoom())return false;
+    if(this.isOriginalOwnOrchardRoom()||this.isOriginalOwn711Room()||this.isOriginalOwnSaltBeaconRoom()||this.isOriginalOwnCloudEmptyKitRoom()||this.isOriginalOwnNightRackShiftRoom()||this.isDawnTwoWaterlinesRoom())return false;
     return this.attemptWorldSave(reason) === 'saved';
   }
 
@@ -11239,6 +11355,7 @@ export class RoomRuntime {
   savePlayerSnapshotsNow(reason: string = 'manual'): boolean {
     if(this.isOriginalOwnSaltBeaconRoom())return false;
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if (this.isOriginalOwn711Room()||this.status === RoomStatus.CLOSED||!originalOrdinaryPlayFrameMayAdvance(this)) return false;
     const db = this.db;
@@ -11482,6 +11599,7 @@ export class RoomRuntime {
    */
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     if (this.status === RoomStatus.CLOSED) return false;
     this.pendingNativeIntervalLedger = null;
@@ -11801,8 +11919,9 @@ export class RoomRuntime {
   step(prevSnapshot: RoomState | null = null,
     valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array {
     const ownOrchard=this.isOriginalOwnOrchardRoom(),own711=this.isOriginalOwn711Room(),ownSaltBeacon=this.isOriginalOwnSaltBeaconRoom(),ownCloudEmptyKit=this.isOriginalOwnCloudEmptyKitRoom(),ownNightRackShift=this.isOriginalOwnNightRackShiftRoom();
-    const selectedCut=ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift;
-    if(ownOrchard&&!this.originalOrchardStepping||own711&&!isActualOriginalOwn711FrameInvocation(this)||
+    const twoWaterlines=this.isDawnTwoWaterlinesRoom();
+    const selectedCut=twoWaterlines||ownOrchard||own711||ownSaltBeacon||ownCloudEmptyKit||ownNightRackShift;
+    if(twoWaterlines&&!this.#dawnTwoWaterlinesStepping||ownOrchard&&!this.originalOrchardStepping||own711&&!isActualOriginalOwn711FrameInvocation(this)||
         ownSaltBeacon&&!this.originalSaltBeaconStepping||ownCloudEmptyKit&&!this.originalCloudEmptyKitStepping||ownNightRackShift&&!this.originalNightRackShiftStepping||!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
        修前这条早退写在 `reapExpiredDisconnects()` **之前** ⇒ 全员断线 → 房间
@@ -12736,6 +12855,7 @@ export class RoomRuntime {
    */
   setAfk(userId: string, afk: boolean): boolean {
     if(this.isOriginalOwnCloudEmptyKitRoom())return false;
+    if(this.isDawnTwoWaterlinesRoom())return false;
     if(this.isOriginalOwnNightRackShiftRoom())return false;
     const m = this.members.get(userId);
     if (!m || !m.connected) return false;
