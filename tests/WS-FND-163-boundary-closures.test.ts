@@ -285,6 +285,15 @@ test('FND163-4 ★★ 注入:A4 判据有牙 —— 宿主丢掉第 4 参(老宿
   runtime.step();
   eq(runtime.lastSaveReason, 'interval', '★ 存档本身仍然成功(不是失败路径)');
   eq(runtime.lastSaveReport?.ledgerSaved, 0, '★ 报告如实记 0(没写就是没写)');
+  eq(runtime.lastSaveReport?.ledgerSkipped, 0, '没有导出给宿主的背包不算宿主跳过');
+
+  /* 用不同的计数识别串列。随后模拟没有这些字段的老宿主,不能沿用前一笔。 */
+  oldHost.saveToDb = () => ({ hpSaved: 2, hpSkipped: 3, memRow: 1, ledgerSaved: 4, ledgerSkipped: 5, ledgerDropped: 6 });
+  eq(runtime.saveWorldNow('manual'), true, '接收本次宿主报告');
+  eq(runtime.lastSaveReport?.ledgerSkipped, 5, '原样透传跳过数,与写入、丢弃、HP 分开');
+  oldHost.saveToDb = () => ({ hpSaved: 2, hpSkipped: 3, memRow: 1 });
+  eq(runtime.saveWorldNow('manual'), true, '老宿主照常返回');
+  eq(runtime.lastSaveReport?.ledgerSkipped, 0, '缺字段时按约定填零,不沿用上次跳过数');
 
   const db2 = openNodeSqlite(path);
   try {
