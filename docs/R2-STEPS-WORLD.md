@@ -138,6 +138,8 @@
 
 ## R2-WLD-03
 
+> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+
 > [#835](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/835) 按用户窄批准已合：仅既有新专库同一真实 W0 本人沿原16格干路到竹棚、读取原 #516 牌框及原路返脚；同合法 MEMBER 或 OWNER，未授权者不新增步进，已授权者撤权仅保原已走的安全返路。原 W0/K、W2、任务、借具、奖励、普通入口不改，未启用或运行。
 >
 > [#963](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/963) 本地热证只在现原同本人会话确证离原脚、在竹棚真实读取原 #516、再以原移动返回原脚时才报。旧路过、到过后返回及撤权安全退的判据不变；无永久记录、借具、章、普通入口、W2 或启用。
@@ -268,6 +270,8 @@
 
 ## R2-WLD-05
 
+> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
+
 > 已交件：archive_native_x_0101｜回页原公厅/继电工位 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 图、两名原生成年居民五分岗及原步行/休息回路 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`（16:33:18（UTC+8））。各自源码已合、待验；[实际六路](R2-TASK-BOARD.md#当前六路认领)，未运行、不启用跨区交通。
 
 > **12-29 13:08（UTC+8）｜执行中：`sol_world_1229`｜实际基线 `5b7bf681`。** 已合 #1221 原 W0 撤权退回方向保护；K0 旧地图和原脚未发现可明确纠错。转独立复核夜窑 #503 首件的真实原路、脚位与物料。 仅源码，不勾卡。
@@ -367,6 +371,8 @@
 - **核本人原来向与单格窄喉**　南北共用 `(43…45,26)`，其中任何一格被全挡都无第二条入退路。源台和双向真脚、积水或占位有一项未证实就不报可达；人在里侧只认实际尚能退的本侧，不传送补路。可退时沿现有干路回本人同访实际原来的 P0 或 P1，局部撤回不等于跨区。保原封岩 `(48,20)`，不改图、不接新宿主、不开放入口。
 
 ## R2-WLD-06
+
+> 执行中：`nightarchive_native_x_0101`｜四地区实际原地图、南崖 K0 / K9-P0 原门和同档真实往返｜19:33–19:34（UTC+8）｜基线 `5da6846a`。只限已批准新私有源码，原卡不勾；原他组认领与普通入口不动。
 
 > 本批已交件并合入、待验：archive_native_x_0101｜回页 64²/16 原页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 80²/25 页、原站脚与岩栅 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐两尺、四株麦、原两磨/炉/三处真箱槽及遮雨/干封本地场景 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地仍只地方链，未运行，本批认领释放。
 
