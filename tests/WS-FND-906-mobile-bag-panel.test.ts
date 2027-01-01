@@ -110,4 +110,42 @@ test906('FND906-8 ★ 背包格子:只有 1 件时不画件数,2 件起照画;�
   ok906(bagTexts906(0).fill.some((t) => t.endsWith(' ×1')), '点中只有 1 件的格子,详情写出 ×1');
 });
 
+import { buildView as view906, SLOTS_PER_PAGE as PAGE906, slotTooltip as tip906 } from '../client/src/ui/inventory.ts';
+import { hitInventoryPanel as hit906 } from '../client/src/ui/panel_hit.ts';
+import { slotRect as rect906 } from '../client/src/ui/panel_layout.ts';
+
+test906('FND906-9 ★ G65:翻到第 2 页,画出的格子、点中的格子和提示框是同一个', () => {
+  bagTexts906(-1); // 借它装好 320×568 的假 document / window
+  const ui = new Overlay906({ appendChild: (): void => undefined } as unknown as HTMLElement);
+  const view = view906({ page: 1 });
+  eq906(view.page, 1, '前提:有第 2 页');
+  const drawn = new Map<string, number>();
+  const probe = ui as unknown as {
+    drawItemIcon(id: number, r: { x: number; y: number }): void;
+    drawInventory(s: unknown, a: number): void;
+  };
+  probe.drawItemIcon = (id, r) => { drawn.set(`${r.x},${r.y}`, id); };
+  probe.drawInventory({ view, hoverSlot: -1, dragging: false, dragFrom: -1, activeCategory: null, invQuery: '' }, 1);
+  const L = ui.invLayout;
+  const shown = view.slots.map((sl, k) => ({ sl, k })).filter((x) => x.sl.visible);
+  ok906(shown.length > 0, '前提:第 2 页有可见格');
+  eq906(drawn.size, shown.length, '画出的图标数');
+  for (const { sl, k } of shown) {
+    const r = rect906(L, k);
+    eq906(drawn.get(`${r.x},${r.y}`), sl.item.id, `第 ${k} 格画出的物品`);
+    const hit = hit906(L, r.x + r.w / 2, r.y + r.h / 2, view.page, cats906());
+    eq906(hit.kind === 'slot' ? hit.slot : -1, PAGE906 + k, `第 ${k} 格点中的全局格号`);
+    eq906(ui.tooltipFor(PAGE906 + k, view), tip906(sl.item.id), `第 ${k} 格的提示框`);
+  }
+});
+
+test906('FND906-10 ★ G65:绘制层的页偏移只许乘 INVENTORY_PAGE_SLOTS', () => {
+  // 写死 160 和用常量今天算出来一样,行为判据分不出来,所以这里扫代码态源码。
+  const code = read906(new URL('../client/src/three/ui_binding.ts', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const factors = [...code.matchAll(/\bpage\s*\*\s*([\w$]+)/g)].map((m) => m[1]);
+  ok906(factors.length >= 2, '前提:两处页偏移都扫到了');
+  eq906(factors.filter((f) => f !== 'INVENTORY_PAGE_SLOTS'), [], '页偏移的乘数');
+});
+
 report('WS-FND-906');
