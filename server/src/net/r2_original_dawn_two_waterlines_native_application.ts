@@ -440,9 +440,9 @@ function assemble(selected:Selected):DawnTwoWaterlinesNativeApplication {
     view(h):DawnTwoWaterlinesNativeProjection|null {
       const p=proofView(h),one=carrier(room);
       if(!p||!one)return null;
-      const held=unresolved(),shown=held&&reported&&sameHold(held,reported)?null:held;
-      if(held&&!exactReadback(held.command,held.attemptEpoch)||
-         (p.postal?.awaitingExactReadback||p.returnBookmark?.awaitingExactReadback)&&!held)return null;
+      const pending=unresolved(),shown=pending&&reported&&sameHold(pending,reported)?null:pending;
+      if(pending&&!exactReadback(pending.command,pending.attemptEpoch)||
+         (p.postal?.awaitingExactReadback||p.returnBookmark?.awaitingExactReadback)&&!pending)return null;
       const office=officeCandidate(h);
       if(waiting!==null&&(waiting.h!==h||!canTickOffice(waiting,office)))cancelWait();
       const officeWait=waiting!==null?(office==='priming'?'priming' as const:'waiting' as const):

@@ -2839,12 +2839,13 @@ export async function openOriginalDawnTwoWaterlinesNativeRoot(input:DawnTwoWater
   const noteOperatorTouch=()=>operator===undefined||operatorProof?.noteDawnBookmarkOperatorNativeTouch(operator)===true;
   const possiblyTouched=()=>operator!==undefined&&operatorProof?.didDawnBookmarkOperatorPossiblyTouch(operator)===true;
   if(!selecting())throw Error('Private Dawn actual operator control changed during native preflight');
-  const source=readOriginalDawnTwoWaterlinesOwner(owner);
+  const selectedOwner=readOriginalDawnTwoWaterlinesOwner(owner);
   const uuid=(x:unknown):x is string=>typeof x==='string'&&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(x)?.[0]===x;
-  if (!source||!uuid(installation)||typeof file!=='string'||process.platform==='win32'||
+  if (!selectedOwner||!uuid(installation)||typeof file!=='string'||process.platform==='win32'||
       typeof process.getuid!=='function'||!isAbsolute(file)||basename(file)!==DAWN_TWO_WATERLINES_FILE_BASENAME||
       (mode!=='create'&&mode!=='reopen')) throw Error('Explicit current private Dawn owner and local native path required');
+  const source=selectedOwner;
   const engine=process.getBuiltinModule('node:sqlite') as unknown as {
     DatabaseSync:new(path:string,opts?:{open?:boolean;readOnly?:boolean;allowExtension?:boolean})=>NodeSqliteDb;
     constants?:Record<string,number>;

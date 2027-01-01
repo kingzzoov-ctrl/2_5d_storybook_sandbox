@@ -284,8 +284,9 @@ const unconfirmed=Object.freeze({status:'unconfirmed'} as const);
 const notRun=Object.freeze({status:'not-run'} as const);
 export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoWaterlinesOwner,choice:Choice,
     selection:DawnTwoWaterlinesNativeSelection) {
-  const source=readOriginalDawnTwoWaterlinesOwner(owner);
-  if(!source)throw Error('Private Dawn one-use application constructor required');
+  const selectedOwner=readOriginalDawnTwoWaterlinesOwner(owner);
+  if(!selectedOwner)throw Error('Private Dawn one-use application constructor required');
+  const source=selectedOwner;
   const {consumeDawnTwoWaterlinesNativeSelection}=await import('../net/r2_original_dawn_two_waterlines_native_application.ts');
   const appSelection=consumeDawnTwoWaterlinesNativeSelection(selection,owner,choice);
   if(readOriginalDawnTwoWaterlinesOwner(owner)!==source||!appSelection)
