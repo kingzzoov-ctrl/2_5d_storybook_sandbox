@@ -379,7 +379,7 @@
 
 ## R2-QUE-06
 
-> 执行中：sugar_native_x_0101 / sugar_entry_x_0101｜糖汐本人原本地工艺与干封签收；archive_native_x_0101 / archive_entry_x_0101｜回页本人双独立原案和本地继电签回；不冒正式运输或三因果｜2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`｜[实际六路](R2-TASK-BOARD.md#当前六路认领)。仅源码，未合入/运行。
+> 执行中：sugar_native_x_0101 / sugar_entry_x_0101｜糖汐本人原本地工艺与干封签收，2027-01-01 16:01–16:02（UTC+8）｜基线 `eebe1770`。已交件：archive_native_x_0101 / archive_entry_x_0101｜回页本人双独立原案及真实本地继电签回，16:17:21（UTC+8）[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351) `5d201dc1` 源码已合、待验。[实际六路](R2-TASK-BOARD.md#当前六路认领)；未运行，不冒正式运输、三因果或中央改令，整卡不勾。
 
 进入本人原选版前按[晨曦三版待核回执](WS-07-net-persist.md#晨曦三版待核回执)分别核对水线、邮班和本地书签，另记新双房去返。
 
