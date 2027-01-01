@@ -80,4 +80,32 @@ test('FND845 最近的一侧是深水时不往水里推', () => {
   near(got, CELL + 0.2, CELL - R, '北侧');
 });
 
+test('FND845 靠地图边缘脱困时整个圆留在图内,下一拍仍能站稳', () => {
+  const sim = new WorldSim({ sizeCells: 24, mobs: false, wiring: false });
+  sim.addPlayer('p1', CELL, CELL - 3);
+  sim.setCell(0, CELL, { obj: 106 });
+  ok(sim.physics.isSolidCell(0, CELL), '地图西缘有实心格');
+  const body = sim.physics.bodies.get('p1')!;
+  body.x = 0.1;
+  body.y = CELL + 0.2;
+  for (let step = 1; step <= 2; step++) {
+    sim.physics.step();
+    near(body, R, CELL - R, '西缘向北后横向收进地图');
+    ok(body.x >= R, '圆边不越界');
+  }
+});
+
+test('FND845 水中墙不能把人推出到无桥深水,有桥时仍选最近侧', () => {
+  for (const bridge of [false, true]) {
+    const got = stepInside(CELL + 0.2, CELL + 0.4, (sim) => {
+      const water = { elev: Elevation.DEEP, base: BaseFluid.SHALLOW_WATER, floor: 0 };
+      sim.setCell(CELL, CELL, { ...water, obj: 106 });
+      sim.setCell(CELL - 1, CELL, { ...water, obj: bridge ? 380 : 0 });
+      ok(sim.physics.isSolidCell(CELL, CELL), '水中仍有墙');
+    });
+    if (bridge) near(got, CELL - R, CELL + 0.4, '就近上西桥');
+    else near(got, CELL + 0.2, CELL - R, '走北面干地');
+  }
+});
+
 report('WS-FND-845-unstick-small-push');
