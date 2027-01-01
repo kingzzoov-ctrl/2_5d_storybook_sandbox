@@ -285,7 +285,7 @@ test('FND163-4 ★★ 注入:A4 判据有牙 —— 宿主丢掉第 4 参(老宿
   runtime.step();
   eq(runtime.lastSaveReason, 'interval', '★ 存档本身仍然成功(不是失败路径)');
   eq(runtime.lastSaveReport?.ledgerSaved, 0, '★ 报告如实记 0(没写就是没写)');
-  eq(runtime.lastSaveReport?.ledgerSkipped, 0, '没有导出给宿主的背包不算宿主跳过');
+  eq(runtime.lastSaveReport?.ledgerSkipped, 0, '未转交给原写口的背包不记为跳过');
 
   /* 用不同的计数识别串列。随后模拟没有这些字段的老宿主,不能沿用前一笔。 */
   oldHost.saveToDb = () => ({ hpSaved: 2, hpSkipped: 3, memRow: 1, ledgerSaved: 4, ledgerSkipped: 5, ledgerDropped: 6 });

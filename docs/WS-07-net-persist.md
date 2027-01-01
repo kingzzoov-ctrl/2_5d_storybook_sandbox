@@ -26,7 +26,13 @@
 
 [集中验收](../tests/WS-FND-304-quest-read-fail-guard.test.ts)先看 11 至 13，再对照 8 与 10。检查混批写入与跳过计数、写入观察和字节差异。重点把一行改成明细两件但总量为零，模拟只读回差事，分别经短周期与整房保存，核对原行及本地背包。没有物品明细的进度保存不得复原实物。真实扣到零的当前物料账仍能写空。
 
-[总装后续](R2-STEPS-HOST.md#r2-int-02)还需核房间长周期报告、换席残包与正式写者。不要把整房保存成功当作某人新进度落盘的证据。
+### 长短保存的跳过数
+
+[房间](../server/src/net/room.ts)在本次长保存成功后，向 `lastSaveReport` 写入宿主的 `ledgerSaved`、`ledgerSkipped` 和 `ledgerDropped`。与短保存的 `lastLedgerTrackReport` 分开看。老宿主缺字段时按兼容约定记零。未执行、失败或者重入时，先看调用结果和错误，不能拿旧报告当本次结果。
+
+集中验收先核 [163 第 4 项](../tests/WS-FND-163-boundary-closures.test.ts)的不同计数和旧宿主缺字段，再核 [304 第 13 项](../tests/WS-FND-304-quest-read-fail-guard.test.ts)。只读回任务的那名玩家原包两件但总量为零，短保存和长保存应各报跳过一份、写入零份，库存原文不变。混批只看计数定位不了具体玩家，逐人验收仍要对照同一次导出与库行。
+
+[总装后续](R2-STEPS-HOST.md#r2-int-02)还需核换席残包与正式写者。不要把整房保存成功当作某人新进度落盘的证据。
 
 [夜窑首块白砖](R2-NIGHT-KILN-PRIVATE-NATIVE-JOINT.md#首块白砖的回程与结算)的原生移动和 K3 凭据在 SQLite 与工坊实例核验后绑定，保留事务内复核和提交后发布。
 
