@@ -18,7 +18,7 @@
  *   3 27 格真值表(三项各取 true / false / null):逐行状态、行首标记、三个计数、total、汇总句、note 的有无
  *   4 汇总句与整行文本的精确字串(五个代表输入 + 三行逐字)
  *   5 `note`:有未知才带、原样带出(含首尾空白)、默认空串、只剩 1 项未知也带、已知全部时不带
- *   6 【注释缺陷的现状钉】分母恒为 total = 3,未知项也算在分母里(见该条 test 的说明)
+ *   6 【现行口径】分母恒为 total = 3,未知项也算在分母里(见该条 test 的说明)
  *   7 输入键与行的对应(不串位)、多余键被忽略、`undefined` / 缺省 / `null` 三种写法等价、零实参
  *   8 返回新对象、改返回值不影响下一次、冻结的入参不报错、`RUSH_START_CONDITIONS` 不被污染
  *   9 行里的 id / label 来自 `RUSH_START_CONDITIONS` 同序同值,且是拷贝(改行不改表)
@@ -170,8 +170,8 @@ test('FND646-5 note:有未知才带、原样带出、默认空串、只剩 1 项
   eq(rushReadinessOf({}, RUSH_SNAPSHOT_GAP).note, RUSH_SNAPSHOT_GAP, '生产口径:全未知 + 缺口说明 ⇒ 原样带出缺口说明');
 });
 
-test('FND646-6 【注释缺陷的现状钉】分母恒为 total = 3,未知项也算在分母里', () => {
-  /* ⚠️ 已知缺陷的现状钉,不是设计确认:
+test('FND646-6 【现行口径】分母恒为 total = 3,未知项也算在分母里', () => {
+  /* 2027-01-01 订正(G66):`rush_readiness.ts` 两处注释已改成与实现一致;下文引号里是改前原文,留作来历。
      `rush_readiness.ts:28-29` 的头注释写「未知的那些单独报数 —— 不混进分子,也不混进分母」;
      而 `:92` 的字段注释示例是 `急行开工 1/3 满足(<3 项未知>)`(分母 3 与 3 项未知并存),实现是 `已知 ${met}/${total}`,
      `total = rows.length = 3`,即未知项**在**分母里。两处注释互相矛盾,实现与 151-5 钉的 `3/3` 一致、与 `:92` 的分母一致,
@@ -179,7 +179,7 @@ test('FND646-6 【注释缺陷的现状钉】分母恒为 total = 3,未知项也
      (`:92` 示例还少了「已知」二字、且 `<3 项未知>` 与该例的 `1/3` 在数字上对不上,见 cg5_findings「发现但没动」。) */
   const one = rushReadinessOf({ canteen: true });
   eq([one.met, one.unmet, one.unknown, one.total], [1, 0, 2, 3], '1 满足 + 2 未知:total 仍是 3(不是已知数 1)');
-  eq(one.text, '急行开工 已知 1/3 满足(2 项未知)', '分母写 3,不写 1;不是 `:92` 示例里的 `1/3 满足(<3 项未知>)`');
+  eq(one.text, '急行开工 已知 1/3 满足(2 项未知)', '分母写 3,不写 1;不是改前 `:92` 示例里的 `1/3 满足(<3 项未知>)`');
   const none = rushReadinessOf();
   eq([none.met, none.total], [0, 3], '全未知:分子 0、分母 3(不是 0/0)');
   eq(rushReadinessOf({ canteen: true, stations: false }).total, 3, 'total 与已知项数无关');

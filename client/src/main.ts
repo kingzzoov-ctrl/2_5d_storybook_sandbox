@@ -1690,6 +1690,17 @@ function main(): void {
     }
   });
   touchBar.mount(root);
+  handle.setPaintedPanelSink((panel) => {
+    panelNote = `面板 ${panel}`;
+    /* ★ WS-FND-166:触摸条**高亮当前面板**(玩家一眼看出按哪个会关掉)。
+       值就是 `UiPanel` 的字符串词表 —— 这里不另做映射,避免第二份对照表。 */
+    touchBar.setActivePanel(panel);
+    /* ★ WS-FND-906:手机上背包摊开时,右侧动作钮和快捷栏压着格子 ⇒ 让开(样式在 `index.html`)。
+       开关背包的钮在 `#touch_bar` 里,不受影响。 */
+    document.body.classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY);
+    /* ★ WS-FND-913:配方面板开着时背包同屏可点,手机上同样让开。 */
+    document.body.classList.toggle('recipe-open', coarsePointer && panel === UiPanel.RECIPE_TREE);
+  });
   /* 触屏合成 / 放置:桌面有 N / Q 键,与「采集 / 拾取」圆钮同一条规矩只在触屏挂;判定在 ui/craft_panel.ts、ui/place_tap.ts(有判据),这里只接端口。 */
   function clearOriginalOvenRelight(flight:OriginalOvenRelightFlight|null):void {
     if (flight===null||pendingOriginalOvenRelight!==flight) return;
@@ -3354,7 +3365,7 @@ function main(): void {
          判据只有一条:第一份**权威**数据到了(联机时 = 握手给了自己的 id)或本来就没会话
          (`?server=off`)。判死(failed/closed)时也撤掉 —— 那时该看的是超时/拒因那几行。
        2 **慢档 500ms**:`summary()` 会投影所有立牌,按帧拉太贵 ⇒ 每 500ms 一次,
-         把 `atlasOk` / `atlasErr` / 当前面板变成屏幕上读得到的字。 */
+         把 `atlasOk` / `atlasErr` 变成屏幕上读得到的字。当前面板由绘制完成时同步。 */
     if (!readySeen) {
       const dead = session !== null && (session.state === 'failed' || session.state === 'closed');
       if (session === null || handle.store.localPlayerId !== '' || dead) {
@@ -3369,7 +3380,6 @@ function main(): void {
         const s = handle.summary() as {
           atlasOk?: unknown;
           atlasErr?: unknown;
-          wiring?: { stateMachine?: { panel?: unknown } };
         };
         if (s.atlasOk === true) {
           atlasNote = '图集 已就绪';
@@ -3378,16 +3388,6 @@ function main(): void {
         } else {
           atlasNote = '图集 加载中…(格子暂为色块占位)';
         }
-        const panel = s.wiring?.stateMachine?.panel;
-        panelNote = `面板 ${typeof panel === 'string' && panel !== '' ? panel : '无'}`;
-        /* ★ WS-FND-166:触摸条**高亮当前面板**(玩家一眼看出按哪个会关掉)。
-           值就是 `UiPanel` 的字符串词表 —— 这里不另做映射,避免第二份对照表。 */
-        touchBar.setActivePanel(typeof panel === 'string' ? (panel as UiPanel) : UiPanel.NONE);
-        /* ★ WS-FND-906:手机上背包摊开时,右侧动作钮和快捷栏压着格子 ⇒ 让开(样式在 `index.html`)。
-           开关背包的钮在 `#touch_bar` 里,不受影响。 */
-        document.body.classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY);
-        /* ★ WS-FND-913:配方面板开着时背包同屏可点,手机上同样让开。 */
-        document.body.classList.toggle('recipe-open', coarsePointer && panel === UiPanel.RECIPE_TREE);
       } catch (e) {
         /* ⚠️ 读数失败**不许**把 HUD 打崩:如实写一句并留着上一帧的值。 */
         atlasNote = `图集 状态读不到(handle.summary 抛错:${(e as Error).message})`;
@@ -3576,6 +3576,8 @@ function main(): void {
     onNpcDialogueLinkLost = undefined;
     retireOwnFinaleDiary=undefined;
     npcPanel.dispose();
+    handle.setPaintedPanelSink(null);
+    document.body.classList.remove('bag-open', 'recipe-open');
     touchBar.dispose();
     retireDesktopCraft = undefined;
     clearOriginalOvenRelight(pendingOriginalOvenRelight);
