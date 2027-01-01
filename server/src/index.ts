@@ -252,7 +252,7 @@ export interface AssembleDeps {
   memory?: boolean;
   /**
    * ★ WS-FND-252:炼金 LLM 的环境变量(`ALCHEMY_LLM_BASE_URL` / `ALCHEMY_LLM_MODEL` / `ALCHEMY_LLM_API_KEY`,可选 `ALCHEMY_LLM_TIMEOUT_MS`)。
-   * 缺省读 `process.env`;测试传字面量,免得环境里碰巧有这些变量时套件去外呼。三个必需项缺任一 ⇒ Stub(确定性降级,不外呼)。
+   * 缺省读 `process.env`;测试传字面量,免得环境里碰巧有这些变量时套件去外呼。三个必需项缺任一 ⇒ Stub(不外呼;新组合的炼金明确失败、不扣料,G73)。
    */
   alchemyEnv?: Readonly<Record<string, string | undefined>>;
   /** 世界边长(格),直接透传给 `WorldSim`。 */
