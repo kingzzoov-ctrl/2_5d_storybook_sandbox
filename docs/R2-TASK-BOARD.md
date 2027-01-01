@@ -141,6 +141,8 @@ G96 / CMB-01 · 01-01 00:25（UTC+8） · Codex 在 `fix/g96-repeat-feedback` �
 
 INT-02 / END-05 集成 · 01-01 08:22（UTC+8） · 静审通过 · Codex / `fix/ts1317-native-guards` · [原生入口的类型与身份复核](WS-07-net-persist.md#原生入口的类型与身份复核)，代码 `12e18818` 经 cold_review 与 cross_review 独立静审，叠加 #1322 后类型错误为零，已合 [#1324](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1324) `20ad354c`，释放本段，未运行测试 · 基线 `0a2747b5`。仅收口 169 个严格类型错误，独占原 #711 手机入口、原生端口方法取值、SQLite 原木剑 markerControl、潮盐/云缆/夜窑 private_actor 与 private_service 及潮盐 private_composer 的类型守卫段。不改共享协议、注册、库表及类型基线。
 
+INT-02.BAG-META-B · 01-01 09:30（UTC+8） · 进行中 · Codex / `fix/int02-long-save-skipped` · 基线 `72070970`。接回 END-05 已交付的房间长存报告，独占 `server/src/net/room.ts` 的 `lastSaveReport` 定义与赋值和 304、163 判据。保留地形、原镇 #502 候选与其他私档各段。
+
 ## 当前六路认领
 
 **2027-01-01 08:30（UTC+8）｜现行六路（Dot 原生 GPT-6.2 Sol / XHigh）｜实际基线 `0a2747b5`。** 用户 08:18 已分别批准普通房重置/重连地形代次、原镇 #502 同档账及冷续接线、actor 三处过时登记和计数；不新增通行、公开入口、物权或奖励。六路实际认领，只做相互独立段，原外组 END-01/03/04 认领保留。未测试、未启用。
