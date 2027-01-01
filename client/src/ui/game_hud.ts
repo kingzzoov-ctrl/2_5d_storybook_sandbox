@@ -57,6 +57,8 @@ export interface GameHudView {
   originalBoboAltarRead?: string;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
+  /** Advances for a selected notice or actual nonempty attack receipt, never just for a redraw. */
+  toastRevision?: number;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
   bag: readonly { id: number; count: number }[];
   /** 背包总件数容量(0 = 还不知道) */
@@ -349,6 +351,7 @@ export function createGameHud(): GameHud {
   };
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
+  let lastToastRevision = 0;
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
   let paintedTalk: GameHudTalkPrompt | null = null;
@@ -976,8 +979,10 @@ export function createGameHud(): GameHud {
       paintedPrank = rest === null && paintedOffer === null && paintedTalk === null && promptText !== '' &&
         prank !== undefined && prank.text === promptText ? prank : null;
 
-      if (view.toast !== lastToast) {
+      const revision = view.toastRevision ?? 0;
+      if (view.toast !== lastToast || revision !== lastToastRevision) {
         lastToast = view.toast;
+        lastToastRevision = revision;
         toastUntil = view.toast === '' ? 0 : nowMs + TOAST_MS;
         els.toastLine.textContent = view.toast;
       } else if (missedTalk !== null && !keysDisposed) {
