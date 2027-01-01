@@ -136,4 +136,60 @@ test('FND943-5 320 宽开配方,主线卡正文留三行,背包和配方都不�
     ok(after !== undefined && /display:\s*none\s*!important/.test(after.split('}')[0]!), '祭坛说明让位');
   }
 });
+test('FND943-6 真实画布这一帧切换触屏栏与网页标记,无需等诊断读数', () => {
+  const main = readFileSync(new URL('../client/src/main.ts', import.meta.url), 'utf8');
+  const boot = readFileSync(new URL('../client/src/three/boot.ts', import.meta.url), 'utf8');
+  const start = main.indexOf('handle.setPaintedPanelSink((panel) => {');
+  const end = main.indexOf('\n  });', start);
+  ok(start > 0 && end > start && start < main.indexOf('if (nowMs - lastPollMs >= 500)'), '注册不在慢档里');
+  ok(boot.includes('setPaintedPanelSink: (fn) => ui.setPaintedPanelSink(fn)'), '实际画布端口');
+  eq(main.split('touchBar.setActivePanel(').length - 1, 1, '诊断轮询不能在稍后改回旧面板');
+  ok(main.includes('handle.setPaintedPanelSink(null)'), '卸载时撤销回调');
+  const wire = new Function('handle', 'UiPanel', 'document', 'coarsePointer', 'touchBar',
+    "let panelNote = '';\n" + main.slice(start, end + '\n  });'.length));
+  withCanvas((ui) => {
+    const events: UiPanel[] = [];
+    const classes = new Set<string>();
+    const doc = { body: { classList: { toggle(name: string, show: boolean) {
+      if (show) classes.add(name); else classes.delete(name);
+    } } } };
+    const bar = { setActivePanel(panel: UiPanel) { events.push(panel); } };
+    wire(ui, UiPanel, doc, true, bar);
+    ui.draw(state(UiPanel.NONE));
+    ui.draw(state(UiPanel.INVENTORY));
+    eq([...classes], ['bag-open'], '首次画包即避让');
+    ui.draw(state(UiPanel.RECIPE_TREE));
+    eq([...classes], ['recipe-open'], '切换同一帧清除旧标记');
+    ui.draw(state(UiPanel.RECIPE_TREE));
+    ui.draw(state(UiPanel.NONE));
+    eq(classes.size, 0, '关闭即恢复');
+    eq(events, ['NONE', 'INVENTORY', 'RECIPE_TREE', 'NONE'], '只在首次、变化时通知');
+    wire(ui, UiPanel, doc, false, bar);
+    ui.draw(state(UiPanel.INVENTORY));
+    eq(classes.size, 0, '非触屏不挂手机样式');
+    ui.setPaintedPanelSink(null);
+    ui.draw(state(UiPanel.RECIPE_TREE));
+    eq(events.length, 5, '撤销后不再通知');
+  });
+});
+
+test('FND943-7 触屏重排中断后,下一帧同一面板仍须补齐布局', () => {
+  withCanvas((ui) => {
+    const bar = createTouchBar(() => {});
+    let attempts = 0;
+    bar.relayout = () => {
+      attempts++;
+      if (attempts === 1) throw new Error('一次性重排中断');
+    };
+    ui.setPaintedPanelSink(panel => bar.setActivePanel(panel));
+    const s = state(UiPanel.RECIPE_TREE);
+    ui.draw(s);
+    eq(attempts, 1, '首次失败仍画完');
+    ui.draw(s);
+    eq(attempts, 2, '下一帧补排');
+    ui.draw(s);
+    eq(attempts, 2, '成功后同一面板不再重排');
+  });
+});
+
 report('WS-FND-943');
