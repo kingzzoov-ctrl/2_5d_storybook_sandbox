@@ -53,6 +53,7 @@ import {
   type DecodedTerrainFrame,
 } from '../../../shared/net/terrain.ts';
 import type { ChunkInput } from '../stage/tile_mesh.ts';
+import { ORDINARY_TERRAIN_SIDE } from '../../../shared/net/terrain_generation.ts';
 
 /** 存下来的一块。`tiles` 是解码时新造的独立数组(不与线上缓冲共享)。 */
 export interface StoredChunk {
@@ -62,6 +63,20 @@ export interface StoredChunk {
   version: number;
   tiles: Uint32Array;
 }
+
+/**
+ * Renderer-only occupancy. Empty entries have no native version and never
+ * reach get()/versions(). The optional array flags travel through the existing
+ * onTerrain -> chunks()/dirty() renderer handoff, not any action/prediction API.
+ */
+interface DisplayChunk extends ChunkInput {
+  readonly displayOnlyEmpty?: true;
+  readonly ordinaryScopedReplace?: true;
+}
+export type TerrainDisplayChunks = DisplayChunk[] & {
+  readonly ordinaryDirtyOnly?: true;
+  readonly ordinaryCompleteSide?: typeof ORDINARY_TERRAIN_SIDE;
+};
 
 /** 一次落地的结果(可观测:调用方不必自己再 diff 一遍)。 */
 export interface ChunkApplyResult {
@@ -89,6 +104,12 @@ export interface ChunkApplyResult {
 export class ClientChunkStore {
   private readonly byKey = new Map<string, StoredChunk>();
   private readonly dirtyKeys = new Set<string>();
+  private readonly displayEmpty = new Map<string, DisplayChunk>();
+  private readonly pendingDisplayEmpty = new Map<string, DisplayChunk>();
+  // Preserve the exact preimage of accepted but not yet consumed native draw work.
+  private readonly pendingOrdinaryReal = new Map<string, { real: StoredChunk | undefined; empty: DisplayChunk | undefined }>();
+  private ordinaryDirtyOnly = false;
+  private ordinaryComplete = false;
   private frames = 0;
   private terrainWrites = 0;
 
@@ -123,9 +144,14 @@ export class ClientChunkStore {
       const key = terrainChunkKey(c.cx, c.cy);
       /* 落地的顺序 = 「删掉旧的再放新的」⇒ Map 里最近写入的排在最后,
          而 `chunks()` 另有稳定排序(见 `sortKeys`)⇒ 两者互不干扰。 */
+      if (this.ordinaryDirtyOnly && !this.pendingOrdinaryReal.has(key)) {
+        this.pendingOrdinaryReal.set(key, { real: this.byKey.get(key), empty: this.displayEmpty.get(key) });
+      }
+      this.pendingDisplayEmpty.delete(key);
+      this.displayEmpty.delete(key);
       if (this.byKey.delete(key)) replaced += 1; else added += 1;
       this.byKey.set(key, { key, cx: c.cx, cy: c.cy, version: c.version, tiles: c.tiles });
-      this.dirtyKeys.add(key);
+      if (!this.ordinaryDirtyOnly) this.dirtyKeys.add(key);
       changed.add(key);
     }
     this.frames += 1;
@@ -150,25 +176,90 @@ export class ClientChunkStore {
     return this.byKey.get(key);
   }
 
-  /** 全部块,顺序 = 按 (cy, cx) 升序(与写入顺序、帧顺序**无关**)。 */
-  chunks(): ChunkInput[] {
-    return this.sortKeys(this.byKey.keys()).map((k) => {
-      /* 上面刚数过的键一定在:非空断言在这里是"同一份 Map 的两句话"。 */
+  /** Accepted Welcome only; opting in never changes native received-chunk data. */
+  setOrdinaryTerrainDisplay(enabled: boolean): void {
+    this.retireOrdinaryTerrainDisplay();
+    this.ordinaryDirtyOnly = enabled;
+  }
+
+  /** Discard unconsumed empty work; already drawn chunks stay as display backup. */
+  retireOrdinaryTerrainDisplay(): void {
+    this.ordinaryComplete = false;
+    this.pendingDisplayEmpty.clear();
+    if (this.pendingOrdinaryReal.size > 0) {
+      for (const [key, prior] of this.pendingOrdinaryReal) {
+        this.byKey.delete(key);
+        this.displayEmpty.delete(key);
+        if (prior.real !== undefined) this.byKey.set(key, prior.real);
+        if (prior.empty !== undefined) this.displayEmpty.set(key, prior.empty);
+      }
+      this.pendingOrdinaryReal.clear();
+      this.terrainWrites += 1;
+    }
+  }
+
+  /** Called only after the current Session independently verifies manifest + END. */
+  confirmOrdinaryTerrainDisplay(): void {
+    if (this.ordinaryDirtyOnly) this.ordinaryComplete = true;
+  }
+
+  /** Stage a bounded group from that confirmed mask for the synchronous renderer. */
+  stageOrdinaryDisplayEmpty(
+    empty: readonly { cx: number; cy: number }[],
+    canonicalTiles: Uint32Array,
+  ): string[] {
+    if (!this.ordinaryComplete) return [];
+    const changed: string[] = [];
+    for (const { cx, cy } of empty) {
+      const key = terrainChunkKey(cx, cy);
+      if (this.displayEmpty.has(key) || this.pendingDisplayEmpty.has(key)) continue;
+      this.pendingDisplayEmpty.set(key, { key, cx, cy, tiles: canonicalTiles, displayOnlyEmpty: true });
+      changed.push(key);
+    }
+    return changed;
+  }
+
+  /** 全部显示块,按 (cy,cx) 稳定排序。已证空白只供 renderer，不是线上存在的块。 */
+  chunks(): TerrainDisplayChunks {
+    const keys = new Set([...this.byKey.keys(), ...this.displayEmpty.keys(), ...this.pendingDisplayEmpty.keys()]);
+    const out = this.sortKeys(keys).map((k): DisplayChunk => {
+      const pendingEmpty = this.pendingDisplayEmpty.get(k);
+      if (pendingEmpty !== undefined) return { ...pendingEmpty, ordinaryScopedReplace: true };
+      const empty = this.displayEmpty.get(k);
+      if (empty !== undefined) return empty;
       const c = this.byKey.get(k) as StoredChunk;
-      /* `ChunkInput` 的形状取自 `tile_mesh.ts`:key / cx / cy / tiles。
-         ⇒ 建面侧不需要知道本类的存在(口子就是这一个函数的返回类型)。 */
-      return { key: c.key, cx: c.cx, cy: c.cy, tiles: c.tiles };
+      return { key: c.key, cx: c.cx, cy: c.cy, tiles: c.tiles,
+        ...(this.ordinaryDirtyOnly && this.pendingOrdinaryReal.has(k) ? { ordinaryScopedReplace: true as const } : {}) };
+    });
+    if (!this.ordinaryDirtyOnly) return out;
+    return Object.assign(out, {
+      ordinaryDirtyOnly: true as const,
+      ...(this.ordinaryComplete ? { ordinaryCompleteSide: ORDINARY_TERRAIN_SIDE as typeof ORDINARY_TERRAIN_SIDE } : {}),
     });
   }
 
   /** 还没被消费掉的脏 key(按 (cy,cx) 升序)。 */
   dirty(): string[] {
-    return this.sortKeys(this.dirtyKeys);
+    // Do not promote pre-Welcome/legacy dirty keys to current generation work.
+    return this.sortKeys(this.ordinaryDirtyOnly
+      ? new Set([...this.pendingOrdinaryReal.keys(), ...this.pendingDisplayEmpty.keys()])
+      : this.dirtyKeys);
   }
 
   /** 消费脏标记(接线点在重建完那批块**之后**;重复调用是幂等的)。 */
   clearDirty(): void {
-    this.dirtyKeys.clear();
+    if (this.pendingDisplayEmpty.size > 0) {
+      for (const [key, empty] of this.pendingDisplayEmpty) {
+        this.byKey.delete(key);
+        this.displayEmpty.set(key, empty);
+        this.dirtyKeys.delete(key);
+      }
+      this.pendingDisplayEmpty.clear();
+      this.terrainWrites += 1;
+    }
+    for (const key of this.pendingOrdinaryReal.keys()) this.dirtyKeys.delete(key);
+    this.pendingOrdinaryReal.clear();
+    if (!this.ordinaryDirtyOnly) this.dirtyKeys.clear();
   }
 
   /**
@@ -184,8 +275,10 @@ export class ClientChunkStore {
 
   /** 清空(重连换世代 / 卸载时用)。脏标记一并清。 */
   reset(): void {
+    this.setOrdinaryTerrainDisplay(false);
     if (this.byKey.size > 0) this.terrainWrites += 1;
     this.byKey.clear();
+    this.displayEmpty.clear();
     this.dirtyKeys.clear();
   }
 
