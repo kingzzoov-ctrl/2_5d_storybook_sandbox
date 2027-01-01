@@ -124,6 +124,8 @@
 
 ## R2-QUE-02
 
+> 执行中：creek_chapter_x_0101｜原 D2 实操/撤单边界与同件真签收；限 @5｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
+
 > [QUE-02](R2-TASK-BOARD.md#r2-que-02) 的 U 取回之后查[溪湾原邮台退件回执](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾原邮台退件回执)。区分刚退回、同号已退和结果未明。真实撤权与完整工作记录仍待接入。
 
 > 供水前核对[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)。D1 重点核用料后站位失效时整笔回滚，D2/D3 分别核原件和护岸窗口。
@@ -151,6 +153,8 @@
 > [#972](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/972) 已合：只在明确选择且原邮务已装的晨曦／溪湾专档，当前本人稳立原 U #516 的干脚 (57,21)，既有明确撤权、本人／队伍无原件待入账且开闸权实际为假时，才以同一原 SQLite 根将原件置为只能退回并记原 C1 补偿。真正提交后同访回读原号、原章账和当前路线头才提示回 P；按 [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 本人到 P 用同号真退，不代走或换线。缺授权或结果不明只查账。没有补接实际撤权账／完整出箱、普通或手机入口，无新源、奖励或水权；静审未运行。 [#1020](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1020) 已合原正式 D2 本人新领、盖印、签收的实脚窄修：原 P／J／U 同一在位活体须在原干肩落定，NORMAL、不搬不被搬、竖直速度为零，脚圈原干地与实际原生地格／流体／身体在原操作内复核；签收提交后仍核同一访次和脚。旧历史／退件／追回／开闸、原材料和权限不变，未改变共享 Runtime，不接新工棚、手机或新入口；仅静审，未运行。
 
 ## R2-QUE-03
+
+> 执行中：creek_chapter_x_0101｜本人溪湾三路线择一、实际首水与章末原据；creek_terrain_x_0101｜真现场与工料水务｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
 
 原 D1 退料和安装按[溪湾导板原批核对](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾导板原批核对)执行。先用两石走退回、重领与旧号重试，再用绳扎核一次供水。集中联验时须记录订单、库存和水场三处的前后结果。
 
@@ -577,6 +581,8 @@
 **回页本人对照札记（[#524](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/524)，任务数据）。** 先保留夜窑等回铃与回页北簿四栏写「清晨」两种事实，不推断谁下令或实际同刻。只读本人原受理下已核的原札记；潮盐两联和本人当代工单仍分别核收，单凭札记不认固定步、下一步或结案，不扩大已有隔离只读许可。
 
 ## R2-QUE-07
+
+> 执行中：creek_chapter_x_0101｜同本人同访次章账与原据，不替换普通房旧读口｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
 
 > 执行中：`sol_quest_1223`｜[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 原出工对账、[#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 原 D1/D3 同访实工证据，以及 [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已合。#854 只限显式选用的新专库：两名不同本人分别同意并完成本访原 D1 滤板、D3 岸工，另一名有权玩家先做的原最低供水另核；两笔原工证和既有 C1 合记同根。取消只解工单，不重扣；每人仍按 [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 到原下游水尺签自己的见证。无通行、新奖励或普通组队；未装库、启用或运行。
 >

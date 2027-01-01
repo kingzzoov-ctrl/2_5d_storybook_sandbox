@@ -24,6 +24,8 @@
 
 ## R2-WLD-01
 
+> 执行中：creek_terrain_x_0101｜三原房、原门与动态水务证明；creek_crossings_x_0101｜本人四次原门及实际交接｜2027-01-01 15:30–15:32（UTC+8）｜基线 `9a1f8200`｜[本轮认领](R2-TASK-BOARD.md#当前六路认领)。仅源码，尚未合入或运行。
+
 > **01-01 15:03:36（UTC+8）｜[#1344](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1344) `8d9e1965` 实际主干｜源码已合、待验：`west_site_x_0101`、`west_actor_x_0101`、`west_file_x_0101`｜仅新同档 Dawn WEST(2,12) ↔ Creek W0(0,34) 原路去返｜14:42–14:45 实际认领，源基线 `591651d2`，实合前重锚 `d8942cb5` 保留 #1343。** 实体原图/真实落脚、原去程和返程，不开 R14 或其他区，不加旧溪湾观察/物源/战斗权限；未验。
 
 > [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
