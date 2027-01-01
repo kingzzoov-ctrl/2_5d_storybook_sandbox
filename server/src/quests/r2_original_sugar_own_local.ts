@@ -1,5 +1,8 @@
 /** Deterministic personal Sugar Tide custody grammar. No raw handle, map,
  * account, host clock or actual material authority is created here. */
+import type { SugarGrain, SugarLocalScope } from '../../../shared/types/r2_original_sugar_own_local_private_play.ts';
+export type { SugarGrain, SugarLocalScope };
+export { SUGAR_GRAIN_ACTIONS, sugarGrainIndex } from '../../../shared/types/r2_original_sugar_own_local_private_play.ts';
 export const SUGAR_LOCAL_PUBLIC=Object.freeze([
   'read-low-marker','read-low-gauge','read-north-gauge','file-survey',
   'gather-nw','gather-sw','gather-ne','gather-se','mill','bake',
@@ -9,9 +12,6 @@ export type SugarLocalPublicAction=typeof SUGAR_LOCAL_PUBLIC[number];
 export type SugarLocalAction=SugarLocalPublicAction|'native-wet'|'native-expired';
 export type SugarSlot='north'|'south'|'receiving';
 export type SugarRoute=Exclude<SugarSlot,'receiving'>;
-export type SugarGrain='gather-nw'|'gather-sw'|'gather-ne'|'gather-se';
-export type SugarLocalScope=Readonly<{worldSaveId:string;saveEpoch:string;ownerId:string;
-  installation:string;roomId:string;terrainEpochRef:string}>;
 export type SugarLocalCommand=Readonly<{action:SugarLocalAction;ref:string;attemptEpoch:string}>;
 export type SugarCondition=Readonly<{frame:number;spent:number;wet:boolean}>;
 export const SUGAR_FRESH_UNITS=15360;
@@ -49,8 +49,6 @@ export const isSugarLocalPublicAction=(x:unknown):x is SugarLocalPublicAction=>
   typeof x==='string'&&SUGAR_LOCAL_PUBLIC.some(a=>a===x);
 export const isSugarLocalExposureAction=(x:unknown):x is 'native-wet'|'native-expired'=>x==='native-wet'||x==='native-expired';
 export const sugarGrain=(x:unknown):x is SugarGrain=>x==='gather-nw'||x==='gather-sw'||x==='gather-ne'||x==='gather-se';
-export const SUGAR_GRAIN_ACTIONS=Object.freeze(['gather-nw','gather-sw','gather-ne','gather-se'] as const);
-export function sugarGrainIndex(v:SugarGrain):0|1|2|3{return SUGAR_GRAIN_ACTIONS.indexOf(v) as 0|1|2|3;}
 const sugarRoute=(x:unknown):x is SugarRoute=>x==='north'||x==='south';
 export function parseSugarLocalScope(x:unknown):SugarLocalScope|null{
   try{

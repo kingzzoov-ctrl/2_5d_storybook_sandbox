@@ -16,7 +16,7 @@ import { WINDPASS_MAP } from '../world/chapters/crimson_windpass_scene.ts';
 import { WIND_SHIFT_ORDER_LAYOUT,WIND_SHIFT_ORDER_REST,WIND_SHIFT_ORDER_SEED }
   from '../world/r2_wind_own_shift_order_layout.ts';
 import { windShiftOrderDryFoot,windShiftOrderNativeWord } from '../world/r2_wind_own_shift_order_geometry.ts';
-import { windShiftActualClock,windShiftOrderRef,type WindShiftOrderScope } from '../quests/r2_original_wind_shift_order_story.ts';
+import { windShiftActualClock,windShiftOrderRef,type WindShiftOrderScope } from '../../../shared/types/r2_original_wind_shift_order_private_play.ts';
 import { WIND_SHIFT_ORDER_DUTIES,WIND_SHIFT_ORDER_NAMES,WIND_SHIFT_ORDER_NPCS,
   isOriginalWindShiftOrderResidentWalkWord,windShiftCurrentDuty,windShiftOrderResidentCell,windShiftOrderResidentNext,
   type WindShiftOrderDutySite,type WindShiftOrderNpc } from './r2_wind_own_shift_order_schedule.ts';

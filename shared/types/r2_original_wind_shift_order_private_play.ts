@@ -12,6 +12,24 @@ export const WIND_DIRECTIONS=Object.freeze(['north','east','south','west'] as co
 export const WIND_STATIONS=Object.freeze(['W1','W2','W4','W5','W8'] as const);
 const outcomes=Object.freeze(['committed','historical','not-run','unconfirmed'] as const);
 export type WindShiftOrderOperation=typeof WIND_SHIFT_ORDER_OPERATIONS[number];
+// Original native appointment vocabulary and frame arithmetic, not a clock or duty grant.
+export type WindShiftOrderScope=Readonly<{ownerId:string;roomId:string;worldSaveId:string;saveEpoch:string;installation:string;
+  appointmentVersion:'wind-own-station-appointments@1'}>;
+export const WIND_SHIFT_SITES=Object.freeze({
+  shelf:Object.freeze({person:'r2-windpass-zhushao',from:360,to:480}),
+  lower:Object.freeze({person:'r2-windpass-zhushao',from:540,to:660}),
+  upper:Object.freeze({person:'r2-windpass-feiyi',from:1080,to:1200}),
+  w8:Object.freeze({person:'r2-windpass-feiyi',from:1260,to:1320}),
+} as const);
+export const windShiftOrderFrame=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=0xffffffff&&!Object.is(v,-0);
+export function windShiftActualClock(frame:number){
+  if(!windShiftOrderFrame(frame))return null;
+  // WorldSim counts exactly 38400 genuine 32 Hz frames per 1200 s day,
+  // with original 06:00 starting phase. Integer calculation avoids rounding
+  // a near-boundary frame to the wrong side of a committed duty window.
+  const t=frame+9600,day=Math.floor(t/38400),minute=Math.floor(t%38400*1440/38400);
+  return Object.freeze({day,minute});
+}
 export type WindShiftOrderDirection=typeof WIND_DIRECTIONS[number];
 export type WindShiftOrderStation=typeof WIND_STATIONS[number];
 export type WindShiftOrderOutcome=typeof outcomes[number];

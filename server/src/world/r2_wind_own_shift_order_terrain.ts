@@ -10,7 +10,7 @@ import { FluidField,packFluidAmounts } from './fluid.ts';
 import { originalWindShiftOrderLayout,WIND_SHIFT_ORDER_SIDE,WIND_SHIFT_ORDER_PAGES,WIND_SHIFT_ORDER_SEED,
   WIND_SHIFT_ORDER_MAP,WIND_SHIFT_ORDER_LANDING } from './r2_wind_own_shift_order_layout.ts';
 import { isOriginalWindShiftOrderWorld,windShiftOrderNativeWord,windShiftOrderDryFoot } from './r2_wind_own_shift_order_geometry.ts';
-import { windShiftOrderFrame } from '../quests/r2_original_wind_shift_order_story.ts';
+import { windShiftOrderFrame } from '../../../shared/types/r2_original_wind_shift_order_private_play.ts';
 
 const SIDE=WIND_SHIFT_ORDER_SIDE,AXIS=SIDE/CHUNK_W,CELLS=CHUNK_W*CHUNK_W;
 let immutableBytes:Readonly<{roof:Uint8Array;zero:Uint8Array}>|undefined;

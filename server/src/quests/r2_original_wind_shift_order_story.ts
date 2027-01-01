@@ -1,5 +1,9 @@
 /** Original selected Windpass two-column local work order. Pure replay never
  * mints native evidence, people, a world clock, cargo, an opening or a writer. */
+import { WIND_SHIFT_SITES, windShiftOrderFrame, windShiftActualClock, type WindShiftOrderScope }
+  from '../../../shared/types/r2_original_wind_shift_order_private_play.ts';
+export { WIND_SHIFT_SITES, windShiftOrderFrame, windShiftActualClock };
+export type { WindShiftOrderScope };
 export const WIND_SHIFT_ORDER_ACTIONS=Object.freeze([
   'accept-order','read-lower','read-upper','submit-lower','submit-upper','verify-at-shelf',
   'record-lower-phase','record-upper-phase','file-at-w8',
@@ -7,8 +11,6 @@ export const WIND_SHIFT_ORDER_ACTIONS=Object.freeze([
 export type WindShiftOrderAction=typeof WIND_SHIFT_ORDER_ACTIONS[number];
 export type WindShiftOrderSite='shelf'|'lower'|'upper'|'w8';
 export type WindShiftOrderCommand=Readonly<{action:WindShiftOrderAction;ref:string;attemptEpoch:string}>;
-export type WindShiftOrderScope=Readonly<{ownerId:string;roomId:string;worldSaveId:string;saveEpoch:string;installation:string;
-  appointmentVersion:'wind-own-station-appointments@1'}>;
 export type WindShiftOrderEvidence=Readonly<{
   frame:number;tick:number;nativeRef:string;site:WindShiftOrderSite;bodyRef:string;personRef:string;
   appointmentId:string;day:number;minute:number;dutyRef:string;orderId:string;
@@ -23,18 +25,11 @@ export const WIND_SHIFT_ORDER_SITE:Readonly<Record<WindShiftOrderAction,WindShif
   'verify-at-shelf':'shelf','record-lower-phase':'lower','record-upper-phase':'upper','file-at-w8':'w8',
 });
 export const WIND_SHIFT_APPOINTMENT_VERSION='wind-own-station-appointments@1' as const;
-export const WIND_SHIFT_SITES=Object.freeze({
-  shelf:Object.freeze({person:'r2-windpass-zhushao',from:360,to:480}),
-  lower:Object.freeze({person:'r2-windpass-zhushao',from:540,to:660}),
-  upper:Object.freeze({person:'r2-windpass-feiyi',from:1080,to:1200}),
-  w8:Object.freeze({person:'r2-windpass-feiyi',from:1260,to:1320}),
-} as const);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const safe=/^[a-zA-Z0-9][a-zA-Z0-9._:@#-]{0,127}$/;
 const hex=/^[a-f0-9]{64}$/;
 const same=(r:RegExp,v:unknown):v is string=>typeof v==='string'&&r.exec(v)?.[0]===v;
 export const windShiftOrderRef=(v:unknown):v is string=>same(uuid,v);
-export const windShiftOrderFrame=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=0xffffffff&&!Object.is(v,-0);
 const combined=Object.freeze({
   'accept-order':'accepted','read-lower':'lowerRead','read-upper':'upperRead','submit-lower':'lowerSigned',
   'submit-upper':'upperSigned','verify-at-shelf':'shelfVerified','record-lower-phase':'lowerPhase',
@@ -63,14 +58,6 @@ export function parseWindShiftOrderCommand(v:unknown):WindShiftOrderCommand|null
        !windShiftOrderRef(v.attemptEpoch)||v.ref===v.attemptEpoch)return null;
     return Object.freeze({action:v.action as WindShiftOrderAction,ref:v.ref,attemptEpoch:v.attemptEpoch});
   }catch{return null;}
-}
-export function windShiftActualClock(frame:number){
-  if(!windShiftOrderFrame(frame))return null;
-  // WorldSim counts exactly 38400 genuine 32 Hz frames per 1200 s day,
-  // with original 06:00 starting phase. Integer calculation avoids rounding
-  // a near-boundary frame to the wrong side of a committed duty window.
-  const t=frame+9600,day=Math.floor(t/38400),minute=Math.floor(t%38400*1440/38400);
-  return Object.freeze({day,minute});
 }
 function evidenceOf(v:unknown):WindShiftOrderEvidence|null{
   if(!exactWindShiftObject(v,['frame','tick','nativeRef','site','bodyRef','personRef','appointmentId','day','minute','dutyRef','orderId'])||
