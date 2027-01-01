@@ -4,7 +4,7 @@
 
 ## 当前进度 / 交付清单
 
-**R2 普通玩家入口未开放。** 九区各已有至少一条本人私档地方实操链源码，最近合入回页本地原案与继电（[#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)）、绯樱双栏班单与 W8 核收（[#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)）、糖汐本地工艺与干封签收（[#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354)）。这是地方链源码覆盖 9/9，不是正式九章完工、跨区贯通或运行验收。
+**R2 普通玩家入口未开放（0/9）。** 九区各有至少一条本人私档地方实操链源码（9/9）；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) 已合晨曦→溪湾→夜窑→回页四区同档本人原主线、原路返回和冷续源码；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) 已合原普通 V1 本人首猎与果茶成长新私档源码。编号任务勾选 9/58；不代表九区全贯通、普通入口、正式九章或运行验收完成。
 
 **每天从[任务板](docs/R2-TASK-BOARD.md)开始。** 那里记录下一步、谁认领、还缺什么和勾选口径；[交付板](docs/DELIVERY-BOARD.md)查对应版本、PR 和源码证据。源码合入、运行验收和公开可玩是三件事。
 
