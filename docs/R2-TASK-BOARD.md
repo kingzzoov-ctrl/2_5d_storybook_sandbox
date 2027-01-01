@@ -89,7 +89,7 @@
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
 | END-16 | 主干起不了服：3 个文件解析失败 | 已合入 · 原修复静审通过 | root-29 / b300ff10 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误、server/src/net/room.ts（只改一处导入路径） | 开服模块和 play.ts 的直接引用能导入；未开服、未跑套件、原作者交件时未独审；同一代码 tsc 仍有 305 个错误，不在本项内。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-16)，本轮未运行 | 01-02 03:47 |
 | END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。余项已由 Codex 在 `fix/integration-1364-native` 接手，见[总装记录](R2-STEPS-HOST.md#r2-int-02)。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
-| END-18 | 河原首王回滚调用了不存在的 phaseSafeBoboRollback | 进行中 | root-29 / close/bobo-rollback-20270102 | server/src/sim/world_sim.ts（只改这一行守卫） | 该类型错误消失；服务端能导入；回滚行为留到最后一轮测 | 01-02 04:06 |
+| END-18 | 河原首王回滚调用了不存在的 phaseSafeBoboRollback | 待审 | root-29 / close/bobo-rollback-20270102 `5d27a940`（未合入） | server/src/sim/world_sim.ts（只改这一行守卫） | 类型错误 225→224，该名字的报错消失；world_sim.ts、index.ts 能导入。回滚行为未测；待独立只读复审 | 01-02 04:09 |
 
 ### 裁决记录（01-01）
 
