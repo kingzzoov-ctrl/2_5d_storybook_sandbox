@@ -2912,8 +2912,10 @@ export class RoomRuntime {
     hpSkipped: number;
     memRow: number;
     /* ★ WS-FND-163(A4):背包账那一段的落地数。老宿主 / 空账 ⇒ 记 0
-       (报告里这两个键**恒定出现**,读的人不必先判 undefined)。 */
+       (报告里这三个键**恒定出现**,读的人不必先判 undefined)。 */
     ledgerSaved: number;
+    /** 本次跳过的背包数。整房成功不能证明这些人的进度已随背包写入。 */
+    ledgerSkipped: number;
     ledgerDropped: number;
     /* ★ WS-FND-165(B1):房间系统台账那一段(结算幂等键集 + 房内第几天)。
        `systemsKeys` 是**真正落库**的键数 —— 「这一次到底把幂等账写进去没有」
@@ -10941,6 +10943,7 @@ export class RoomRuntime {
         memRow: r.memRow,
         /* 老宿主(没有这三个数)⇒ 如实记 0:报告里恒定出现,读的人不必先判 undefined。 */
         ledgerSaved: r.ledgerSaved ?? 0,
+        ledgerSkipped: r.ledgerSkipped ?? 0,
         ledgerDropped: r.ledgerDropped ?? 0,
         /* ★ WS-FND-165(B1):台账那一段 —— 老宿主(没有这三个数)⇒ 如实记 0。 */
         systemsRow: r.systemsRow ?? 0,

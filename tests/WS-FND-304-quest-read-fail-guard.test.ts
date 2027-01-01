@@ -576,6 +576,7 @@ test('FND304-13 背包首读失败但读到了差事，房间长短保存均不�
     eq(rowOf(r.db, u), raw, '短保存保留原行');
     eq(r.rt.saveWorldNow('manual'), true, '长保存整体成功');
     eq(r.rt.lastSaveReport?.ledgerSaved, 0, '没有虚报长保存写入');
+    eq(r.rt.lastSaveReport?.ledgerSkipped, 1, '长保存报告单列本人跳过,未把新进度当成已保存');
     eq(rowOf(r.db, u), raw, '长保存保留原行');
     eq(r.bag(u), {}, '保存没有将冷物品补进背包');
   } finally { r.shutdown([u]); processDies(r.roomId, [u]); }
