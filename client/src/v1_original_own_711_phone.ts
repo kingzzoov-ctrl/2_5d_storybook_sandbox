@@ -126,6 +126,7 @@ export type Own711PhoneAddon=Readonly<{
   rootId:string;pagePath:string;socketPath:string;assetPath:string;title:string;edition:string;
   connect(port:HTMLElement,link:()=>Readonly<{actorId:string;epoch:string;ready:boolean;send(payload:unknown):boolean}>|null):Readonly<{
     blocked():boolean;moveScale():number;paint():void;accept(value:unknown):void;retire():void;
+    effectiveWeapon?(wood:0|711):0|711|719|null;allowsOwn711Tools?():boolean;
   }>;
 }>;
 export function startSelectedOriginalOwn711Phone(d:Document,addon?:Own711PhoneAddon){
@@ -217,7 +218,8 @@ export function startSelectedOriginalOwn711Phone(d:Document,addon?:Own711PhoneAd
        v?.kind!=='known'||s.gear?.epoch!==s.epoch||v.tick!==s.room.meta.tick)return null;
     const p=ownBody(s.room,s.actorId);
     const actual=s.inventory.items.find(row=>row.id===711)?.count??0;
-    return p!==null&&p.weaponId===v.mainhand&&actual===v.count?v:null;
+    const effective=extra?.effectiveWeapon?extra.effectiveWeapon(v.mainhand):v.mainhand;
+    return p!==null&&effective!==null&&p.weaponId===effective&&actual===v.count?v:null;
   }
   function knownAcquire(s:Link|null):KnownAcquire|null{
     const g=known(s),v=s?.acquisition?.view;
@@ -235,7 +237,7 @@ export function startSelectedOriginalOwn711Phone(d:Document,addon?:Own711PhoneAd
   // connection. This is not a gear/body read or a movement/CHECK permission.
   function newActReady(){
     const ready=actionReady();
-    return ready&&ready.s.gear?.accepting===true?ready:null;
+    return ready&&ready.s.gear?.accepting===true&&extra?.allowsOwn711Tools?.()!==false?ready:null;
   }
   function validTargets(s:Link|null):WildlifeState[]{
     if(!s?.room||!s.actorId)return [];
@@ -256,7 +258,7 @@ export function startSelectedOriginalOwn711Phone(d:Document,addon?:Own711PhoneAd
         (itemById(row.id)?.name??row.label??'物品 #'+row.id)+' ×'+row.count).join('；'))+
       '。木剑持有 '+(bag.items.find(row=>row.id===711)?.count??0)+' 把，不代表装备。':'本人原包：待核';
     slotText.textContent=outstanding?.kind==='gear'?'原主手：原穿卸待核，不能据点击确认穿戴。':
-      v?'原主手：'+gearName(v.mainhand)+' · 原修订 '+v.revision+' · 原帧 '+v.frame+
+      v?(extra?.effectiveWeapon?.(v.mainhand)===719?'木剑原槽（传奇锤实装中）：':'原主手：')+gearName(v.mainhand)+' · 原修订 '+v.revision+' · 原帧 '+v.frame+
         (outstanding?.kind==='attack'?' · 原攻击待核':!outstanding&&s?.gear?.accepting===false?
           ' · 本连接当前不接收新穿卸或攻击':''):'原主手：等待当前原生包、身体和槽的实读。';
     bodyText.textContent=p?'原身体实收帧 '+s?.room?.meta.tick+' · 位置 '+p.x.toFixed(2)+'，'+p.y.toFixed(2)+

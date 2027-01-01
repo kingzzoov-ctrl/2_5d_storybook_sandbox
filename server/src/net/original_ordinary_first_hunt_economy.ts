@@ -5,6 +5,8 @@ import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { SLOW_TICK_HZ } from '../../../shared/types/physics.ts';
 import { observePlayerLedger,PLAYER_LEDGER_ITEM_MAX,PLAYER_LEDGER_VERSION } from '../db/repo.ts';
 import { readGrowthNativeContext,type GrowthNativeContext } from './original_ordinary_first_hunt_context.ts';
+import { isActualBoboEconRaw,readBoboNativeContext } from './original_ordinary_bobo_context.ts';
+import { readBoboBerrySpendPermit } from './original_ordinary_bobo_economy_permit.ts';
 import type { GrowthGroundStaging } from '../combat/original_ordinary_growth_ground.ts';
 import { FIRST_HUNT_BERRY,FIRST_HUNT_TEA,EMPTY_GROWTH_ECON,canonicalGrowthDrop,growthSafeCount,
   readGrowthEconWord,appendGrowthEcon,growthEconomyHasCapacity,expectedGrowthTeaDoses,matchesGrowthTeaRecipe,
@@ -59,7 +61,7 @@ function head(ctx:GrowthNativeContext,phase:Phase):Head|null{
     const r=rows[0];
     if(rows.length!==1||r?.slot!==1||r.owner_id!==ctx.ownerId||r.installation!==ctx.installation||
       !growthSafeCount(r.event_count)||typeof r.state_json!=='string')return null;
-    const replay=readGrowthEconWord(r.state_json);
+    const replay=readGrowthEconWord(r.state_json,readBoboNativeContext(ctx,phase)===ctx);
     if(!replay||replay.image.events.length!==r.event_count||!nativeSame(ctx,phase))return null;
     return Object.freeze({raw:r.state_json,count:r.event_count,replay});
   }catch{return null;}
@@ -232,7 +234,7 @@ export function captureGrowthEconTerminal(ctx:GrowthNativeContext):string{
   if(!vitals||vitals.downed||!Number.isFinite(vitals.hp)||vitals.hp<1||vitals.hp>vitals.maxHp||
     vitals.maxHp!==b.maxHp||Math.trunc(vitals.hp)!==b.hp||!nativeSame(ctx,'active'))return fail();
   const raw=JSON.stringify({v:1,events:h.replay.image.events,cold:{frame:ctx.frame,hp:vitals.hp,maxHp:vitals.maxHp,doses}});
-  const next=readGrowthEconWord(raw);
+  const next=readGrowthEconWord(raw,h.replay.bobo);
   if(!next)return fail();
   return raw===h.raw?raw:writeHead(ctx,h,next);
 }
@@ -252,7 +254,7 @@ export function observeGrowthEconTerminal(ctx:GrowthNativeContext):string|null{
 }
 export function restoreGrowthEconTerminal(ctx:GrowthNativeContext,word:string):boolean{
   if(!nativeSame(ctx,'active')||ctx.mode!=='restore'||permits.has(ctx)||observeGrowthEconTerminal(ctx)!==word)return false;
-  const stored=readGrowthEconWord(word);
+  const stored=readGrowthEconWord(word,readBoboNativeContext(ctx,'active')===ctx);
   const cold=stored?.image.cold;
   if(!stored||!cold||cold.frame!==ctx.frame)return false;
   const live=ctx.world.vitalsOf(ctx.ownerId);
@@ -278,7 +280,7 @@ export function readGrowthEconTerminalHp(raw:SqlConnection,owner:string,installa
     const r=all[0],b=raw.get('SELECT id,hp,max_hp FROM main.users WHERE id=?',[owner]);
     if(all.length!==1||r?.slot!==1||r.owner_id!==owner||r.installation!==installation||
       typeof r.state_json!=='string'||b?.id!==owner)return null;
-    const i=readGrowthEconWord(r.state_json),cold=i?.image.cold;
+    const i=readGrowthEconWord(r.state_json,isActualBoboEconRaw(raw,owner,installation)),cold=i?.image.cold;
     if(!i||!cold||i.image.events.length!==r.event_count||cold.frame!==frame||
       b.hp!==Math.trunc(cold.hp)||b.max_hp!==cold.maxHp)return null;
     return Object.freeze({hp:cold.hp,maxHp:cold.maxHp,word:r.state_json});
@@ -330,7 +332,7 @@ export function verifyGrowthEconPickedGround(raw:SqlConnection,owner:string,inst
     econWord:string,combatWord:string):boolean{
   try{
     if(readGrowthEconTerminalHp(raw,owner,installation,frame)?.word!==econWord)return false;
-    const e=readGrowthEconWord(econWord),c:unknown=JSON.parse(combatWord);
+    const e=readGrowthEconWord(econWord,isActualBoboEconRaw(raw,owner,installation)),c:unknown=JSON.parse(combatWord);
     if(!e||!isKnownBag(c)||c.installation!==installation||c.frame!==frame||!Array.isArray(c.cut)||c.cut.length>4096)return false;
     const ground=new Map<string,Readonly<{identity:NonNullable<ReturnType<typeof canonicalGrowthDrop>>;index:number|null}>>();
     for(const value of c.cut as unknown[]){
@@ -361,7 +363,7 @@ export function readGrowthEconOwn711Core(raw:SqlConnection,owner:string,installa
     if(heads.length!==1||r?.slot!==1||r.owner_id!==owner||r.installation!==installation||
       !growthSafeCount(r.event_count)||typeof r.state_json!=='string'||players.length!==1||
       u?.id!==owner||typeof u.inventory_json!=='string'||u.inventory_json.length>131072)return null;
-    const data:unknown=JSON.parse(u.inventory_json),growth=readGrowthEconWord(r.state_json);
+    const data:unknown=JSON.parse(u.inventory_json),growth=readGrowthEconWord(r.state_json,isActualBoboEconRaw(raw,owner,installation));
     if(!growth||growth.image.events.length!==r.event_count||!isKnownBag(data)||data.$v!==PLAYER_LEDGER_VERSION||
       data.$total!==whole.total||Object.keys(data).filter(k=>/^[1-9][0-9]*$/.test(k)).length!==whole.counts.size||
       ![...whole.counts].every(([id,n])=>growthSafeCount(id)&&id>0&&growthSafeCount(n)&&n>0&&data[String(id)]===n)||
@@ -374,5 +376,37 @@ export function readGrowthEconOwn711Core(raw:SqlConnection,owner:string,installa
         ' WHERE slot=1 AND owner_id=? AND installation=?',[owner,installation]);
     return q?.id===owner&&q.inventory_json===u.inventory_json&&same?.state_json===r.state_json&&same.event_count===r.event_count&&
       growthSafeCount(total)?Object.freeze({counts,total}):null;
+  }catch{return null;}
+}
+
+/** This is the one deduction of the twenty original picked berries.
+ * It stages only provenance; the same Bobo outer turn still owns bag CAS,
+ * native oven work, and the second joint proof, or all are rolled back. */
+export function stageGrowthBoboBerries(ctx:GrowthNativeContext,token:object,berries:readonly string[]){
+  if(ctx.mode!=='turn'||ctx.actionRef===null||readBoboNativeContext(ctx,'active')!==ctx||
+     !readBoboBerrySpendPermit(ctx,token,berries))return null;
+  const old=head(ctx,'active'),b=bag(ctx,'active'),ref=ctx.epoch+':'+ctx.actionRef;
+  if(!old||!b||!old.replay.bobo||!tracks(old.replay,b.counts)||berries.length!==20||
+     berries.some((r,i)=>r!==old.replay.berries[i]))return null;
+  const next=appendGrowthEcon(old.replay,Object.freeze({kind:'bobo-bake-berries',ref,frame:ctx.frame,berries}));
+  if(!next)return null;
+  const word=writeHead(ctx,old,next);
+  return Object.freeze({verify(phase:Phase){
+    const now=head(ctx,phase),after=bag(ctx,phase);
+    return readBoboNativeContext(ctx,phase)===ctx&&now?.raw===word&&!!after&&tracks(next,after.counts);
+  },rollback(){return readBoboNativeContext(ctx,'idle')===ctx&&head(ctx,'idle')?.raw===old.raw&&sameBag(bag(ctx,'idle'),b);}});
+}
+export function readGrowthBoboBerries(ctx:GrowthNativeContext,phase:Phase):readonly string[]|null{
+  if(readBoboNativeContext(ctx,phase)!==ctx)return null;
+  const h=head(ctx,phase),b=bag(ctx,phase);
+  return h?.replay.bobo&&b&&tracks(h.replay,b.counts)?h.replay.berries:null;
+}
+export function readGrowthBoboBakes(raw:SqlConnection,owner:string,installation:string):ReadonlyMap<string,readonly string[]>|null{
+  try{
+    if(!isActualBoboEconRaw(raw,owner,installation)||!growthEconCatalog(raw))return null;
+    const a=raw.all('SELECT slot,owner_id,installation,event_count,state_json FROM main.'+GROWTH_ECON_HEAD+' LIMIT 2',[]);
+    const r=a[0],e=readGrowthEconWord(r?.state_json,true);
+    return a.length===1&&r?.slot===1&&r.owner_id===owner&&r.installation===installation&&
+      e?.image.events.length===r.event_count&&e?e.boboBakes:null;
   }catch{return null;}
 }

@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-**最新交件：19:32 批准的两完整模块源码 2/2 已合、待验。** 四区同档连续主线 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`（19:58:00）；原普通 V1 首猎与果茶成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`（20:02:30，2027-01-01，UTC+8）。本批六路已交件并释放；其他原认领保留；原镇 #502 报价另待。
+**最新交件：20:39 批准的两完整模块源码 2/2 已合、待验。** 河原→糖汐本人同档供应往返 [#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228`（21:26:07）；原普通 V1 本人首王完整成长 [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`（21:21:22，2027-01-01，UTC+8）。六路仅本批已交件释放；其他原认领及 15 END 保留，原镇 #502 报价另待。
 
 **计数分开看：** 编号任务 **9/58** 勾选（另有三项提交前检查）；**9/9** 区至少有一条本人私档地方实操链源码合入；普通玩家入口 **0/9**。三者不是同一个指标；没有可据此推算的项目完成百分比。
 
@@ -15,7 +15,8 @@
 | 溪湾/河原首入整包 1/1 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) @5 同本人同新选档 F/I、D1/D2/D3 三条原链择一、个人章末、原三房首趟去返及冷续源码 | 河原首入不接其独立首磨私档；不等于实际走过、全区开放或正式普通章 |
 | 有地方原链 9/9 | 晨曦；溪湾 [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348)（独立旧 D2 [#1233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1233) 保留）；河原本地 [#1200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1200)；夜窑 [#1312](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1312)；潮盐 [#1308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1308)；云缆 [#1310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1310)；回页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；绯樱 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；糖汐 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) | 仅至少一条各自私档地方链源码，不是九区全内容完成、正式九章、跨区贯通或统一冷续验收 |
 | 上批三地地方链 3/3 | 回页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)：双原案/本地继电签回；绯樱 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)：双栏/异相班签/W8 原封核收；糖汐 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354)：原两尺四麦、两磨一炉、同件北/南干封路径及原席接收；各自同档冷续源码 | 均待运行验收；不等于正式因果、中央改令或跨区交通 |
-| 本批两完整模块 2/2 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) 四区同档本人原主线及私有入口、原路往返和冷续；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) 原普通 V1 本人首猎、首级成长及果茶私档完整源码 | 未运行验收、非正式九章、普通 R2 入口或普通 V1 默认开放 |
+| 19:32 批次两完整模块 2/2 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) 四区同档本人原主线及私有入口、原路往返和冷续；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) 原普通 V1 本人首猎、首级成长及果茶私档完整源码 | 未运行验收、非正式九章、普通 R2 入口或普通 V1 默认开放 |
+| 本批两完整模块 2/2 | [#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 河原→糖汐本人同档原供应、装卸/真船、干封实收与原门返回；[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 原普通 V1 本人首王三相、真实原战果/装备和安全冷续 | 仅新显式私档源码，均未验；非正式九章、普通入口、公共通航或原 V1 默认开启 |
 | 正常入口与发布 | 普通 R2 入口未开放；开发仅做源码和独立静审 | 未验真机、多人、运行性能或正式发布；测试与美术后置 |
 
 **勾选分组：** INT 0/5 · WLD 1/8 · QUE 1/8 · ECO 1/8 · CMB 0/4 · UX 3/4 · NPC 1/5 · ART 0/13 · ENV 1/1 · REL 1/2。版本与合并证据以[交付板](DELIVERY-BOARD.md)及对应 PR 为准；本页记任务状态、认领及交接。
@@ -24,6 +25,8 @@
 
 | 顺位 | 状态 | 下一道明确门槛 |
 | --- | --- | --- |
+| 河原→糖汐同档完整供应主线 | [#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` 源码已合、待验 | 五房同人、K 留种、原批同程装卸/原糖汐实炉与干封实收及原路返镇的实际运行验收后置；不是公共航运。 |
+| 原普通 V1 首王完整成长 | [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7` 源码已合、待验 | 真料、原#734、六体90HP/10秒一次合体、原固定扇、实际退场及重新实付、真实原奖励与有限装备同档冷续；真机/平衡/体验待验，未定义吸附投喂与未接技能不冒称。 |
 | 四区同档连续主线 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb` 源码已合、待验 | 晨曦→溪湾择一路原章→夜窑实箱双册→K9/P0 回页原案/真实继电与原两地对照→同档原路返镇；可原位归还未交箱。只限新私档，不借旧据；运行验收后置。 |
 | 原普通 V1 首猎与果茶成长 | [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945` 源码已合、待验 | 显式新本人档、原七件首入一次，实际原 #711 取得/装备、首猎原战果/亲拾/经验账与原锅果茶/本人饮用、同档安全冷续；原普通默认入口不开放，运行验收后置。 |
 | 溪湾整章＋河原首趟往返 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) 源码已合、待验 | 保留三条原路线择一、真实首水与本人见证及前三地原门；运行、实际选档和真机均后置。[溪湾章末](#r2-que-03) · [前三地接缝](#r2-wld-01) |
@@ -33,18 +36,18 @@
 
 ## 当前六路认领
 
-2027-01-01 19:32 批准；19:33–19:34（UTC+8）六路承接，基线 `5da6846a`，Dot 原生 GPT-6.2 Sol / XHigh。本批六路已交件并释放认领；下列为接手证据，并非当前施工中的认领。只合源码，均未实际选档、启用、测试、美术或部署。
+2027-01-01 20:39 批准；20:40–20:41（UTC+8）六路实际承接，初基线 `22983d3b`，Dot 原生 GPT-6.2 Sol / XHigh。本批两个源码包经独立源码复审已合、待验；下表六路均已释放本批认领，不表示其他组空闲。
 
-| 原卡 | 交付状态／负责人 | 原独占子项 |
+| 原卡 | 本批交件状态 | 独占子项 |
 | --- | --- | --- |
-| [WLD-03](#r2-wld-03) / WLD-05、WLD-06、INT-03 | `nightarchive_native_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房真实地图、原门脚、原生身体/来回过界与 crossing journal；仅新 native/layout 叶 |
-| [QUE-03](#r2-que-03) / QUE-05、QUE-06 | `nightarchive_story_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 本人晨曦溪湾章、夜窑实箱双册（未交箱可原位归还）、回页原案与继电及原两地规矩对照；新业务叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05 | `nightarchive_entry_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房新选择本人账号、唯一物理档案、真实入口/手机/冷续及原号回执；新 File/actor/entry 叶 |
-| [CMB-01](#r2-cmb-01) / CMB-02 | `growth_combat_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 原草甸果冻真实生命、原普攻/死果、原掉落和实际经验；新来源/战果叶 |
-| [ECO-03](#r2-eco-03) / CMB-02 | `growth_econ_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 真拾取、#506 原锅两莓制 #601、本人真饮及原食效同档；新物料/回执叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-02 | `growth_entry_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 新显式原普通 V1 本人选档、首入原七件仅一次、真 #711 取得/装备、实际入口与安全冷续；新 File/actor/entry 叶 |
+| [WLD-04](#r2-wld-04) / WLD-02、INT-03、ECO-06 | `supply_native_x_0101`（[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 源码已合、待验；已释放） | 五房实际地图、原接缝、独立船舱真乘船/有限逻辑航程、同批装卸与返航；新 native/freight 叶 |
+| [QUE-04](#r2-que-04) / QUE-06、ECO-04、ECO-06 | `supply_story_x_0101`（[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 源码已合、待验；已释放） | 原晨曦溪湾、河原五田首磨与 K 干封、留种原位；糖汐同批实炉、干封收货及返条；新业务叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05 | `supply_entry_x_0101`（[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 源码已合、待验；已释放） | 五房新本人选档、真物理 File 单写者、真实入口/手机/冷切原号；新 File/actor/entry 叶 |
+| [CMB-04](#r2-cmb-04) / CMB-02 | `bobo_combat_x_0101`（[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 源码已合、待验；已释放） | 原波波三相、原6个子体90HP与一次真合体、实献祭/退出重试、实际战果与原XP；新 combat/attempt 叶 |
+| [ECO-03](#r2-eco-03) / CMB-02、CMB-04 | `bobo_econ_x_0101`（[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 源码已合、待验；已释放） | 原材料真采、原工位制作#734、真实祭品/战利品同源、原有限719/727装备派生；新 economy/equip 叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-04 | `bobo_entry_x_0101`（[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 源码已合、待验；已释放） | 独立原普通首王新本人档、真实首猎与果茶承接、原七件仅初次，实际入口及已知安全冷续；新 File/actor/entry 叶 |
 
-**总装边界：** 仅这两个批准的独立完整源码链，勿借旧档/正式公共通行；所有必要共享 Room / Driver / World / port 窄接线由总装串行复核。其他组原独占与 END 认领保留。本批两个模块均通过独立源审并实合；其他原认领不释放。上一批三地六路已交件，详见 [#1356 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/4e52ea936927d4a4ba8da964c8f80c17d1fa8f14/docs/R2-TASK-BOARD.md#当前六路认领)。
+**总装边界：** 两独立源模块均按实际主干串行合入；必要共享 Room / Driver / World / port 窄接线已独立复审。原他组及全部 15 END 认领保留，不借旧档、公共通航或普通默认权。先前两完整模块已合待验，详见 [#1363 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/a40d792b8b2236b88895e96681f77a851968e370/docs/R2-TASK-BOARD.md#当前六路认领)。
 
 ## 认领、勾选和交接
 
@@ -74,16 +77,18 @@
 | END-03 | G34 顶着阻挡没提示；G80 单按方向键时挖放朝向差 45°；G95 触屏没有“丢下” | 待审 | root-29 子代理 / 42b4fd58 | client/src/main.ts、client/src/ui/ | 每项一条改坏实现会红的判据 | 12-31 18:49 |
 | END-04 | G83：圆心已在实心格里时有时推不出来 | 待审 | root-29 子代理 / c89abfe7 | server/src/physics/world.ts；server/src/sim/world_sim.ts（只加 makePhysicsWorld() 地形里的 baseAt 一行，与 END-05 分段，由 root-29 按顺序合并）；tests/WS-FND-229-regrow-queue.test.ts（确认变红才改参考模型，断言不动） | 复现判据改前红、改后绿 | 12-31 18:49 |
 | END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 源码已合（WS-07 未验） | Dot：`end08_x_0101` / `g65_docs_x_0101` / `end02_x_0101` / #1302 `0f16ab50` | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/db/r2_original_orchard_private_file.ts（原身份类型与恒等证明）；server/src/sim/world_sim.ts（获批 import/类后注册；原物理段不动） | WS-07 全绿，判据不改 | 01-01 01:29 |
-| END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 进行中 | root-29 子代理 / 仓外脚本 | 不改仓库，脚本放仓外 | 逐步截图和卡点清单 | 12-31 19:04 |
+| END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 待认领（第 2～4 步通过） | — | 不改仓库，脚本放仓外 | 逐步截图和卡点清单。已走：2～4 步通过；第 5 步未击杀即倒下，第 6 步未走到；放墙后短讯露出内部文字 PLACE_BLOCK，交战倒下时段移动被拒 73 条（原因未查）。报告 /root/review/deliver_20261230/end06_20261231/report.md | 01-02 00:04 |
 | END-07 | 真实 CLI 静态入口已分类；2 个炼金纯模块仍未登记（WS-FND-90、103、117、522 受影响） | 部分源码已合（严格欠账仍红、待验） | Dot：`end07_x_0101` / #1304 `c7098f10` | scripts/scan-scope.ts、scripts/orphan-audit.ts、scripts/verify.ts、scripts/gate-selfcheck.ts；tests/WS-FND-522-npc-panel-reachable.test.ts（仅旧断言5）；README.md | 真实 CLI 消费有代码证据，两个炼金未接不登记，原严格门禁/其他判据不放宽 | 01-01 01:37 |
 | END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 待认领（方向已定，见裁决记录） | — | docs/MODULES.md 及所涉源码 | 判据不放宽 | 01-01 11:32 |
 | END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 已裁决（拆为 END-12～15） | — | — | — | 01-01 11:32 |
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
 | END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 待审 | root-29 / 06f57732 | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红 | 12-31 18:49 |
-| END-12 | G73：炼金拿不到合格结果时明确失败 | 进行中 | root-29 / close/end12-20270101 | server/src/alchemy/assembly.ts、cache.ts、forge_jobs.ts；草案点名及受影响的套件；client/src/ui/alchemy_panel.ts（只加失败提示） | 降级结局不入库、不发货、不扣料，各有改坏会红的判据 | 01-01 12:44 |
+| END-12 | G73：炼金拿不到合格结果时明确失败 | 待审（未合入） | root-29 / close/end12-20270101 `9140c036` | server/src/alchemy/assembly.ts、cache.ts、forge_jobs.ts；草案点名及受影响的套件；client/src/ui/alchemy_panel.ts（只加失败提示）；server/src/alchemy/http_llm.ts、server/src/index.ts（只改过时说法与启动提示） | 降级结局不入库、不发货、不扣料，各有改坏会红的判据。实现和判据已写完；换基前 248、249、252、253 通过、改坏实现会变红；换到 5740b70b 时主干加载不了没跑成，b300ff10 之后未重跑（待验）；待独立只读复审 | 01-02 00:00 |
 | END-13 | G45：测试框架不等异步回调 | 进行中 | Codex / fix/end13-await-harness | shared/testing/harness.ts；草案点名的套件；docs/CHANGE_REQUESTS.md | 基线 `78a2e826`。只改原测试框架、异步套件的收尾与 460、CR 文档，异步必败断言须进汇总且退出码非 0 | 01-01 14:49 |
 | END-14 | G66 注释订正；G65 补判据（代码已由 a7a99009 修） | 待审 | root-29 / close/small-20270101 `dc99b72a`（未合入） | client/src/ui/rush_readiness.ts（只改注释）；tests/WS-FND-646、906 | 151 12/12、646 9/9、906 10/10；改坏三种实现都变红；tsc 0。待独立只读复审。143、175 在 e642013e 上不带本改动也红 | 01-01 12:04 |
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
+| END-16 | 主干起不了服：3 个文件解析失败 | 待审（已合入） | root-29 / b300ff10 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误、server/src/net/room.ts（只改一处导入路径） | 开服模块和 play.ts 的直接引用能导入；未开服、未跑套件、未独立复审；同一代码 tsc 仍有 305 个错误，不在本项内 | 01-01 23:54 |
+| END-17 | 主干类型错误 305 个，超过门槛 257 | 待审（已合入） | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。剩下的类型错误未认领 | 01-02 00:19 |
 
 ### 裁决记录（01-01）
 
@@ -128,7 +133,7 @@
 - [ ] **R2-WLD-01｜P1｜阻塞｜世界＋总装：晨曦↔溪湾↔河原实走。** 复用 R14 与河原高岸门；本人溪湾见证后才入，能原路返回。缺权限/落脚就关，不造临时跳图。前置 INT-01～03、QUE-03。 <a name="r2-wld-01"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-01)
 - [ ] **R2-WLD-02｜P1｜进行中（受信五田已接）｜世界：高岸田和首株的真地形。** 五块原生田、相邻干脚和原农仓路线，原桥/水与旧图不动。首株只在可证持久未领时出现；地图不发粮。运行时依赖 ECO-01/02。 <a name="r2-wld-02"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-02)
 - [ ] **R2-WLD-03｜P1｜进行中（南崖首趟源码已合、未启用）｜世界：溪湾两早岔。** 旧 `creek-bay-graybox@2` 北堤只走到 `(82,11)` 并原路返，`(82,10)` 与 `(82,0)` 仍封；北坡新版是候选，对端 W0/竹棚/汤屋待同正式版；[#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 南崖新专库只落 K0 原脚并原路返；旧岩封、K2、普通通行不变。正式挂接及真实走查仍待 INT-01～04。 <a name="r2-wld-03"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-03)
-- [ ] **R2-WLD-04｜P2｜阻塞（地理已核）｜世界：河原→潮盐/糖汐正常去返。** 已有双岸脚位再接可核交通，错过潮窗或湿损不把人或货困在图外。前置 INT-04、ECO-06。 <a name="r2-wld-04"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-04)
+- [ ] **R2-WLD-04｜P2｜部分私档源码已合（正式交通待验）｜世界：河原→潮盐/糖汐正常去返。** 已有双岸脚位再接可核交通，错过潮窗或湿损不把人或货困在图外。[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 只接新本人河原→糖汐同档原船去返；原潮盐/公共交通及真机待验。前置 INT-04、ECO-06。 <a name="r2-wld-04"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-04)
 - [ ] **R2-WLD-05｜P2｜后续｜世界：风廊、夜窑、云缆、回页。** 对齐 Wind W8、云缆迎风、K9/T10 实体，未建的云缆→回页与内城按原封；前庭不应变公开交通凭证。 <a name="r2-wld-05"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-05)
 - [ ] **R2-WLD-06｜P2｜后续（云缆正式绑定阻塞）｜世界＋故事：逐区内容闭合。** 九区各有地标、区域机制、安全退场、再访及下一章锚；只改区域名字、展示图或私有样场不签收。 <a name="r2-wld-06"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-06)
 - [ ] **R2-WLD-07｜P1｜原生协议源码已合（待验）｜世界：普通房备图与本次真实地图切换。** 不以第一块证明完整加载，区分已到真块、合法稀疏空地与尚未同步。不改通行、原世界内容或房权。 <a name="r2-wld-07"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-07)
@@ -148,9 +153,9 @@
 - [ ] **R2-ECO-01｜P1｜进行中（本人实包路径待验）｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
 - [ ] **R2-ECO-02｜P1｜进行中（原批与换身拒付待联验）｜经济：持续净粮。** 按[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)核实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
-- [ ] **R2-ECO-04｜P1｜进行中（J／M/N／K 及干封窄项已合，未启用）｜经济：固定双磨、留种和真交托。** 原批四麦两磨，另留一粒；本人 K 只托管两张秤单对应的原粉。原设备负载和整链仍待验，不给渡票；运输、退货、正式章和普通入口不在批准范围。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
+- [ ] **R2-ECO-04｜P1｜进行中（J／M/N／K 及干封窄项已合，未启用）｜经济：固定双磨、留种和真交托。** 原批四麦两磨，另留一粒；本人 K 只托管两张秤单对应的原粉。原设备负载和整链仍待验，不给渡票；旧独立窄项仍不授运输/退货；[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 新本人供应往返另属本批已批私档源码。正式章和普通入口不开放。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)
-- [ ] **R2-ECO-06｜P2｜后续｜经济：渡运与糖汐烘焙。** 同批干湿、过期与拒收处理，安全返原岸、记录真实入库。只凭公仓/批次可做动态工单，不混固定章。 <a name="r2-eco-06"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-06)
+- [ ] **R2-ECO-06｜P2｜部分私档源码已合、待验｜经济：渡运与糖汐烘焙。** 同批干湿、过期与拒收处理，安全返原岸、记录真实入库。[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 新本人同档原供应已合源码，非公共航运或通用贸易。只凭公仓/批次可做动态工单，不混固定章。 <a name="r2-eco-06"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-06)
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
 
 ## 5｜战斗、成长与操作
@@ -158,7 +163,7 @@
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
 - [ ] **R2-CMB-02｜P1｜部分源码已合（显选#711主手/取得/本人丢拾冷续，旋风斩及验收待）｜战斗：木剑与旋风斩。** 实际持有且装备才可用，丢失或卸下后拒，原生冷却同档持久、不跨房复制。私有学习簿不替普通装备。 <a name="r2-cmb-02"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-02)
 - [ ] **R2-CMB-03｜P1｜进行中｜战斗＋故事：河狸帧内读库。** QUE-07 有界当前路线已在原显式低地源码接入；已确认无活动工单且成体回 HOME 时两条 D3 回调零 SQL，不代表整房快帧零查库。[#1316](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1316) 仅补旧可信位装配前验，不减少快帧查询。活跃仍有多次真实同档、本人、访次、写档者重核，原批落地／消耗一次、故障隔离与即时失权不放宽。正式新活路／普通入口未接入运行，整体性能待验；仍不勾。 <a name="r2-cmb-03"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-03)
-- [ ] **R2-CMB-04｜P2｜阻塞｜战斗：完整选修 Boss。** 已入本人退战及同票回原 W8 的[原生子步](R2-W9-NATIVE-EXIT.md) [#128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/128)，不读 W9 战斗展示或奖励；原隔离 W8↔W9 仍为首相选修。还须补齐完整真实打击、阶段通关、同人奖励与正式接线，之后才做验收、逐区扩展；不能把预警或撤退记作击杀。另有 v1 保护：本人确知倒地时，果冻王祭品在扣物前拒绝；不算正式退赛、通关或奖励。 <a name="r2-cmb-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-04)
+- [ ] **R2-CMB-04｜P2｜原首王私档源码已合、正式选修阻塞｜战斗：完整选修 Boss。** 已入本人退战及同票回原 W8 的[原生子步](R2-W9-NATIVE-EXIT.md) [#128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/128)，不读 W9 战斗展示或奖励；原隔离 W8↔W9 仍为首相选修。还须补齐完整真实打击、阶段通关、同人奖励与正式接线，之后才做验收、逐区扩展；不能把预警或撤退记作击杀。另有 v1 保护：本人确知倒地时，果冻王祭品在扣物前拒绝；不算正式退赛、通关或奖励。[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 另接新独立本人原普通 V1 首王完整源码，三相、真退战/战果与有限装备冷续均待验；不是 R2 诸王或普通默认开放。 <a name="r2-cmb-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-04)
 - [x] **R2-UX-01｜P2｜源码范围完成｜客户端：手机首镐导航缓存。** [#127](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/127)：无关/空帧不重跑；曾读取的目标、障碍、未知边界、玩家跨格与 NPC 对话候选格变化会重算。保留 #117 三种触控和桌面键。未测真机或帧率，不包含地块连接世代隔离。 <a name="r2-ux-01"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-01)
 - [x] **R2-UX-02｜P2｜源码范围完成｜客户端：本连接世代地形过滤。** [#129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/129)：首镐指路只用当前仍开启、已握手的连接收到的地块，旧连接的地块不会进入指路，未知地格不当通路；旧连接的打开、欢迎、拒绝和握手解析失败不改当前握手状态。共享地块、渲染、其他旧消息及无握手换图不在本项；未做真机或回归。 <a name="r2-ux-02"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-02)
 - [ ] **R2-UX-04｜P2｜源码已合，待真机｜世界地形代理：普通触屏播种。** 脚下、真实所选种子，走同一动作；不劫持建造，不改变服务端权限，不意味着正式河原开房。 <a name="r2-ux-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-ux-04)

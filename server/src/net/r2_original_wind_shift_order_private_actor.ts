@@ -77,9 +77,8 @@ export function makeOriginalWindShiftOrderActorRoom(selected:Selected,clock:Room
   const {file,db,raw}=selected,selectedFile=readOriginalWindShiftOrderFile(file);
   if(!selectedFile||selectedFile.db!==db||selectedFile.raw!==raw||activeActors.has(file))throw Error('Selected Windpass physical file unverified');
   const native=selectedFile;
-  const {ownerId,roomId,installation}=native,created=selected.createWorld();
-  if(!created)throw Error('Selected Windpass original World not born');
-  const world=created;
+  const {ownerId,roomId,installation}=native,madeWorld=selected.createWorld();
+  if(!madeWorld)throw Error('Selected Windpass original World not born');const world=madeWorld;
   function roomRow(){
     const all=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick FROM main.rooms LIMIT 2',[]),r=all[0];
     return all.length===1&&r?.id===roomId&&r.owner_id===ownerId&&r.status===RoomStatus.CLOSED&&

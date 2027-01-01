@@ -28,8 +28,7 @@ const stackWord=(s:RealStack|null,i:GrowthDropIdentity,count:number)=>s!==null&&
 const MAX_GROUND_REFS=4096;
 export class OriginalGrowthGroundRows {
   private readonly rows=new Map<string,Fixed>();
-  private readonly actual:RealStack[];
-  constructor(actual:RealStack[]){this.actual=actual;}
+  private readonly actual:RealStack[];constructor(actual:RealStack[]){this.actual=actual;}
   observe(ref:string):GrowthGroundObservation{
     const row=this.rows.get(ref);
     if(!row)return 'unknown';
