@@ -6,7 +6,8 @@ import { createHash,randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { readOriginalDawnTwoWaterlinesOwner,type OriginalDawnTwoWaterlinesOwner } from '../auth/r2_original_dawn_two_waterlines_owner.ts';
 import { openOriginalDawnTwoWaterlinesNativeRoot,
-  R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER as marker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,
+  R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER as waterMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,
+  R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER,DAWN_POSTAL_STATION_TABLE,
   isOriginalDawnTwoWaterlinesPrivateNativeRaw,SqliteDb,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from './driver.sqlite.ts';
 import { checksumOf,createUser,readSchemaSql,readRoomSystemsSql,readWorldPersistenceSql,readRoomRuntimeSql,
   migrateRoomSystems,migrateWorldPersistence,migrateRoomRuntime,AccessMode,RoomStatus,RoomRole,
@@ -16,20 +17,30 @@ import { checksumOf,createUser,readSchemaSql,readRoomSystemsSql,readWorldPersist
 import { DAWN_TWO_WATERLINE_JOURNAL_TABLE as journal, DAWN_TWO_WATERLINE_JOURNAL_DDL as journalDDL,
   DAWN_TWO_WATERLINE_JOURNAL_EMPTY_BODY as emptyJournal,parseDawnTwoWaterlineJournal,dawnTwoWaterlineExactRequest,hasDawnTwoWaterlineJournalFrameBound,
   type DawnTwoWaterlineAction } from './r2_dawn_two_waterline_journal.ts';
+import { DAWN_POSTAL_TABLE, DAWN_POSTAL_DDL, DAWN_POSTAL_EMPTY_BODY, dawnPostalExactRequest,
+  hasDawnPostalFirstCurtain, parseDawnPostalJournal, type DawnPostalAction, type DawnPostalActionName,
+  type DawnPostalJournal } from './r2_dawn_postal_shift_journal.ts';
 import type { RoomRuntime } from '../net/room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
-import type { DynamicBody } from '../../../shared/types/physics.ts';
+import { DT,TICK_HZ,type DynamicBody } from '../../../shared/types/physics.ts';
 import { LIVING_WORLD_DDL } from './livingworld_schema.ts';
-import { DAWN_TOWN_TWO_WATERLINES_VERSION,buildDawnTownTwoWaterlinesScene } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
+import { DAWN_TOWN_TWO_WATERLINES,DAWN_TOWN_TWO_WATERLINES_VERSION,buildDawnTownTwoWaterlinesScene } from '../world/chapters/dawn_town_two_waterlines_scene.ts';
 import type { DawnTwoWaterlinesAttempt,DawnTwoWaterlinesPhoneBinding } from '../net/r2_original_dawn_two_waterlines_private_service.ts';
 import type { DawnTwoWaterlinesNativeSelection } from '../net/r2_original_dawn_two_waterlines_native_application.ts';
 
 const uuid=(x:unknown):x is string=>typeof x==='string'&&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x)&&x.length===36;
+export const DAWN_TWO_WATERLINES_POSTAL_FORMAT='two-waterlines-postal-v1' as const;
+export type DawnTwoWaterlinesFileFormat='two-waterlines-v1'|typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT;
+export type DawnTwoWaterlinesTurnAction=DawnTwoWaterlineAction|DawnPostalAction;
+export type DawnPostalStations=Readonly<{dispatch:string;relay:string}>;
+const isPostalOp=(op:unknown):op is DawnPostalActionName=>
+  op==='choose-postal'||op==='take-postal'||op==='deliver-postal'||op==='return-postal';
 const driverSelectionBrand:unique symbol=Symbol('Dawn verified one-use physical file construction');
 export type DawnTwoWaterlinesDriverSelection=Readonly<{[driverSelectionBrand]:true}>;
 export type DawnTwoWaterlinesDriverOpenInput=Readonly<{
   path:string;mode:'create'|'reopen';owner:OriginalDawnTwoWaterlinesOwner;installation:string;
+  format:DawnTwoWaterlinesFileFormat;
   readSelectedTerminal(raw:SqlConnection,physical:Readonly<{device:string;inode:string}>):boolean;
 }>;
 const driverSelections=new WeakMap<DawnTwoWaterlinesDriverSelection,DawnTwoWaterlinesDriverOpenInput>();
@@ -50,16 +61,20 @@ type Phase=DawnTwoWaterlinesPhase;
 type Use=DawnTwoWaterlinesUse;
 type Owner=NonNullable<ReturnType<typeof readOriginalDawnTwoWaterlinesOwner>>;
 type Identity=Readonly<Pick<Owner,'edition'|'ownerId'|'roomId'|'worldSaveId'|'saveEpoch'|'bindingDigest'|'mapVersion'|'visit'>&{
-  installation:string;fileScope:string;terrainEpochRef:string;
+  installation:string;fileScope:string;terrainEpochRef:string;format:DawnTwoWaterlinesFileFormat;
 }>;
-type Choice=Readonly<{path:string}&({mode:'create';displayName:string}|{mode:'reopen';installation:string})>;
-const sections=['terrain','player','journal','incumbent'] as const;
-type Section=typeof sections[number];
-export type DawnTwoWaterlinesSections=Readonly<Record<Section,string>>;
+type Choice=Readonly<{path:string;format?:typeof DAWN_TWO_WATERLINES_POSTAL_FORMAT}&
+  ({mode:'create';displayName:string}|{mode:'reopen';installation:string})>;
+const waterSections=['terrain','player','journal','incumbent'] as const;
+const postalSections=[...waterSections,'postal'] as const;
+type WaterSection=typeof waterSections[number];
+type Section=typeof postalSections[number];
+export type DawnTwoWaterlinesSections=Readonly<Record<WaterSection,string> & {postal?:string}>;
+const sectionNames=(format:DawnTwoWaterlinesFileFormat)=>format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?postalSections:waterSections;
 export type DawnTwoWaterlinesCut=Readonly<{frame:number;tick:number;image:string;sections:DawnTwoWaterlinesSections}>;
 type Header=Readonly<{state:'installing'|'live'|'terminal';boot:string;frame:number|null;tick:number|null;capsule:string|null;checksum:string|null}>;
 type Actor=Readonly<{body:DynamicBody;bodyRef:string;turnRef:string;attemptEpoch:string;requestRef:string;
-  action:DawnTwoWaterlineAction['action'];aWet?:boolean;bWet?:boolean}>;
+  action:DawnTwoWaterlinesTurnAction['action'];aWet?:boolean;bWet?:boolean}>;
 type FileView=Identity&Readonly<{
   raw:SqlConnection;db:SqliteDb;owner:OriginalDawnTwoWaterlinesOwner;mode:Choice['mode'];
   current(phase:Phase):boolean;ownsWorld(world:object):boolean;ownsRoom(room:RoomRuntime,world:object):boolean;terminalConfirmed():boolean;
@@ -69,6 +84,8 @@ export type DawnTwoWaterlinesRootView=Identity&Readonly<{
   phase:Phase;frame:number;tick:number;nowMs:number;actor:Actor|null;sections:DawnTwoWaterlinesSections|null;
   pinCurrentOwnerMember():Readonly<{body:DynamicBody;bodyRef:string;current():boolean}>|null;
   casJournal(expect:string,next:string):boolean;
+  readPostalStations():DawnPostalStations|null;
+  casPostal(expect:string,next:string):boolean;
 }>;
 const files=new WeakMap<DawnTwoWaterlinesFile,FileView>();
 const bornWorlds=new WeakMap<WorldSim,DawnTwoWaterlinesFile>();
@@ -81,9 +98,8 @@ export function readDawnTwoWaterlinesRoot(root:object,use:Use,world:object,raw:S
   return r?.use===use&&r.view.world===world&&r.view.raw===raw&&(phase===undefined||r.view.phase===phase)&&r.current()?r.view:null;
 }
 const seed=740;
-const ownerTable='main.'+marker;
 const regionalDDL='CREATE TABLE '+regional+' (singleton INTEGER PRIMARY KEY CHECK(singleton=1), map_version TEXT NOT NULL) STRICT';
-const ownerDDL='CREATE TABLE '+marker+' ('+
+const ownerTableDDL=(marker:string)=>'CREATE TABLE '+marker+' ('+
   'slot INTEGER PRIMARY KEY CHECK(slot=1), edition TEXT NOT NULL, installation TEXT NOT NULL, owner_id TEXT NOT NULL,'+
   ' room_id TEXT NOT NULL, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, binding_digest TEXT NOT NULL,'+
   ' map_version TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit=0),'+
@@ -92,7 +108,15 @@ const ownerDDL='CREATE TABLE '+marker+' ('+
   "(state='terminal' AND frame>=0 AND tick>=0 AND frame IS NOT NULL AND tick IS NOT NULL AND capsule IS NOT NULL AND checksum IS NOT NULL))) STRICT";
 const incumbent='r2_dawn_two_waterline_incumbent_v1';
 const incumbentDDL='CREATE TABLE '+incumbent+' (slot INTEGER PRIMARY KEY CHECK(slot=1), binding TEXT NOT NULL, person_ref TEXT NOT NULL) STRICT';
-const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768});
+// Two native station registries. The original office board is an observation
+// site only, not a third custodian or new NPC role.
+const postalStationDDL='CREATE TABLE '+DAWN_POSTAL_STATION_TABLE+' ('+
+  "slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)), role TEXT NOT NULL, station_ref TEXT NOT NULL,"+
+  ' world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, owner_id TEXT NOT NULL, installation TEXT NOT NULL,'+
+  ' terrain_epoch TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit=0), x INTEGER NOT NULL, y INTEGER NOT NULL,'+
+  ' item_id INTEGER NOT NULL CHECK(item_id=516),'+
+  " CHECK((slot=1 AND role='dispatch' AND x=26 AND y=4) OR (slot=2 AND role='relay' AND x=16 AND y=15))) STRICT";
+const maximum=Object.freeze({terrain:65536,player:262144,journal:32768,incumbent:32768,postal:512});
 const normalBaselinePragmas=[
   'PRAGMA journal_mode = WAL;', 'PRAGMA synchronous = NORMAL;', 'PRAGMA foreign_keys = ON;',
   'PRAGMA busy_timeout = 5000;', 'PRAGMA temp_store = MEMORY;', 'PRAGMA cache_size = -16000;',
@@ -104,9 +128,11 @@ const same=(a:Header|null,b:Header|null)=>a!==null&&b!==null&&a.state===b.state&
 const sha=(bytes:string)=>createHash('sha256').update(bytes).digest('hex');
 const terminalChecksum=(id:Identity,boot:string,frame:number,tick:number,capsule:string,physical:Readonly<{device:string;inode:string}>)=>
   sha(JSON.stringify([id.edition,id.installation,id.ownerId,id.roomId,id.worldSaveId,id.saveEpoch,id.bindingDigest,id.mapVersion,
-    id.visit,physical.device,physical.inode,boot,frame,tick,capsule]));
-function readCut(frame:number,tick:number,capsule:string):DawnTwoWaterlinesCut|null{
+    id.visit,physical.device,physical.inode,boot,frame,tick,capsule,
+    ...(id.format===DAWN_TWO_WATERLINES_POSTAL_FORMAT?[id.format]:[])]));
+function readCut(frame:number,tick:number,capsule:string,format:DawnTwoWaterlinesFileFormat):DawnTwoWaterlinesCut|null{
   try{
+    const sections=sectionNames(format);
     if(!whole(frame)||!tickNo(tick)||frame!==tick||Buffer.byteLength(capsule)>1048576||
        Buffer.from(capsule,'utf8').toString('utf8')!==capsule)return null;
     const value:unknown=JSON.parse(capsule);
@@ -121,11 +147,12 @@ function readCut(frame:number,tick:number,capsule:string):DawnTwoWaterlinesCut|n
     return Object.freeze({frame,tick,image:value[2],sections:Object.freeze(out)});
   }catch{return null;}
 }
-function exactCut(cut:DawnTwoWaterlinesCut){
+function exactCut(cut:DawnTwoWaterlinesCut,format:DawnTwoWaterlinesFileFormat){
+  const sections=sectionNames(format);
   if(!cut||!cut.sections||Reflect.ownKeys(cut.sections).length!==sections.length||
      !sections.every(n=>Object.hasOwn(cut.sections,n)))return null;
   const capsule=JSON.stringify([cut.frame,cut.tick,cut.image,...sections.map(k=>cut.sections[k])]);
-  return readCut(cut.frame,cut.tick,capsule)?capsule:null;
+  return readCut(cut.frame,cut.tick,capsule,format)?capsule:null;
 }
 function readHeader(id:Identity,rows:readonly Row[],physical:Readonly<{device:string;inode:string}>):Header|null{
   const r=rows[0];
@@ -136,7 +163,7 @@ function readHeader(id:Identity,rows:readonly Row[],physical:Readonly<{device:st
   if(r.state==='installing'||r.state==='live')return r.frame===null&&r.tick===null&&r.capsule===null&&r.checksum===null?
     Object.freeze({state:r.state,boot:r.boot,frame:null,tick:null,capsule:null,checksum:null}):null;
   if(r.state!=='terminal'||!whole(r.frame)||!tickNo(r.tick)||typeof r.capsule!=='string'||
-     !readCut(r.frame,r.tick,r.capsule)||r.checksum!==terminalChecksum(id,r.boot,r.frame,r.tick,r.capsule,physical))return null;
+     !readCut(r.frame,r.tick,r.capsule,id.format)||r.checksum!==terminalChecksum(id,r.boot,r.frame,r.tick,r.capsule,physical))return null;
   return Object.freeze({state:r.state,boot:r.boot,frame:r.frame,tick:r.tick,capsule:r.capsule,checksum:r.checksum});
 }
 const strip=(sql:string)=>sql.replace(/\r\n/g,'\n').trim().replace(/;$/,'')
@@ -174,7 +201,7 @@ function addExactTable(out:Map<string,CatalogRow>,name:string,sql:string){
   if(!/^[a-z0-9_]+$/.test(name)||out.has(name)||!new RegExp('^CREATE TABLE '+name+' ?\\(').test(sql))throw Error('Private Dawn table declaration drift');
   out.set(name,Object.freeze({name,type:'table',owner:name,sql}));
 }
-function tagsExact(s:readonly Row[],r:readonly Row[],edition:string){
+function tagsExact(s:readonly Row[],r:readonly Row[],edition:string,marker:string,ownerDDL:string){
   const expected=(n:string,sql:string)=>s.some(x=>x.type==='table'&&x.name===n&&x.tbl_name===n&&x.sql===sql);
   return s.length===2&&expected(marker,ownerDDL)&&expected(regional,regionalDDL)&&r.length===1&&
     r[0]?.singleton===1&&r[0]?.map_version===edition;
@@ -197,13 +224,21 @@ function catalogExact(raw:SqlConnection,expected:ReadonlyMap<string,CatalogRow>)
 // table in the selected format has exactly its isolated one-owner bounds.
 const captureTables=['schema_migrations','users','rooms','room_players','room_chunks','room_chunk_roofs','room_world_state',
   'room_runtime_state','room_systems_state','player_equipment_state','room_events','sqlite_sequence','npcs',incumbent,journal,regional] as const;
-function readImage(raw:SqlConnection):string|null {
+function readImage(raw:SqlConnection,postal:boolean):string|null {
   try {
-    const out=captureTables.map(n=>{
+    const tables=postal?[...captureTables,DAWN_POSTAL_STATION_TABLE,DAWN_POSTAL_TABLE]:captureTables;
+    const out=tables.map(n=>{
       const rows=raw.all('SELECT * FROM main.'+n+' LIMIT 65',[]);
       if(rows.length>64)throw Error('Private Dawn bounded cold rows refused');
       return rows.map(row=>JSON.stringify(Object.keys(row).sort().map(key=>{
         const v=row[key];
+        // The extended journal can contain many legitimate retakes. Commit
+        // the *full real native* UTF-8 scalar once, not nested escaped copies
+        // of all receipts. Cold proof still parses the entire original row.
+        if(postal&&n===DAWN_POSTAL_TABLE&&key==='body'){
+          if(typeof v!=='string')throw Error('Private Dawn postal body is not a native scalar');
+          return [key,'postal-body-sha256',Buffer.byteLength(v,'utf8'),sha(v)];
+        }
         if(v instanceof Uint8Array)return [key,'blob',Buffer.from(v).toString('base64')];
         if(v===null||typeof v==='string'||typeof v==='number'&&Number.isFinite(v))return [key,'scalar',v];
         throw Error('Private Dawn native scalar unknown');
@@ -236,6 +271,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const choiceCopy=Object.freeze({...choice});
   const clock=Object.freeze({nowMs:()=>Date.now()});
   if(source.edition!==DAWN_TOWN_TWO_WATERLINES_VERSION||
+     (choiceCopy.format!==undefined&&choiceCopy.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)||
      (choiceCopy.mode==='create'?typeof choiceCopy.displayName!=='string'||choiceCopy.displayName.length<1||
       choiceCopy.displayName.length>120||choiceCopy.displayName.trim()!==choiceCopy.displayName||
       /[\u0000-\u001f\u007f]/u.test(choiceCopy.displayName)||
@@ -248,11 +284,15 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const pinNativeOwner=RoomRuntime.prototype.pinDawnTwoWaterlinesActor;
   const installation=choiceCopy.mode==='create'?randomUUID():choiceCopy.installation;
   const selectedOwner=source;
+  const format=choiceCopy.format??'two-waterlines-v1',postal=format===DAWN_TWO_WATERLINES_POSTAL_FORMAT;
+  const marker=postal?R2_ORIGINAL_DAWN_POSTAL_FILE_MARKER:waterMarker;
+  const ownerDDL=ownerTableDDL(marker),ownerTable='main.'+marker;
   const getId=(physical:Readonly<{device:string;inode:string}>):Identity=>{
-    const fileScope=sha(JSON.stringify([selectedOwner.scope,selectedOwner.bindingDigest,physical.device,physical.inode,installation]));
+    const fileScope=sha(JSON.stringify([selectedOwner.scope,selectedOwner.bindingDigest,physical.device,physical.inode,installation,
+      ...(postal?[format]:[])]));
     return Object.freeze({edition:selectedOwner.edition,mapVersion:selectedOwner.mapVersion,ownerId:selectedOwner.ownerId,roomId:selectedOwner.roomId,
       worldSaveId:selectedOwner.worldSaveId,saveEpoch:selectedOwner.saveEpoch,bindingDigest:selectedOwner.bindingDigest,visit:0,installation,
-      fileScope,terrainEpochRef:sha(JSON.stringify([selectedOwner.edition,fileScope,installation,'native-v5']))});
+      format,fileScope,terrainEpochRef:sha(JSON.stringify([selectedOwner.edition,fileScope,installation,'native-v5']))});
   };
   const now=clock.nowMs();
   if(!whole(now))throw Error('Private Dawn selected clock invalid');
@@ -263,6 +303,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     throw Error('Private Dawn original baseline drift');
   addExactTable(catalog,regional,regionalDDL);addExactTable(catalog,marker,ownerDDL);
   addExactTable(catalog,journal,journalDDL);
+  if(postal){
+    addExactTable(catalog,DAWN_POSTAL_STATION_TABLE,postalStationDDL);
+    addExactTable(catalog,DAWN_POSTAL_TABLE,DAWN_POSTAL_DDL);
+  }
   const preIncumbentCatalog=new Map(catalog);
   addExactTable(catalog,incumbent,incumbentDDL);
   addExactTable(catalog,'npcs',npcDDL);
@@ -278,7 +322,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function observed(raw:SqlConnection,physical:Physical) {
     const tags=[marker,regional],schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
       'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[...tags,...tags]);
-    if(!tagsExact(schema,raw.all('SELECT * FROM main.'+regional+' LIMIT 2',[]),selectedOwner.edition))return null;
+    if(!tagsExact(schema,raw.all('SELECT * FROM main.'+regional+' LIMIT 2',[]),selectedOwner.edition,marker,ownerDDL))return null;
     return readHeader(getId(physical),raw.all('SELECT * FROM '+ownerTable+' LIMIT 2',[]),physical);
   }
   function journalBody(raw:SqlConnection,id:Identity){
@@ -288,8 +332,69 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     const decoded=parseDawnTwoWaterlineJournal(r.body);
     return decoded?Object.freeze({body:r.body,decoded}):null;
   }
+  function postalStations(raw:SqlConnection,id:Identity):DawnPostalStations|null {
+    if(!postal||id.format!==DAWN_TWO_WATERLINES_POSTAL_FORMAT)return null;
+    const rows=raw.all('SELECT slot,role,station_ref,world_save,save_epoch,owner_id,installation,terrain_epoch,visit,x,y,item_id '+
+      'FROM main.'+DAWN_POSTAL_STATION_TABLE+' ORDER BY slot LIMIT 3',[]);
+    const [dispatch,relay]=rows;
+    const exact=(r:Row|undefined,slot:1|2,role:'dispatch'|'relay',x:number,y:number)=>
+      r!==undefined&&r.slot===slot&&r.role===role&&uuid(r.station_ref)&&r.world_save===id.worldSaveId&&r.save_epoch===id.saveEpoch&&
+      r.owner_id===id.ownerId&&r.installation===id.installation&&r.terrain_epoch===id.terrainEpochRef&&
+      r.visit===0&&r.x===x&&r.y===y&&r.item_id===516;
+    return rows.length===2&&dispatch!==undefined&&relay!==undefined&&exact(dispatch,1,'dispatch',26,4)&&exact(relay,2,'relay',16,15)&&
+      uuid(dispatch.station_ref)&&uuid(relay.station_ref)&&dispatch.station_ref!==relay.station_ref?
+      Object.freeze({dispatch:dispatch.station_ref,relay:relay.station_ref}):null;
+  }
+  function historicalPostalCurtain(raw:SqlConnection,curtain:NonNullable<ReturnType<typeof journalBody>>,id:Identity):boolean{
+    const j=curtain.decoded;
+    for(const e of [j.a,j.b,j.office,j.pending]){
+      if(!e)continue;
+      if(e.terrainEpochRef!==id.terrainEpochRef)return false;
+      if(e.action!=='report-at-office'){
+        const [x,y]=DAWN_TOWN_TWO_WATERLINES[e.line].cell;
+        if(e.sourceRef!==e.line+':'+x+':'+y)return false;
+      }
+    }
+    const office=j.office??(j.pending?.action==='report-at-office'?j.pending:null);
+    if(!office)return true;
+    // True original sealed incumbent; no current-duty check and no new
+    // signer. These are the original native historic frame/day semantics.
+    const rows=raw.all('SELECT slot,binding,person_ref FROM main.'+incumbent+' LIMIT 2',[]),row=rows[0];
+    const prefix='dawn-aling:',person=row?.person_ref;
+    const expectedBinding=JSON.stringify(['dawn-two-waterline-incumbent@1',id.installation,id.fileScope,
+      id.worldSaveId,id.saveEpoch,id.roomId,'r2-dawn-town-aling','dawn-council-guide',1]);
+    if(rows.length!==1||!row||row.slot!==1||row.binding!==expectedBinding||typeof person!=='string'||
+       !person.startsWith(prefix)||!uuid(person.slice(prefix.length)))return false;
+    const sec=office.frame*DT,rawHour=WorldSim.WORLD_START_HOUR+(sec/WorldSim.WORLD_DAY_SEC)*24;
+    const hour=((rawHour%24)+24)%24;
+    const day=Math.floor(office.frame/(WorldSim.WORLD_DAY_SEC*TICK_HZ)+WorldSim.WORLD_START_HOUR/24);
+    return Number.isSafeInteger(day)&&day>=0&&hour>=6&&hour<10&&office.issuerPersonRef===person&&
+      office.assignmentGeneration===1&&office.assignmentRef===person+':office-assignment:1'&&
+      office.officeRef===person+':office:516'&&office.dutyRef===person+':morning:'+day;
+  }
+  function postalBound(state:DawnPostalJournal,curtain:string,stations:DawnPostalStations,id:Identity,frame:number,tick:number){
+    if(!hasDawnPostalFirstCurtain(state,curtain,frame,tick))return false;
+    const office='dawn-postal-office:'+id.terrainEpochRef;
+    const exact=(e:DawnPostalJournal['events'][number])=>e.terrainEpochRef===id.terrainEpochRef&&
+      e.stationRef===(e.station==='office'?office:stations[e.station]);
+    return state.events.every(exact)&&(state.pending===null||exact(state.pending));
+  }
+  function postalBody(raw:SqlConnection,id:Identity,frame:number,tick:number) {
+    if(!postal)return null;
+    const all=raw.all('SELECT slot,world_save,save_epoch,owner_id,installation,visit,body FROM main.'+DAWN_POSTAL_TABLE+' LIMIT 2',[]),r=all[0];
+    if(all.length!==1||!r||r.slot!==1||r.world_save!==id.worldSaveId||r.save_epoch!==id.saveEpoch||
+      r.owner_id!==id.ownerId||r.installation!==id.installation||r.visit!==0||typeof r.body!=='string')return null;
+    const decoded=parseDawnPostalJournal(r.body),curtain=journalBody(raw,id),stations=postalStations(raw,id);
+    if(!decoded||!curtain||!stations||!postalBound(decoded,curtain.body,stations,id,frame,tick)||
+       !historicalPostalCurtain(raw,curtain,id))return null;
+    return Object.freeze({body:r.body,decoded,curtain:curtain.body,stations});
+  }
+  function postalSection(found:NonNullable<ReturnType<typeof postalBody>>):string{
+    return JSON.stringify({stations:found.stations,bodyHash:sha(found.body)});
+  }
   function exactRows(raw:SqlConnection,id:Identity,frame:number|null,preIncumbent=false) {
     if(!catalogExact(raw,catalog)&&(!preIncumbent||!catalogExact(raw,preIncumbentCatalog)))return false;
+    if(postal&&!postalStations(raw,id))return false;
     const owners=raw.all('SELECT id FROM main.users LIMIT 2',[]),roles=raw.all('SELECT room_id,user_id,role FROM main.room_players LIMIT 2',[]),
       rooms=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick,access_mode FROM main.rooms LIMIT 2',[]),
       versions=raw.all('SELECT version,name,checksum,applied_at FROM main.schema_migrations ORDER BY version LIMIT 5',[]),
@@ -309,14 +414,18 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     try{
       const h=observed(raw,physical),id=getId(physical);
       if(h?.state!=='terminal'||h.frame===null||h.tick===null||h.capsule===null||!sameOwner())return null;
-      const cut=readCut(h.frame,h.tick,h.capsule),j=journalBody(raw,id);
+      const cut=readCut(h.frame,h.tick,h.capsule,format),j=journalBody(raw,id);
       if(!cut||!j||j.decoded.pending!==null||j.body!==cut.sections.journal||!hasDawnTwoWaterlineJournalFrameBound(j.decoded,cut.frame,cut.tick)||
          !exactRows(raw,id,cut.frame)||
          !(raw.get('SELECT snapshot_blob FROM main.room_players WHERE room_id=? AND user_id=?',[id.roomId,id.ownerId])?.snapshot_blob instanceof Uint8Array))return null;
-      return readImage(raw)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut}):null;
+      if(postal){
+        const p=postalBody(raw,id,cut.frame,cut.tick);
+        if(!p||p.curtain!==j.body||p.decoded.pending!==null||postalSection(p)!==cut.sections.postal)return null;
+      }
+      return readImage(raw,postal)===cut.image&&same(h,observed(raw,physical))?Object.freeze({h,cut}):null;
     }catch{return null;}
   }
-  const driverChoice:DawnTwoWaterlinesDriverOpenInput=Object.freeze({path:choiceCopy.path,mode:choiceCopy.mode,owner,installation,
+  const driverChoice:DawnTwoWaterlinesDriverOpenInput=Object.freeze({path:choiceCopy.path,mode:choiceCopy.mode,owner,installation,format,
     readSelectedTerminal:(raw:SqlConnection,physical:Physical)=>coldProof(raw,physical)!==null});
   const driverTicket=Object.freeze({[driverSelectionBrand]:true as const});
   if(!sameOwner())throw Error('Private Dawn owner changed before issuing its physical construction');
@@ -334,7 +443,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   const live:Header=Object.freeze({...installing,state:'live'});
   let h:Header|null=null,held=false,closed=false,working=false,mounted=false,coldAttempted=false;
   let terminalImage:string|null=null,installed:DawnTwoWaterlinesSections|null=null;
-  let retained:DawnTwoWaterlineAction|null=null,casObserved=false;
+  let retained:DawnTwoWaterlinesTurnAction|null=null,casObserved=false;
   const scene=buildDawnTownTwoWaterlinesScene();
   if(scene.mapVersion!==id.edition||scene.engineSize!==32||scene.width!==32||scene.height!==24||
      scene.entry[0]!==4||scene.entry[1]!==12)throw Error('Private Dawn authored terrain drift');
@@ -392,7 +501,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     };
     let casUsed=false;
     const casJournal=(expected:string,next:string)=>{
-      if(use!=='turn'||p!=='active'||!actor||!journalGate||!permit())return false;
+      if(use!=='turn'||p!=='active'||!actor||isPostalOp(actor.action)||!journalGate||!permit())return false;
       if(casUsed){journalGate.noteRejectedRepeat();return false;}
       if(expected!==journalGate.before)return false;
       // This lexical capability is consumed before any native call.
@@ -403,6 +512,12 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       if(actor.action==='report-at-office'&&(typeof actor.aWet!=='boolean'||typeof actor.bWet!=='boolean'))return false;
       const before=journalBody(raw,id),after=parseDawnTwoWaterlineJournal(next);
       if(!before||before.body!==expected||!after)return false;
+      // The expanded file retains the original first curtain. Its original
+      // writer is still exact, but cannot run over an already occupied postal
+      // slot or a damaged/unknown independent row.
+      const postBefore=postal?postalBody(raw,id,frame,tick):null;
+      if(postal&&(!postBefore||postBefore.curtain!==expected||
+          postBefore.decoded.events.length!==0||postBefore.decoded.pending!==null))return false;
       if(journalGate.stage==='prepare-live'?
         before.decoded.pending!==null||!after.pending||!dawnTwoWaterlineExactRequest(after.pending,actual):
         !before.decoded.pending||!dawnTwoWaterlineExactRequest(before.decoded.pending,actual)||after.pending!==null)return false;
@@ -411,10 +526,45 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
          intent.bodyRef!==actor.bodyRef||intent.terrainEpochRef!==id.terrainEpochRef)return false;
       casObserved=true;
       if(!native.casJournal(expected,next,actual)||journalBody(raw,id)?.body!==next||!permit())return false;
+      if(postBefore){
+        const postAfter=postalBody(raw,id,frame,tick);
+        if(!postAfter||postAfter.curtain!==next||postAfter.body!==postBefore.body||
+           postAfter.stations.dispatch!==postBefore.stations.dispatch||postAfter.stations.relay!==postBefore.stations.relay||!permit())return false;
+      }
       journalGate.noteCommitted(next);
       return true;
     };
-    const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,pinCurrentOwnerMember,casJournal});
+    const readPostalStations=()=>{
+      const rootCurrent=()=>postal&&roots.get(root)?.current===permit&&permit();
+      try{
+        if(!rootCurrent())return null;
+        const found=postalStations(raw,id);
+        return found&&rootCurrent()?found:null;
+      }catch{return null;}
+    };
+    const casPostal=(expected:string,next:string)=>{
+      if(!postal||use!=='turn'||p!=='active'||!actor||!isPostalOp(actor.action)||!journalGate||
+         roots.get(root)?.current!==permit||!permit())return false;
+      if(casUsed){journalGate.noteRejectedRepeat();return false;}
+      if(expected!==journalGate.before)return false;
+      casUsed=true;
+      const actual:DawnPostalAction={ref:actor.requestRef,attemptEpoch:actor.attemptEpoch,action:actor.action};
+      const before=postalBody(raw,id,frame,tick),after=parseDawnPostalJournal(next);
+      if(!before||before.body!==expected||!after||!postalBound(after,before.curtain,before.stations,id,frame,tick))return false;
+      const append=journalGate.stage==='append-live',intent=append?before.decoded.pending:after.pending;
+      if(!intent||!dawnPostalExactRequest(intent,actual)||(append?after.pending!==null:before.decoded.pending!==null)||
+         intent.frame!==frame||intent.tick!==tick||intent.turnRef!==actor.turnRef||
+         intent.bodyRef!==actor.bodyRef||intent.terrainEpochRef!==id.terrainEpochRef)return false;
+      casObserved=true;
+      if(!native.casPostal(expected,next,actual))return false;
+      const actualAfter=postalBody(raw,id,frame,tick);
+      if(!actualAfter||actualAfter.body!==next||actualAfter.curtain!==before.curtain||
+         actualAfter.stations.dispatch!==before.stations.dispatch||actualAfter.stations.relay!==before.stations.relay||!permit())return false;
+      journalGate.noteCommitted(next);
+      return true;
+    };
+    const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,
+      pinCurrentOwnerMember,casJournal,readPostalStations,casPostal});
     roots.set(root,Object.freeze({use,view,current:permit}));
     try{return run(root);}finally{roots.delete(root);}
   }
@@ -444,13 +594,28 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
            readBack.ledger.total!==0||readBack.ledger.counts.size!==0)throw Error('Fresh private Dawn exact empty owner ledger was not stored');
         if(!migrateRoomSystems(db,now).applied||!migrateWorldPersistence(db,now).applied||!migrateRoomRuntime(db,now).applied)
           throw Error('Private Dawn true original native schema not written');
-        for(const sql of [regionalDDL,ownerDDL,journalDDL])raw.exec(sql.replace('CREATE TABLE ','CREATE TABLE main.'));
+        const declarations=postal?[regionalDDL,ownerDDL,journalDDL,postalStationDDL,DAWN_POSTAL_DDL]:[regionalDDL,ownerDDL,journalDDL];
+        for(const sql of declarations)raw.exec(sql.replace('CREATE TABLE ','CREATE TABLE main.'));
         if(raw.run('INSERT INTO main.'+regional+' VALUES(1,?)',[id.edition]).changes!==1||
            raw.run('INSERT INTO '+ownerTable+" VALUES(1,?,?,?,?,?,?,?,?,?,?,?,'installing',?,NULL,NULL,NULL,NULL)",
             [id.edition,id.installation,id.ownerId,id.roomId,id.worldSaveId,id.saveEpoch,id.bindingDigest,id.mapVersion,
              id.visit,physical.device,physical.inode,boot]).changes!==1||
            raw.run('INSERT INTO main.'+journal+' VALUES(1,?,?,?,?,0,?)',[id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,emptyJournal]).changes!==1)
           throw Error('Private Dawn exact empty owner slot failed');
+        if(postal){
+          const dispatch=randomUUID(),relay=randomUUID();
+          const common=[id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,id.terrainEpochRef];
+          const insertStation='INSERT INTO main.'+DAWN_POSTAL_STATION_TABLE+
+            ' (slot,role,station_ref,world_save,save_epoch,owner_id,installation,terrain_epoch,visit,x,y,item_id) VALUES(?,?,?,?,?,?,?,?,0,?,?,516)';
+          if(dispatch===relay||raw.run(insertStation,[1,'dispatch',dispatch,...common,26,4]).changes!==1||
+             raw.run(insertStation,[2,'relay',relay,...common,16,15]).changes!==1||
+             raw.run('INSERT INTO main.'+DAWN_POSTAL_TABLE+' VALUES(1,?,?,?,?,0,?)',
+               [id.worldSaveId,id.saveEpoch,id.ownerId,id.installation,DAWN_POSTAL_EMPTY_BODY]).changes!==1)
+            throw Error('Private Dawn exact postal installation failed');
+          const p=postalBody(raw,id,0,0);
+          if(!p||p.body!==DAWN_POSTAL_EMPTY_BODY||p.stations.dispatch!==dispatch||p.stations.relay!==relay)
+            throw Error('Private Dawn installed postal slots did not read back');
+        }
         room=buildRoom();
         if(raw.run('UPDATE main.rooms SET status=? WHERE id=? AND owner_id=? AND status=?',
             [RoomStatus.CLOSED,id.roomId,id.ownerId,RoomStatus.OPEN]).changes!==1||!matches(installing,'active'))
@@ -459,7 +624,10 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         installed=scope('install','active',installing,r=>{
           const terrain=opt.terrain(r),resident=opt.incumbent(r);
           if(!terrain||!resident||!readDawnTwoWaterlinesRoot(r,'install',world,raw))throw Error('Private Dawn physical starting roots failed');
-          return Object.freeze({terrain,incumbent:resident,player:'unadmitted',journal:emptyJournal});
+          const p=postal?postalBody(raw,id,0,0):null;
+          if(postal&&(!p||p.body!==DAWN_POSTAL_EMPTY_BODY))throw Error('Private Dawn initial postal section unavailable');
+          return Object.freeze({terrain,incumbent:resident,player:'unadmitted',journal:emptyJournal,
+            ...(p?{postal:postalSection(p)}:{})});
         },null);
         if(!swap(installing,live))throw Error('Private Dawn live stamp not positively written');
       });
@@ -484,9 +652,9 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
         const ok=scope('resume','active',before,r=>opt.terrain(r)&&opt.incumbent(r)&&opt.player(r)&&
           readDawnTwoWaterlinesRoot(r,'resume',world,raw)!==null,cut.sections,null,undefined,cut.frame);
         if(!ok||world.frame!==cut.frame||room?.state.meta.tick!==cut.tick||room.members.size!==1||world.playerCount!==1||
-           readImage(raw)!==cut.image||!swap(before,live))throw Error('Private Dawn exact cold cut restore unconfirmed');
+           readImage(raw,postal)!==cut.image||!swap(before,live))throw Error('Private Dawn exact cold cut restore unconfirmed');
       });
-      if(!matches(live,'idle')||readImage(raw)!==cut.image)throw Error('Private Dawn cold commit did not retain exact verified rows');
+      if(!matches(live,'idle')||readImage(raw,postal)!==cut.image)throw Error('Private Dawn cold commit did not retain exact verified rows');
       installed=cut.sections;h=live;
       if(!finishMount(opt.mount))throw Error('Private Dawn cold incumbent postcommit mount unconfirmed');
       return true;
@@ -513,6 +681,14 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     const member=RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(activeRoom,file,world);
     if(!decoded||!member?.current()||decoded.frame!==world.frame||link.epoch!==decoded.attemptEpoch)return unconfirmed;
     const command=decoded.command;
+    if(isPostalOp(command.op)){
+      if(!postal)return unconfirmed;
+      const action=Object.freeze({body:member.body,bodyRef:member.bodyRef,turnRef:randomUUID(),
+        attemptEpoch:decoded.attemptEpoch,requestRef:command.ref,action:command.op});
+      const sameAttempt=(p:Phase)=>current(p)&&member.current()&&ownsDawnTwoWaterlinesPhoneBinding(link,file)&&
+        link.current(p)&&readDawnTwoWaterlinesAttempt(file,handle,attempt,p)===decoded;
+      return runPostalTurn(action,{ref:command.ref,attemptEpoch:decoded.attemptEpoch,action:command.op},sameAttempt,work);
+    }
     const action=Object.freeze({body:member.body,bodyRef:member.bodyRef,turnRef:randomUUID(),attemptEpoch:decoded.attemptEpoch,
       requestRef:command.ref,action:command.op,...(command.op==='report-at-office'?{aWet:command.aWet,bWet:command.bWet}:{})});
     const attempted:DawnTwoWaterlineAction=command.op==='report-at-office'?
@@ -566,6 +742,58 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     }catch{if(nativePhase('idle')&&matches(live,'idle'))retained=Object.freeze(attempted);else held=true;return unconfirmed;}
     finally{working=false;casObserved=false;}
   }
+  function runPostalTurn(actor:Actor,attempted:DawnPostalAction,exactAt:(p:Phase)=>boolean,
+      work:(stage:typeof stages[number],root:DawnTwoWaterlinesRoot)=>boolean){
+    const frame=world.frame;
+    working=true;casObserved=false;
+    let preparedBody:string|null=null,appendedBody:string|null=null;
+    let pinned:NonNullable<ReturnType<typeof postalBody>>|null=null;
+    const stable=(p:NonNullable<ReturnType<typeof postalBody>>)=>pinned===null||
+      p.curtain===pinned.curtain&&p.stations.dispatch===pinned.stations.dispatch&&p.stations.relay===pinned.stations.relay;
+    try{
+      for(const stage of stages){
+        const p=stage.endsWith('live')?'active':'idle';
+        const apply=()=>{
+          const exact=()=>world.frame===frame&&exactAt(p);
+          const before=postalBody(raw,id,frame,frame),changes=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(!before||!stable(before)||!whole(changes)||!exact())throw Error('Private Dawn native postal before-image missing');
+          pinned??=before;
+          const earlier=stage==='confirm-append'?appendedBody:preparedBody;
+          if(stage!=='prepare-live'&&before.body!==earlier)throw Error('Private Dawn preceding postal durability unknown');
+          const actualCas:{body:string|null;repeat:boolean}={body:null,repeat:false};
+          const guard:JournalCasGate|undefined=stage==='prepare-live'||stage==='append-live'?
+            Object.freeze({stage,before:before.body,noteCommitted(body:string){actualCas.body=body;},
+              noteRejectedRepeat(){actualCas.repeat=true;}}):undefined;
+          const ok=scope('turn',p,live,r=>work(stage,r)&&readDawnTwoWaterlinesRoot(r,'turn',world,raw)!==null,
+            null,actor,exact,undefined,guard);
+          const after=postalBody(raw,id,frame,frame),afterChanges=raw.get('SELECT total_changes() AS n',[])?.n;
+          if(!ok&&stage==='prepare-live'&&!casObserved&&before.decoded.pending===null&&after&&after.body===before.body&&
+             stable(after)&&afterChanges===changes&&exact())return false;
+          if(!ok||!after||!stable(after)||!exact()||actualCas.repeat)throw Error('Private Dawn postal stage not confirmed');
+          if(p==='active'){
+            if(actualCas.body===null||after.body!==actualCas.body||afterChanges!==changes+1)
+              throw Error('Private Dawn postal stage lacked its exact single CAS');
+            if(stage==='prepare-live'){
+              if(!after.decoded.pending||!dawnPostalExactRequest(after.decoded.pending,attempted))
+                throw Error('Private Dawn postal intent is not exact');
+              preparedBody=after.body;
+            }else{
+              const event=after.decoded.events.at(-1);
+              if(after.decoded.pending!==null||!event||!dawnPostalExactRequest(event,attempted))
+                throw Error('Private Dawn postal commit receipt is not exact');
+              appendedBody=after.body;
+            }
+          }else if(after.body!==before.body||afterChanges!==changes)
+            throw Error('Private Dawn idle postal readback wrote state');
+          return true;
+        };
+        const ok=p==='active'?native.run('turn',apply):apply();
+        if(!ok){if(!current('idle')||casObserved)throw Error('Private Dawn postal refusal has uncertain readback');return notRun;}
+      }
+      return Object.freeze({status:'committed'} as const);
+    }catch{if(nativePhase('idle')&&matches(live,'idle'))retained=Object.freeze(attempted);else held=true;return unconfirmed;}
+    finally{working=false;casObserved=false;}
+  }
   function readTurn<T>(link:DawnTwoWaterlinesPhoneBinding,exactLiveHandle:()=>boolean,apply:(root:DawnTwoWaterlinesRoot)=>T):T|null{
     const r=room;
     if(working||!current('idle')||!r||!ownsDawnTwoWaterlinesPhoneBinding(link,file)||!link.current('idle'))return null;
@@ -588,9 +816,11 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
           const terrain=opt.terrain(root),player=opt.player(root),resident=opt.incumbent(root),j=journalBody(raw,id);
           if(!terrain||!player||!resident||!j||j.decoded.pending!==null||!hasDawnTwoWaterlineJournalFrameBound(j.decoded,frame,frame)||
              !readDawnTwoWaterlinesRoot(root,'capture',world,raw))throw Error('Private Dawn true cold sections unconfirmed');
-          return Object.freeze({terrain,player,incumbent:resident,journal:j.body});
+          const p=postal?postalBody(raw,id,frame,frame):null;
+          if(postal&&(!p||p.curtain!==j.body||p.decoded.pending!==null))throw Error('Private Dawn postal terminal proof missing');
+          return Object.freeze({terrain,player,incumbent:resident,journal:j.body,...(p?{postal:postalSection(p)}:{})});
         },installed,null,()=>member.current()&&opt.drained());
-        const image=readImage(raw),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected});
+        const image=readImage(raw,postal),capsule=image===null?null:exactCut({frame,tick:frame,image,sections:selected},format);
         if(image===null||capsule===null)throw Error('Private Dawn stable native terminal image unconfirmed');
         const next:Header=Object.freeze({state:'terminal',boot,frame,tick:frame,capsule,
           checksum:terminalChecksum(id,boot,frame,frame,capsule,physical)});
