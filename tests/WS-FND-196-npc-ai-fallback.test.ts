@@ -4,7 +4,7 @@
  * 守的是「AI 出任何问题,玩家照样听到脚本台词」:端点没开、没配、超时、报错、空回复
  * 都必须落到 `ok:false`(调用方不追加),并且从不抛。另守配置规整与入场首帧的范围。
  */
-import { eq, ok, report, test } from '../shared/testing/harness.ts';
+import { eq, ok, reportAsync, test } from '../shared/testing/harness.ts';
 import {
   askNpcAi, buildMessages, cleanReply, defaultGmConfig, endpointFor, normalizeGmConfig,
   DEFAULT_NPC_PROMPTS,
@@ -100,4 +100,4 @@ test('FND193-7 cleanReply:截断与过短', () => {
   eq(cleanReply('阿岭:你好呀\n旅人', '镇长·阿岭', 80), '你好呀 旅人', '短名前缀与换行');
 });
 
-report('WS-FND-196');
+await reportAsync('WS-FND-196');
