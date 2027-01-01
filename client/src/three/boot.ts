@@ -354,6 +354,8 @@ export interface BootHandle {
    * 而按一下要走的是**同一台状态机**(不是另开一条开关面板的路)。
    */
   togglePanel: (panel: UiPanel) => void;
+  /** 只转发已画出的面板名。面板状态仍由 uiFsm 持有。 */
+  setPaintedPanelSink: (fn: ((panel: UiPanel) => void) | null) => void;
   /** 触屏按钮条的「关」(`OPEN/OPENING/ERROR` → `CLOSED`,合法迁移)。 */
   closePanel: () => void;
   /**
@@ -3944,6 +3946,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* ★ WS-FND-166:触屏按钮条(手机没有键盘)—— 开合走**同一台**状态机。
        `togglePanel` 复用 `setPanel`(同键再按 = 关),不是另写一条开关路。 */
     togglePanel: (panel) => { setPanel(panel); },
+    setPaintedPanelSink: (fn) => ui.setPaintedPanelSink(fn),
     closePanel: () => { closePanel(); },
     uiHitAt: (x, y) => uiHitAt(x, y),
     /* ★ WS-FND-184:地形下行 → 建面的入口(`main.ts` 的 `onTerrain` 调它)。 */

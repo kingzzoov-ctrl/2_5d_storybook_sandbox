@@ -309,6 +309,17 @@ export class UiOverlay {
   /** 最近一次绘制的背包布局(命中测试要用同一份,避免两处各算一次) */
   private lastInvLayout: InventoryPanelLayout | null = null;
   private paintedOwnedBackpack: InventoryView | null = null;
+  private panelSink: ((panel: UiPanel) => void) | null = null;
+  private reportedPanel: UiPanel | null = null;
+  private panelSyncFailed = false;
+
+  /** 所有切换入口都经过绘制。新接收方从下次完整画面起同步,不重放上一人的视图。 */
+  setPaintedPanelSink(fn: ((panel: UiPanel) => void) | null): void {
+    this.panelSink = fn;
+    this.panelSyncFailed = false;
+    this.reportedPanel = null;
+  }
+
   /**
    * ★ WS-FND-166:`prefers-reduced-motion` —— **面板动画也在它管辖范围内**。
    *
@@ -400,6 +411,20 @@ export class UiOverlay {
     this.drawBoss(s, a);
     this.drawNotes(s, a);
     if (s.panel === 'INVENTORY' && s.view.owned?.state === 'shown' && a > 0) this.paintedOwnedBackpack = s.view;
+    /* 同一帧送出面板名,让 DOM 避让和触点随画布一起切换。 */
+    const sink = this.panelSink;
+    if (sink && s.panel !== this.reportedPanel) {
+      try {
+        sink(s.panel);
+        this.panelSyncFailed = false;
+        if (this.panelSink === sink) this.reportedPanel = s.panel;
+      } catch (error) {
+        /* 网页控件异常不能打断下一帧。记录一次,下一帧重试当前状态。 */
+        if (!this.panelSyncFailed) console.warn('触屏面板同步失败', error);
+        this.panelSyncFailed = true;
+        this.reportedPanel = null;
+      }
+    }
   }
 
   private drawValleyCrabWarnings(s:UiDrawState):void {
@@ -1033,6 +1058,7 @@ export class UiOverlay {
   }
 
   dispose(): void {
+    this.setPaintedPanelSink(null);
     this.canvas.remove();
   }
 }

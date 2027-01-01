@@ -33,7 +33,7 @@ import {
   floorSlotOfId,
   muOfSlot,
 } from '../world/chunk.ts';
-import { blockedAt, canEnter, isSolidObj, type CellView } from '../../../shared/world/passable.ts';
+import { blockedAt, canEnter, isDeepWater, isSolidObj, type CellView } from '../../../shared/world/passable.ts';
 import { BaseFluid } from '../../../shared/types/tile.ts';
 
 /* ═══════════════════════ 0. 质量守卫 ═══════════════════════ */
@@ -1346,7 +1346,10 @@ export class PhysicsWorld {
       for (const x of xs) for (const y of ys) candidates.push({ x, y });
       candidates.push({ x: ix, y: iy });
     }
-    const cellAt = (x: number, y: number): CellView => ({
+    // 脱困要核对整个圆。越界格在底层网格读作空白,在实际移动裁决里却不可站。
+    const { minX, minY, maxX, maxY } = this.bounds;
+    const cellAt = (x: number, y: number): CellView | null => (
+      x < Math.floor(minX) || y < Math.floor(minY) || x > Math.floor(maxX) || y > Math.floor(maxY) ? null : {
       elev: this.terrain.elevAt(x, y),
       base: this.terrain.baseAt?.(x, y) ?? BaseFluid.SHALLOW_WATER,
       floor: this.terrain.floorSlotAt(x, y),
@@ -1361,6 +1364,8 @@ export class PhysicsWorld {
       const tx = Math.floor(c.x);
       const ty = Math.floor(c.y);
       const there = cellAt(tx, ty);
+      // 正常移动允许深水之间游动。脱困即使从水中的实心格起步,也必须落在可站的地面或桥上。
+      if (!there || isDeepWater(there)) continue;
       if ((tx !== cx || ty !== cy) && !canEnter(here, there, b.z)) continue;
       if (blockedAt(c.x, c.y, r, b.z, there, cellAt)) continue;
       best = c;

@@ -1,5 +1,7 @@
 # CR 草案:`harness.test()` 不等待 async 回调(G45)
 
+> **2027-01-01 已登记 CR-35**　按[异步汇总](END-EXECUTION.md#end-13)执行。下文保留提案当时的调用点与试验数字。现行 WS-06 已自行串行等待，只改 196 的收尾。当前 460 是按现行接口编写的 13 项判据，尚未运行。
+
 > 本文件是 `docs/CHANGE_REQUESTS.md` 的待登记提案,编号 `CR-HARNESS-1` 由 Lead 登记时补正式编号。
 > 本车道(harnesscr)不改 `shared/**`:补丁只在 `/tmp` 下的 detached 副本里实现并实测,补丁文件在车道树之外
 > (`/root/review/.tools/harnesscr_harness.patch`),全文见下文「建议改法」。

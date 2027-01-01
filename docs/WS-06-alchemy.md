@@ -588,6 +588,8 @@ icon = canonicalArt(rule.silhouette)                    // 规范美术
 
 ## 9. 验收用例
 
+按[CR-35 对照说明](END-EXECUTION.md#end-13)，本套件先用自己的 `test` 登记，再按顺序逐项 `await run()`，最后调用同步 `report`。须保留这一顺序，避免共用状态的用例同时运行。
+
 `tests/WS-06.test.ts` 共 **55 个测试块 / 399 条断言**,分 11 组。以下为可执行断言与用例的对应关系(节选 20 条核心):
 
 | # | 用例 | 断言要点 | 测试块 |

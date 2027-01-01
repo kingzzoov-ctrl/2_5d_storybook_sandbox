@@ -273,6 +273,7 @@ export class TouchBar {
   private view: Window | null = null;
   private readonly onPick: (id: TouchButtonId) => void;
   private activePanel: UiPanel = UiPanel.NONE;
+  private panelLayoutPending = false;
   private readonly onResize = (): void => { this.relayout(); };
   private readonly buttons: readonly TouchButton[];
 
@@ -370,7 +371,7 @@ export class TouchBar {
 
   /** 高亮"当前打开的面板"(玩家一眼能看出按哪个会关掉) —— ⚠️ 样式只改颜色(见下面的注释),面板换了再按布局重摆一次 */
   setActivePanel(panel: UiPanel): void {
-    const changed = panel !== this.activePanel;
+    if (panel !== this.activePanel) this.panelLayoutPending = true;
     this.activePanel = panel;
     for (const { id, el } of this.els) {
       const on = id === `panel:${panel}`;
@@ -381,7 +382,11 @@ export class TouchBar {
       el.style.background = on ? 'rgba(168, 240, 200, 0.24)' : 'rgba(18, 24, 38, 0.82)';
       el.style.borderColor = on ? 'rgba(168, 240, 200, 0.75)' : 'rgba(120, 150, 210, 0.34)';
     }
-    if (changed) this.relayout();
+    // 颜色或几何写入中断时,画布下一帧会再次提交同一面板。
+    if (this.panelLayoutPending) {
+      this.relayout();
+      this.panelLayoutPending = false;
+    }
   }
 
   get active(): UiPanel {

@@ -50,8 +50,10 @@ class FakeEl {
   get textContent(): string { return this.text; }
   set textContent(v: string) { this.text = v; if (v === '') this.children = []; }
   append(...cs: FakeEl[]): void { for (const c of cs) this.appendChild(c); }
-  /* 面板给终章手记行设 role="status";真元素自带这个方法,假元素补一个空实现,本套不断言属性。 */
-  setAttribute(_name: string, _value: string): void { /* 不记 */ }
+  /* 面板给终章手记行设 role="status"。逐元素保存,以免空方法掩盖角色丢失。 */
+  private readonly attrs = new Map<string, string>();
+  setAttribute(name: string, value: string): void { this.attrs.set(name, String(value)); }
+  getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
   appendChild(c: FakeEl): FakeEl { c.parent = this; this.children.push(c); return c; }
   addEventListener(type: string, fn: (ev: Ev) => void): void {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
@@ -305,6 +307,14 @@ test('FND521-6a createNpcPanel 挂载:收起着、不认命中、挂两次只有
     eq(r.panel.isOpen(), false);
     eq(r.panel.hitAt(100, 200), false, '收起着不吃任何触点(手指按下去摇杆照常起手)');
     eq(r.keys.count(), 1, '键盘监听只挂一个');
+    const diary = r.card.children[1]!;
+    const title = r.card.children[0]!;
+    eq(diary.getAttribute('role'), 'status', '手记行在挂载时声明状态区');
+    eq(title.getAttribute('role'), null, '属性不跨元素');
+    title.setAttribute('role', 'heading');
+    title.setAttribute('role', 'note');
+    eq(title.getAttribute('role'), 'note', '同名覆盖');
+    eq(diary.getAttribute('role'), 'status', '兄弟元素更新不覆盖手记');
   });
 });
 
