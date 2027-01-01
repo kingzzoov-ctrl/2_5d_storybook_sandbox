@@ -2302,6 +2302,10 @@ export function boot(container: HTMLElement): BootHandle {
     // blueprint tiles and affected ground sprites before the meshes are replaced.
     fillGroundZ(zAt, plan.rebuild);
     putBlueprintChunks(bpTable, plan.rebuild);
+    // Known absent packed GROUND+VOID is nonzero, not a capturable cell.
+    for (const empty of plan.rebuild) {
+      if ('displayOnlyEmpty' in empty && empty.displayOnlyEmpty === true) bpTable.delete(empty.key);
+    }
     for (const [key, z] of regroundItemsZ(zAt, plan.rebuild, planGroundSprites(groundList))) {
       const sp = groundSprites.get(key);
       if (sp !== undefined) sp.position.z = z;
@@ -2309,10 +2313,7 @@ export function boot(container: HTMLElement): BootHandle {
     for (const chunk of plan.rebuild) {
       removeTerrainMesh(chunk.key);   /* 先摘旧的(含 dispose) */
       if ('displayOnlyEmpty' in chunk && chunk.displayOnlyEmpty === true) {
-        // Proven absent surface has ground height but no capturable blueprint
-        // cell (GROUND+VOID packs nonzero). This synchronous commit deletes the
-        // stale slot and disposes the corresponding render-only geometry.
-        bpTable.delete(chunk.key);
+        // Its stale blueprint slot is already gone; only render geometry remains to dispose.
         removeBuildingMesh(chunk.key);
       } else addTerrainMesh(chunk);          /* 再建新的 */
     }
