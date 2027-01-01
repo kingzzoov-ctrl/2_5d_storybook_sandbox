@@ -1,5 +1,11 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+## 晨曦三版待核回执
+
+[原生视图](../server/src/net/r2_original_dawn_two_waterlines_native_application.ts)把未决请求、已展示结果和各版可见的 `held` 分开。相同请求已报给本连接时可以省去重复展示。未决请求仍须核对原指令和发起轮次。@1 只收水线，@2 再收邮班，@3 才有归灯和本地书签。旧版本遇到不属于本版的未决指令时不输出视图。应用内的未决量和邮班分支的过滤量原先在同一作用域重名，导致模块无法加载。
+
+[水线登记者](../server/src/net/r2_dawn_two_waterline_journal_owner.ts)、[原生适配器](../server/src/db/driver.sqlite.ts)与[同档冷续](../server/src/db/r2_original_dawn_two_waterlines_private_file.ts)继续使用通过检查的同一个对象。集中验收时各版分别核对首次、重读、错轮次、已展示后断线和同档冷续。对调不同安装的回执或更换原连接不得确认。新双房版和普通入口不在本次改动内。
+
 ## 原生入口的类型与身份复核
 
 合入原生端口、木剑与三地私档后，`0a2747b5` 的 `npm run typecheck` 报 169 处。复审时按以下顺序查，不跳过空值判断，也不添加类型断言或提高基线。
