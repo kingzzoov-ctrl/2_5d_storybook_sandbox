@@ -2,7 +2,7 @@
  * sword issue, custody or closed equipped_issue_* records. */
 import { SqliteDb,isOriginalOwn711InstallingRaw,isOriginalOwn711SelectedRaw,isOriginalOwn711SelectedWriter,
   isOriginalOwn711TerminalRaw,ownsOriginalOwn711FileRoot,readOriginalNodeSqliteNativeTransactionActive,
-  readOriginalOwn711NativeAssetMode,type SqlConnection,type OriginalOrdinaryPlayWriterView } from '../db/driver.sqlite.ts';
+  readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,type SqlConnection,type OriginalOrdinaryPlayWriterView } from '../db/driver.sqlite.ts';
 import { observePlayerLedger,ordinaryFinaleTownNativeUsers,STARTING_INVENTORY_MIGRATION_VERSION,
   STARTING_INVENTORY_MIGRATION_NAME,STARTING_INVENTORY_VERSION,checksumOf,readStartingInventorySql } from '../db/repo.ts';
 import { originalOrdinaryPlayWriterRoom,originalOrdinaryPlayWriterWorld } from './original_ordinary_play_writer_mount.ts';

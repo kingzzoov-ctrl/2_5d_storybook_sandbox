@@ -24,7 +24,9 @@
 
 ## R2-WLD-01
 
-> **01-01 14:42–14:45（UTC+8）｜执行中：`west_site_x_0101`、`west_actor_x_0101`、`west_file_x_0101`｜仅新同档 Dawn WEST(2,12) ↔ Creek W0(0,34) 原路去返｜基线 `591651d2`。** 实体原图/真实落脚、原去程和返程，不开 R14 或其他区，不加旧溪湾观察/物源/战斗权限；未验。
+> 01-01 15:47（UTC+8）｜[#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) `93f57449`｜**源码已合、待验（@5 子项不勾整卡）**｜`creek_terrain_x_0101`、`creek_crossings_x_0101`。晨曦 WEST→溪湾 W0、溪湾 R14→河原 G 及原两门返程，章末真原据门槛、原桥/干脚不扩权、真实三图 V5/FLV 冷续。 [交付及认领](R2-TASK-BOARD.md#当前六路认领)。
+
+> **01-01 15:03:36（UTC+8）｜[#1344](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1344) `8d9e1965` 实际主干｜源码已合、待验：`west_site_x_0101`、`west_actor_x_0101`、`west_file_x_0101`｜仅新同档 Dawn WEST(2,12) ↔ Creek W0(0,34) 原路去返｜14:42–14:45 实际认领，源基线 `591651d2`，实合前重锚 `d8942cb5` 保留 #1343。** 实体原图/真实落脚、原去程和返程，不开 R14 或其他区，不加旧溪湾观察/物源/战斗权限；未验。
 
 > [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
 
@@ -135,6 +137,8 @@
 - **分开核空田和首株**　先有获准的真实房与河原同档绑定，再核五块空田、各自干脚和原门退路；启用 `orchard-high-bank@1` 的新档显示五田，后续按[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)核对各脚位。首株另由 [R2-ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01) 证明本档尚未领取与唯一交付；读档不明、已经领取或未证实本人取得时不记新领。
 
 ## R2-WLD-03
+
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
 
 > [#835](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/835) 按用户窄批准已合：仅既有新专库同一真实 W0 本人沿原16格干路到竹棚、读取原 #516 牌框及原路返脚；同合法 MEMBER 或 OWNER，未授权者不新增步进，已授权者撤权仅保原已走的安全返路。原 W0/K、W2、任务、借具、奖励、普通入口不改，未启用或运行。
 >
@@ -266,6 +270,10 @@
 
 ## R2-WLD-05
 
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
+
+> 已交件：archive_native_x_0101｜回页原公厅/继电工位 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 图、两名原生成年居民五分岗及原步行/休息回路 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353) `e84483be`（16:33:18（UTC+8））。各自源码已合、待验；[实际六路](R2-TASK-BOARD.md#当前六路认领)，未运行、不启用跨区交通。
+
 > **12-29 13:08（UTC+8）｜执行中：`sol_world_1229`｜实际基线 `5b7bf681`。** 已合 #1221 原 W0 撤权退回方向保护；K0 旧地图和原脚未发现可明确纠错。转独立复核夜窑 #503 首件的真实原路、脚位与物料。 仅源码，不勾卡。
 
 > **12-29 13:00（UTC+8）｜历史认领：`sol_world_1229`｜实际基线 `e5ed328b`。** 已合 #1205 潮盐原退回，#1210 原当前出水，#1214 夜窑原热设备实读。当前九区真实地图/来向与中央原柜地理缺口审计；不写待批跨区或整包。 仅源码，不勾卡。
@@ -363,6 +371,10 @@
 - **核本人原来向与单格窄喉**　南北共用 `(43…45,26)`，其中任何一格被全挡都无第二条入退路。源台和双向真脚、积水或占位有一项未证实就不报可达；人在里侧只认实际尚能退的本侧，不传送补路。可退时沿现有干路回本人同访实际原来的 P0 或 P1，局部撤回不等于跨区。保原封岩 `(48,20)`，不改图、不接新宿主、不开放入口。
 
 ## R2-WLD-06
+
+> 01-01 19:58:00（UTC+8）｜[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜**本子项源码已合、待验；本路已交件释放。** `nightarchive_native_x_0101`：新本人四房原图、晨曦西门/W0、溪湾南崖/K0、夜窑 K9/回页 P0 实体两侧原脚与同档原路往返，实际 V5/FLV 与独立访次冷续；真实早退保留、持原未交箱或回页仍通电不误开退路。旧地图与普通入口不动，不勾整卡。
+
+> 本批已交件并合入、待验：archive_native_x_0101｜回页 64²/16 原页 [#1351](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1351)；wind_native_x_0101｜绯樱原 W8 80²/25 页、原站脚与岩栅 [#1353](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1353)；sugar_native_x_0101｜糖汐两尺、四株麦、原两磨/炉/三处真箱槽及遮雨/干封本地场景 [#1354](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1354) `afe7b77b`。[实际六路](R2-TASK-BOARD.md#当前六路认领)；三地仍只地方链，未运行，本批认领释放。
 
 > **01-01 14:07:32（UTC+8）｜[#1337](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1337) `c591af66` 实际主干｜源码已合、待验：`bookmark_site_x_0101`｜R2-WLD-06 归灯 #522(26,17) 原脚(25,16)、西门 #516(3,11) 原脚(4,12) 本人真实干脚与现时原地标证明｜14:00 实际认领，基线 `e1df497d`。** 不改原地图，不证明实际亮灯、出门或到达他区，未测试。
 
