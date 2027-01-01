@@ -8,6 +8,12 @@ export const SUGAR_OWN_LOCAL_ACTIONS=Object.freeze([
   'park','retrieve','sign-dry','withdraw-sign','receive',
 ] as const);
 export type SugarOwnLocalAction=(typeof SUGAR_OWN_LOCAL_ACTIONS)[number];
+// Original native grain ordering and file-scope shape: values only, never authority.
+export type SugarGrain='gather-nw'|'gather-sw'|'gather-ne'|'gather-se';
+export type SugarLocalScope=Readonly<{worldSaveId:string;saveEpoch:string;ownerId:string;
+  installation:string;roomId:string;terrainEpochRef:string}>;
+export const SUGAR_GRAIN_ACTIONS=Object.freeze(['gather-nw','gather-sw','gather-ne','gather-se'] as const);
+export function sugarGrainIndex(v:SugarGrain):0|1|2|3{return SUGAR_GRAIN_ACTIONS.indexOf(v) as 0|1|2|3;}
 export const isSugarOwnLocalAction=(x:unknown):x is SugarOwnLocalAction=>
   typeof x==='string'&&(SUGAR_OWN_LOCAL_ACTIONS as readonly string[]).includes(x);
 export const SUGAR_DIRECTIONS=Object.freeze(['north','east','south','west'] as const);

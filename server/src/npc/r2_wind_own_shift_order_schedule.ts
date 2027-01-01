@@ -2,7 +2,7 @@
  * native resident movement engine walks; no teleport/logical skip occurs. */
 import { packTile,unpackTile } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
-import { windShiftActualClock,WIND_SHIFT_SITES } from '../quests/r2_original_wind_shift_order_story.ts';
+import { windShiftActualClock,WIND_SHIFT_SITES } from '../../../shared/types/r2_original_wind_shift_order_private_play.ts';
 import { originalWindShiftOrderLayout,WIND_SHIFT_ORDER_LAYOUT,WIND_SHIFT_ORDER_REST,
   WIND_SHIFT_ORDER_SIDE,WIND_SHIFT_ORDER_HEIGHT,WIND_SHIFT_ORDER_ROAD_WORD,
   type WindShiftCell } from '../world/r2_wind_own_shift_order_layout.ts';

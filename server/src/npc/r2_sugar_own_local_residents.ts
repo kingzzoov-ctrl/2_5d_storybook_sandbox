@@ -14,7 +14,7 @@ import type {LivingWorldStore,NpcRow} from './livingworld_types.ts';
 import {bindNativeNpcPresence,createNpcLive,NPC_LIVE_TICK_HZ} from './npc_live.ts';
 import {readBrain,seedNpcsFromDefs,type ResidentPath} from './npc_sim.ts';
 import {r2RegionalResidentLifeFor} from './r2_regional_resident_life_content.ts';
-import type {SugarLocalScope} from '../quests/r2_original_sugar_own_local.ts';
+import type {SugarLocalScope} from '../../../shared/types/r2_original_sugar_own_local_private_play.ts';
 
 const ids=['r2-sugar-tide-tangshuang','r2-sugar-tide-keke'] as const;
 const roles=['oven-dry-lane-guide','cool-load-receiver'] as const;

@@ -6,7 +6,7 @@ import { WorldGrid } from './grid.ts';
 import { saveChunk,saveChunkRoofs,loadWorldState,saveWorldState } from '../db/repo.ts';
 import type {SqlConnection} from '../db/driver.sqlite.ts';
 import {readSugarOwnLocalRoot,type SugarOwnLocalRoot} from '../db/r2_original_sugar_own_local_private_file.ts';
-import {sugarGrainIndex} from '../quests/r2_original_sugar_own_local.ts';
+import {sugarGrainIndex} from '../../../shared/types/r2_original_sugar_own_local_private_play.ts';
 import {sugarDigest,type SugarOwnJournal} from '../db/r2_original_sugar_own_local_journal.ts';
 import {SUGAR_SIDE,SUGAR_HEIGHT,SUGAR_PAGES,SUGAR_GRAINS,sugarOwnLocalCell,sugarOwnLocalRoof,sugarOwnLocalWater,sugarOwnLocalWord} from './r2_sugar_own_local_layout.ts';
 
