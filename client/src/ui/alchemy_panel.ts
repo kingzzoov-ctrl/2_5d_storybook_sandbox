@@ -233,6 +233,7 @@ const UNCONFIRMED_RESULT = '未能确认这次炼制的结果';
 function failedResultLine(message: unknown): string {
   const detail = textOr(message, '');
   if (detail === '炼制超时,炉灵没能在时限内给出结果') return '没炼成:炼制超时，稍后可再投炉';
+  if (detail === '这次没炼出合格的结果,材料没动,请稍后再试') return '没炼成:炉灵没给出合格结果，材料没扣，请稍后再试';
   if (detail.startsWith('材料不够了(') && detail.includes('),这一炉没有发货;')) {
     return '取回时这炉材料不足，没扣这炉的材料，也没发成品。补齐后可重新投炉。';
   }

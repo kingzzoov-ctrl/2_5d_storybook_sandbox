@@ -112,25 +112,34 @@ async function withTmp(run: (dir: string) => Promise<void>): Promise<void> {
 
 /* ══════════════ 装配函数 ══════════════ */
 
-await atest('FND252-1 无连接 + 无环境变量:内存库 + Stub(降级出货),同进程内第二次命中缓存', async () => {
+/** G73 之后 Stub 不再出降级品:只是要「成功一炉」的判据改接本地假网关。 */
+async function withFake(run: (env: Record<string, string>) => Promise<void>): Promise<void> {
+  const fake = await startFake();
+  try {
+    await run(envFor(fake));
+  } finally {
+    await fake.close();
+  }
+}
+
+await atest('FND252-1 无连接 + 无环境变量:内存库 + Stub,拿不到合格结果就明确失败、不入库(G73)', async () => {
   const a = assembleAlchemy({ conn: null, env: {} });
   eq(a.store, 'memory', '没有连接 ⇒ 内存库');
   eq(a.llm.kind, 'stub', '没有环境变量 ⇒ Stub');
-  const r1 = await forgeOk(a.service, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
-  eq(r1.degraded, true, 'Stub 恒返回 null ⇒ 走确定性降级');
-  eq(r1.fromCache, false, '第一次不是缓存');
-  const r2 = await forgeOk(a.service, { itemIds: SHOT.inputIds, playerName: PLAYER_B });
-  eq(r2.fromCache, true, '同进程内第二次命中缓存');
-  eq(r2.row.discoverer_name, PLAYER_A, '冠名仍是首发现者');
+  /* G73(用户裁决):拿不到合格结果就明确失败,降级产物不入库。原先这里断言「降级出货、第二次命中缓存」。 */
+  const r1 = await a.service.forge({ itemIds: SHOT.inputIds, playerName: PLAYER_A });
+  eq([r1.ok, r1.ok ? '' : r1.stage], [false, 'LLM'], 'Stub 拿不到合格结果 ⇒ 明确失败,不出降级品');
+  const r2 = await a.service.forge({ itemIds: SHOT.inputIds, playerName: PLAYER_B });
+  eq([r2.ok, r2.ok ? '' : r2.stage], [false, 'LLM'], '第一次没进配方库:同一组合再投仍是失败,不是缓存命中');
 });
 
-await atest('FND252-2 有连接:SQLite 库;装配零副作用(表数不变),第一次合成后恰好多 alchemy_recipe 一张', async () => {
+await atest('FND252-2 有连接:SQLite 库;装配零副作用(表数不变),第一次合成后恰好多 alchemy_recipe 一张', () => withFake(async (env) => {
   const db = openNodeSqlite(':memory:');
   try {
     db.bootstrap(T0);
     const before = db.tableNames().slice();
     eq(before.length, 9, '前提:bootstrap 之后是 9 张表');
-    const a = assembleAlchemy({ conn: db.connection(), env: {} });
+    const a = assembleAlchemy({ conn: db.connection(), env });
     eq(a.store, 'sqlite', '有连接 ⇒ SQLite 库');
     eq(db.tableNames().slice(), before, '★ 装配不建表(165 / 156 / 168 钉着装配后的表数)');
     await forgeOk(a.service, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
@@ -138,7 +147,7 @@ await atest('FND252-2 有连接:SQLite 库;装配零副作用(表数不变),第�
   } finally {
     db.close();
   }
-});
+}));
 
 await atest('FND252-3 环境变量齐 ⇒ HTTP 客户端且描述不含 key;缺项 ⇒ Stub 且描述点名缺哪项', async () => {
   const full = assembleAlchemy({
@@ -250,20 +259,20 @@ await atest('FND252-6 对照:memory: true ⇒ 重来后又外呼一次(持久化
   }
 });
 
-await atest('FND252-7 注入的 MemoryDb(没有底层连接):内存库,不碰库、不抛', async () => {
+await atest('FND252-7 注入的 MemoryDb(没有底层连接):内存库,不碰库、不抛', () => withFake(async (env) => {
   const db = new MemoryDb();
   migrate(db, T0);
   createUser(db, { id: OWNER, displayName: 'O', nowMs: T0 });
   const before = db.tableNames().slice();
   const a = assemble({
-    roomId: 'room_fnd252', ownerId: OWNER, clock: fixedClock(T0).clock, sizeCells: 8, mobs: false, db, alchemyEnv: {},
+    roomId: 'room_fnd252', ownerId: OWNER, clock: fixedClock(T0).clock, sizeCells: 8, mobs: false, db, alchemyEnv: env,
   } as Parameters<typeof assemble>[0]);
   const r1 = await forgeOk(simOf(a).alchemy, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
   const r2 = await forgeOk(simOf(a).alchemy, { itemIds: SHOT.inputIds, playerName: PLAYER_B });
   eq([r1.fromCache, r2.fromCache], [false, true], '同进程内仍有缓存');
   eq(db.tableNames().slice(), before, '★ 没有底层连接 ⇒ 不往库里建配方表');
   a.runtime.close();
-});
+}));
 
 /* ══════════════ 启动摘要 ══════════════ */
 
@@ -317,8 +326,8 @@ await atest('FND252-9 缺省读 process.env:不传 alchemyEnv 时进程环境变
     srv.assembled.runtime.close();
 
     const off = boot({ alchemyEnv: {} });
-    const r2 = await forgeOk(simOf(off).alchemy, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
-    eq([r2.degraded, fake.calls()], [true, 1], '★ 显式传 {} 赢过 process.env ⇒ Stub、不外呼');
+    const r2 = await simOf(off).alchemy.forge({ itemIds: SHOT.inputIds, playerName: PLAYER_A });
+    eq([r2.ok, r2.ok ? '' : r2.stage, fake.calls()], [false, 'LLM', 1], '★ 显式传 {} 赢过 process.env ⇒ Stub、不外呼(G73:明确失败)');
     off.runtime.close();
   } finally {
     for (const [n, v] of saved) {

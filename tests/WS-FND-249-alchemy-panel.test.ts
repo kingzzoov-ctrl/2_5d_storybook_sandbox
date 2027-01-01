@@ -49,6 +49,7 @@ import {
   type AlchemyBrewState,
   type AlchemyPick,
 } from '../client/src/ui/alchemy_panel.ts';
+import { FORGE_NO_RESULT_MESSAGE } from '../server/src/alchemy/forge_jobs.ts';
 
 const src = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 先去注释再判:说明文字会引用这些名字,拿原文 includes 会让判据恒真。 */
@@ -267,6 +268,7 @@ test('FND249-5 回执一行话:固定配方 / 已知配方 / 已交付名称 + �
 
   const failed = (message: string) => alchemyReceiptLine(collectR('done', [found({ ok: false, itemId: null, message })]));
   eq(failed('炼制超时,炉灵没能在时限内给出结果'), '没炼成:炼制超时，稍后可再投炉');
+  eq(failed(FORGE_NO_RESULT_MESSAGE), '没炼成:炉灵没给出合格结果，材料没扣，请稍后再试', 'G73:认的是服务端导出的那句固定话');
   eq(failed('材料不够了(木材缺 1 件),这一炉没有发货;「月光糖浆」的配方已记下,备齐材料再投一次即得'),
     '取回时这炉材料不足，没扣这炉的材料，也没发成品。补齐后可重新投炉。', '保留操作方向，不保证新配方已持久化');
   eq(failed('炼成了「月光糖浆」,但产物没能入包(ITEM_OVERFLOW),材料没动;腾出位置再投一次即得'),

@@ -136,6 +136,26 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await new Promise<void>((r) => setImmediate(r));
 }
 
+/* G73:没配模型时装配层不再出降级品。要「装配层自建的服务」成功炼一炉时,
+   只换网关那一头(环境变量 + 全局 fetch),装配与服务都不手工换。 */
+async function withFakeGateway(run: () => Promise<void>, status = 200, body = ''): Promise<void> {
+  const env = { ALCHEMY_LLM_BASE_URL: 'http://gateway.invalid/v1', ALCHEMY_LLM_MODEL: 'test-model', ALCHEMY_LLM_API_KEY: 'sk-test' };
+  const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+  const realFetch = globalThis.fetch;
+  const reply = body || JSON.stringify({ choices: [{ message: { content: JSON.stringify(FEW_SHOTS[0]!.output) } }] });
+  Object.assign(process.env, env);
+  globalThis.fetch = async () => new Response(reply, { status });
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
 /** 记录 prompt 并按序返回合法 JSON 的桩:形状取自 prompt.ts 的 `FEW_SHOTS[0].output`,只换名字。不联网。 */
 function recordingLlm(names: readonly string[]) {
   const prompts: string[] = [];
@@ -824,7 +844,7 @@ ta('装配:assembleAlchemy 给出的服务认得自己配方库里的奇物(内�
   }
 });
 
-ta('生产装配的世界(不手工换服务):炼出奇物 A 之后 [A,108] 能再炼,A 与 108 被扣、产物入包', async () => {
+ta('生产装配的世界(不手工换服务):炼出奇物 A 之后 [A,108] 能再炼,A 与 108 被扣、产物入包', () => withFakeGateway(async () => {
   const fx = makeRoom();
   const a = await forgeFirstOddity(fx);
   seed(fx, SAND, 1);
@@ -835,7 +855,7 @@ ta('生产装配的世界(不手工换服务):炼出奇物 A 之后 [A,108] 能�
   eq(fx.rt.authoritativeItemCount(fx.actor, a.id), 0, 'A 被扣');
   eq(fx.rt.authoritativeItemCount(fx.actor, SAND), 0, '108 被扣');
   eq(fx.rt.authoritativeItemCount(fx.actor, b), 1, 'B 进包');
-});
+}));
 
 runAsyncQueue().then(() => {
   console.log(`\n[WS-FND-253] ${passed}/${total} 通过`);

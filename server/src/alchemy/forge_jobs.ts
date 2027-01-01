@@ -31,6 +31,9 @@ import { recipeHash } from '../../../shared/types/alchemy.ts';
 /** 一个 job 从提交起最长等多久(毫秒);与客户端 80 次 × 1500ms 的轮询窗口对齐。 */
 export const FORGE_JOB_TIMEOUT_MS = 120_000;
 
+/** 拿不到合格结果时给玩家的固定话(G73)。网关报错原文只进服务端日志,不下发。 */
+export const FORGE_NO_RESULT_MESSAGE = '这次没炼出合格的结果,材料没动,请稍后再试';
+
 /** 全局同时在炉的 job 上限。 */
 export const FORGE_MAX_CONCURRENT = 8;
 
@@ -288,6 +291,7 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
       void service.forge({ itemIds: req.itemIds, playerName: req.playerName }).then(
         (res) => {
           if (service.discoveryState?.() === 'cutoff') return;
+          if (!res.ok && res.stage === 'LLM') console.warn(`[alchemy] 本次没有合格产物: ${res.message}`);
           deps.book.resolve(
             jobId,
             res.ok
@@ -297,7 +301,7 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
                 itemName: res.row.item_name,
                 firstDiscovery: !res.fromCache,
               }
-              : { ok: false, message: res.message },
+              : { ok: false, message: res.stage === 'LLM' ? FORGE_NO_RESULT_MESSAGE : res.message },
             deps.nowMs(),
           );
         },
