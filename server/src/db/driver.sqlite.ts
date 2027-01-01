@@ -1923,10 +1923,10 @@ export async function selectOriginalOwn711NativeFile(input:Own711FileChoice){
   try{
     const raw=selfOpenedNodeSqliteConnection(nodeDb,originalOwn711NativePhaseMode);
     gate=originalOwn711NativeControls.get(raw);
-    const markerControl=originalOwn711MarkerControls.get(raw);
-    if(!gate||!markerControl||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false)
+    const selectedMarker=originalOwn711MarkerControls.get(raw);
+    if(!gate||!selectedMarker||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false)
       throw Error('Original 711 actual native adapter unavailable');
-    const control=gate;
+    const control=gate,markerControl=selectedMarker;
     control.ownPath=samePath;Object.freeze(raw);
     if(raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive')
       throw Error('Original 711 exclusive native root unavailable');

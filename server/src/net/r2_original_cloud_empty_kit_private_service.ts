@@ -98,11 +98,12 @@ export async function prepareOriginalCloudOwnEmptyKitPhone(choice:Choice,account
 
 export function chooseOriginalCloudOwnEmptyKitPhoneService(preparation:PreparedOriginalCloudOwnEmptyKitPhone,
     app:OriginalCloudOwnEmptyKitNativeApplication,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
-  const prep=preparedPhones.get(preparation),f=readOriginalCloudOwnEmptyKitFile(app.file);
-  const owner=f===null?null:readOriginalCloudOwnEmptyKitOwner(f.owner),room=app.room,world=app.world;
-  if(!prep||!f||!owner||!owner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
-     !f.ownsRoom(room,world)||!f.current('idle')||!ownsOriginalCloudOwnEmptyKitNativeApplication(app,app.file,room,world))
+  const prep=preparedPhones.get(preparation),selectedFile=readOriginalCloudOwnEmptyKitFile(app.file);
+  const selectedOwner=selectedFile===null?null:readOriginalCloudOwnEmptyKitOwner(selectedFile.owner),room=app.room,world=app.world;
+  if(!prep||!selectedFile||!selectedOwner||!selectedOwner.uses(accounts,controller)||prep.accounts!==accounts||prep.controller!==controller||
+     !selectedFile.ownsRoom(room,world)||!selectedFile.current('idle')||!ownsOriginalCloudOwnEmptyKitNativeApplication(app,app.file,room,world))
     throw Error('The original Cloud private application and actual C configuration are not paired');
+  const f=selectedFile,owner=selectedOwner;
   preparedPhones.delete(preparation);
   const {origin,pagePath,modulePath,socketPath,script,transport}=prep;
   // Correlation only; the separate native binding never travels on the wire.
