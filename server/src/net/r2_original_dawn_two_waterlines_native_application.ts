@@ -46,19 +46,24 @@ import { prepareOriginalDawnTwoWaterlinesPhone,chooseOriginalDawnTwoWaterlinesPh
   type OriginalDawnTwoWaterlinesPhoneChoice,type DawnTwoWaterlinesPhoneBinding,
   type DawnTwoWaterlinesNativeApplication,type DawnTwoWaterlinesNativeProjection }
   from './r2_original_dawn_two_waterlines_private_service.ts';
+import type { OwnedDirectPlayDrain } from './original_owned_direct_ws.ts';
+import { consumeDawnBookmarkOperatorSelection,currentDawnBookmarkOperatorConstruction,
+  completeDawnBookmarkOperatorConstruction,failDawnBookmarkOperatorConstruction,
+  type DawnBookmarkOperatorConstruction,type DawnBookmarkOperatorSelection }
+  from './r2_dawn_bookmark_operator_selection.ts';
 
 const nativeSelectionBrand:unique symbol=Symbol('Dawn same-owner fixed application one-use construction');
 export type DawnTwoWaterlinesNativeSelection=Readonly<{[nativeSelectionBrand]:true}>;
-const nativeSelections=new WeakMap<DawnTwoWaterlinesNativeSelection,Readonly<{
-  owner:OriginalDawnTwoWaterlinesOwner;choice:object;
-}>>();
+type NativeSelectionMark=Readonly<{owner:OriginalDawnTwoWaterlinesOwner;choice:object;
+  operator:DawnBookmarkOperatorConstruction|null}>;
+const nativeSelections=new WeakMap<DawnTwoWaterlinesNativeSelection,NativeSelectionMark>();
 /** File-only consume; no exported issuer, alternate callbacks or registration. */
 export function consumeDawnTwoWaterlinesNativeSelection(selection:DawnTwoWaterlinesNativeSelection,
-    owner:OriginalDawnTwoWaterlinesOwner,choice:object):boolean {
+    owner:OriginalDawnTwoWaterlinesOwner,choice:object):NativeSelectionMark|null {
   const mark=nativeSelections.get(selection);
-  if(!mark||mark.owner!==owner||mark.choice!==choice||!Object.isFrozen(choice)||!readOriginalDawnTwoWaterlinesOwner(owner))return false;
+  if(!mark||mark.owner!==owner||mark.choice!==choice||!Object.isFrozen(choice)||!readOriginalDawnTwoWaterlinesOwner(owner))return null;
   nativeSelections.delete(selection);
-  return true;
+  return mark.operator===null||currentDawnBookmarkOperatorConstruction(mark.operator)?mark:null;
 }
 const apps=new WeakMap<DawnTwoWaterlinesNativeApplication,Readonly<{
   file:DawnTwoWaterlinesFile;room:RoomRuntime;world:WorldSim;
@@ -591,7 +596,7 @@ export async function selectOriginalDawnTwoWaterlinesPrivatePlay(choice:Choice,p
   const prepared=await prepareOriginalDawnTwoWaterlinesPhone(phone,accounts,controller);
   if(readOriginalDawnTwoWaterlinesOwner(selectedOwner)!==selectedView)throw Error('Current private Dawn owner changed during phone preflight');
   const constructorTicket=Object.freeze({[nativeSelectionBrand]:true as const});
-  nativeSelections.set(constructorTicket,Object.freeze({owner:selectedOwner,choice:fixed}));
+  nativeSelections.set(constructorTicket,Object.freeze({owner:selectedOwner,choice:fixed,operator:null}));
   let selected:Selected;
   try{selected=await selectOriginalDawnTwoWaterlinesFile(selectedOwner,fixed,constructorTicket);}
   finally{nativeSelections.delete(constructorTicket);}
@@ -601,4 +606,63 @@ export async function selectOriginalDawnTwoWaterlinesPrivatePlay(choice:Choice,p
     const app=assemble(selected),service=chooseOriginalDawnTwoWaterlinesPhoneService(prepared,app,accounts,controller);
     return Object.freeze({service,closeConfirmedTerminal:()=>selected.closeTerminal()});
   }catch(e){selected.releaseUntouchedCold();throw e;}
+}
+
+/** Existing-account operator only: actual same-peer confirmation precedes
+ * native construction; a stopped game drain and an actual sealed file
+ * precede the separate positive cold receipt. This does not bind a listener. */
+export async function selectDawnBookmarkOperatorPrivatePlay(selection:DawnBookmarkOperatorSelection,
+    phone:OriginalDawnTwoWaterlinesPhoneChoice){
+  const picked=consumeDawnBookmarkOperatorSelection(selection);
+  if(!picked)throw Error('Private Dawn operator selection absent, stale or already consumed');
+  const {choice,construction,accounts,controller,session}=picked;
+  const current=()=>currentDawnBookmarkOperatorConstruction(construction);
+  const demand=()=>{if(!current())throw Error('Private Dawn actual confirmed control is no longer current');};
+  let selected:Selected|null=null;
+  let service:ReturnType<typeof chooseOriginalDawnTwoWaterlinesPhoneService>|null=null;
+  try{
+    if(choice.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT||phone.format!==choice.format)
+      throw Error('Private Dawn operator and phone need the identical explicit @3 format');
+    const {edition,roomId,worldSaveId,saveEpoch,path,format}=choice;
+    const head={edition,roomId,worldSaveId,saveEpoch,path,format};
+    const fixed:Choice=choice.mode==='create'
+      ?Object.freeze({...head,mode:'create',displayName:choice.displayName})
+      :Object.freeze({...head,mode:'reopen',installation:choice.previousTerminal.installation});
+    demand();
+    const owner=await selectOriginalDawnTwoWaterlinesOwner({edition,roomId,worldSaveId,saveEpoch},accounts,controller,session);
+    demand();
+    if(!owner)throw Error('Private Dawn operator lacks the selected existing owner custody');
+    const initial=readOriginalDawnTwoWaterlinesOwner(owner);
+    if(!initial)throw Error('Private Dawn operator owner lost before phone preparation');
+    demand();
+    const prepared=await prepareOriginalDawnTwoWaterlinesPhone(phone,accounts,controller);
+    demand();
+    if(readOriginalDawnTwoWaterlinesOwner(owner)!==initial)throw Error('Private Dawn operator owner changed during phone preparation');
+    const ticket=Object.freeze({[nativeSelectionBrand]:true as const});
+    nativeSelections.set(ticket,Object.freeze({owner,choice:fixed,operator:construction}));
+    try{
+      demand();
+      selected=await selectOriginalDawnTwoWaterlinesFile(owner,fixed,ticket);
+      demand();
+    }finally{nativeSelections.delete(ticket);}
+    const exactFile=selected;
+    if(!exactFile||readDawnTwoWaterlinesFile(exactFile.file)?.format!==DAWN_TWO_WATERLINES_BOOKMARK_FORMAT)
+      throw Error('Private Dawn operator file did not retain the exact @3 format');
+    const app=assemble(exactFile);
+    demand();
+    const exactService=chooseOriginalDawnTwoWaterlinesPhoneService(prepared,app,accounts,controller);
+    service=exactService;
+    if(!completeDawnBookmarkOperatorConstruction(construction))
+      throw Error('Private Dawn operator native construction not positively confirmed');
+    return Object.freeze({service:exactService,closeConfirmedOperatorTerminal(proof:OwnedDirectPlayDrain){
+      return exactService.confirmedTerminalAfterPhysicalDrain(proof)?exactFile.closeOperatorTerminal():null;
+    }});
+  }catch(e){
+    // A merely unconfirmed native open or commit is never described as an
+    // untouched file. Preserve the actual lease; neither erase nor reopen.
+    try{service?.stop();}catch{/* A failed stop cannot authorize release. */}
+    selected?.holdOperatorSelection();
+    failDawnBookmarkOperatorConstruction(construction);
+    throw e;
+  }
 }
