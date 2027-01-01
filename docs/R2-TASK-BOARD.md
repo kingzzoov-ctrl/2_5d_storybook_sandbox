@@ -88,7 +88,7 @@
 | END-14 | G66 注释订正；G65 补判据（代码已由 a7a99009 修） | 静审通过 · 待验 | root-29 / close/small-20270101 `dc99b72a`，Codex / review/end14-pagination | client/src/ui/rush_readiness.ts 注释、646、906 | [翻页后的物品与提示](WS-12-client-net-wiring.md#翻页后的物品与提示)。原作者报告 151 12/12、646 9/9、906 10/10，三种变异均红。bench_review 复核补第 11 项后的 `c3da712e` 通过，本轮未运行。原报告 143、175 在 e642013e 亦红 | 01-01 15:00 |
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
 | END-16 | 主干起不了服：3 个文件解析失败 | 已合入 · 原修复静审通过 | root-29 / b300ff10 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误、server/src/net/room.ts（只改一处导入路径） | 开服模块和 play.ts 的直接引用能导入；未开服、未跑套件、原作者交件时未独审；同一代码 tsc 仍有 305 个错误，不在本项内。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-16)，本轮未运行 | 01-02 03:47 |
-| END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。剩下的类型错误未认领。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
+| END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。余项已由 Codex 在 `fix/integration-1364-native` 接手，见[总装记录](R2-STEPS-HOST.md#r2-int-02)。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
 
 ### 裁决记录（01-01）
 
