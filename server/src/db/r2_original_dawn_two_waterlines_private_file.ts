@@ -284,9 +284,8 @@ const unconfirmed=Object.freeze({status:'unconfirmed'} as const);
 const notRun=Object.freeze({status:'not-run'} as const);
 export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoWaterlinesOwner,choice:Choice,
     selection:DawnTwoWaterlinesNativeSelection) {
-  const selectedOwner=readOriginalDawnTwoWaterlinesOwner(owner);
-  if(!selectedOwner)throw Error('Private Dawn one-use application constructor required');
-  const source=selectedOwner;
+  const source=readOriginalDawnTwoWaterlinesOwner(owner);
+  if(!source)throw Error('Private Dawn one-use application constructor required');
   const {consumeDawnTwoWaterlinesNativeSelection}=await import('../net/r2_original_dawn_two_waterlines_native_application.ts');
   const appSelection=consumeDawnTwoWaterlinesNativeSelection(selection,owner,choice);
   if(readOriginalDawnTwoWaterlinesOwner(owner)!==source||!appSelection)
@@ -486,8 +485,8 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
   function originatingColdProof(raw:SqlConnection,physical:Physical){
     if(!selecting())return null;
     const saved=coldProof(raw,physical);
-    if(!saved||previous!==null&&(previous.format!==format||previous.edition!==source.edition||
-       previous.worldSaveId!==source.worldSaveId||previous.saveEpoch!==source.saveEpoch||
+    if(!saved||previous!==null&&(previous.format!==format||previous.edition!==selectedOwner.edition||
+       previous.worldSaveId!==selectedOwner.worldSaveId||previous.saveEpoch!==selectedOwner.saveEpoch||
        previous.installation!==installation||previous.physicalDigest!==receiptPhysical(physical)||
        previous.terminalChecksum!==saved.h.checksum||previous.frame!==saved.h.frame||previous.tick!==saved.h.tick)||
        !selecting())return null;
