@@ -98,7 +98,7 @@ function liveBody(file:OriginalArchiveCaseRelayFile,room:RoomRuntime,world:World
      row.heldItemId!==0||row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||
      !vitals||vitals.downed!==false||!whole(vitals.hp)||vitals.hp===0||!whole(vitals.maxHp)||vitals.hp>vitals.maxHp||
      all.length!==1||one?.userId!==actor||one.level!==1||one.exp!==0||
-     one.x!==b.x||one.y!==b.y||one.z!==0||one.hp!==vitals.hp||one.maxHp!==vitals.maxHp||
+     one.x!==b.x||one.y!==b.y||one.z!==0||one.hp!==vitals.hp||
      (one.talent?.length??0)!==0||(one.equipment?.length??0)!==0||(one.heldItemId??0)!==0||
      (world.weaponOf(actor)??0)!==0||!bag||bag.total!==0||bag.counts.size!==0||
      Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||

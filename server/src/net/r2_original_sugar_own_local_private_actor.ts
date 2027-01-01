@@ -97,7 +97,7 @@ function profileBody(room:RoomRuntime,world:WorldSim,v:Root,root:SugarOwnLocalRo
      body.carriedBy!==null||body.carrying!==null||!row||row.stateFlag!==normal||row.weaponId!==0||row.heldItemId!==0||
      row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||!hp||hp.downed!==false||!whole(hp.hp)||hp.hp===0||
      !whole(hp.maxHp)||hp.hp>hp.maxHp||all.length!==1||one?.userId!==owner||one.level!==1||one.exp!==0||
-     one.x!==body.x||one.y!==body.y||one.z!==0||one.hp!==hp.hp||one.maxHp!==hp.maxHp||
+     one.x!==body.x||one.y!==body.y||one.z!==0||one.hp!==hp.hp||
      one.talent?.length!==0||one.equipment?.length!==0||(one.heldItemId??0)!==0||!bag||
      [...bag.counts].reduce((n,[id,k])=>n+(whole(k)&&k>0&&k<=(id===123?4:id===163?2:id===602?1:0)?k:100),0)!==bag.total||
      bag.total>4||Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||

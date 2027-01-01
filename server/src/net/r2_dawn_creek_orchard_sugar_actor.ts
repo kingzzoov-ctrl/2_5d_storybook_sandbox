@@ -97,7 +97,7 @@ function readBody(root:DawnCreekOrchardSugarRoot,v:RoomScope,room:RoomRuntime,wo
      row.weaponId!==0||row.heldItemId!==0||row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||
      !hp||hp.downed!==false||!whole(hp.hp)||hp.hp===0||!whole(hp.maxHp)||hp.hp>hp.maxHp||
      all.length!==1||one?.userId!==owner||one.level!==1||one.exp!==0||one.x!==body.x||one.y!==body.y||one.z!==0||
-     one.hp!==hp.hp||one.maxHp!==hp.maxHp||one.talent?.length!==0||one.equipment?.length!==0||
+     one.hp!==hp.hp||one.talent?.length!==0||one.equipment?.length!==0||
      (one.heldItemId??0)!==0||(world.weaponOf(owner)??0)!==0||!bag||!exactBag(bag,v.playerBag)||
      Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||
      !canDawnCreekOrchardSugarMove(root,v.raw,world,body.x,body.y))return null;

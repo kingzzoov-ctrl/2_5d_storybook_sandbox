@@ -523,9 +523,9 @@ export async function selectOriginalWindShiftOrderFile(owner:OriginalWindShiftOr
     try{
       const after=native.run('capture',()=>{
         const sections=root('capture','active',before,r=>{
-          if(fn(r)!==true||!drained()||!readActor(raw,id,world.frame,world)||
-             !captureOriginalWindShiftOrderIncumbents(raw,scope,world,()=>drained()&&r.current())||
-             !captureOriginalWindShiftOrderTerrain(raw,db,world,r.nowMs))return fail();
+          const view=readOriginalWindShiftOrderRoot(r,'capture');if(!view||fn(r)!==true||!drained()||!readActor(raw,id,world.frame,world)||
+             !captureOriginalWindShiftOrderIncumbents(raw,scope,world,()=>drained()&&view.current())||
+             !captureOriginalWindShiftOrderTerrain(raw,db,world,view.nowMs))return fail();
           return cutOf(raw,id,scope,world.frame,world)??fail();
         });
         const data=Object.freeze({state:'terminal' as const,boot,frame:world.frame,tick:world.frame,sections});

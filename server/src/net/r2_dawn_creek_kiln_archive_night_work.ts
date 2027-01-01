@@ -1,5 +1,6 @@
 /** Native four-room Night work. V5 exchanges occur only in the selected
  * File's already active transaction; the File owns its exact CAS/COMMIT. */
+import {FluidKind} from '../world/fluid.ts';
 import type {SqlConnection} from '../db/driver.sqlite.ts';
 import {readDawnCreekKilnArchiveRoot,type DawnCreekKilnArchiveRoot}
   from '../db/r2_original_dawn_creek_kiln_archive_private_file.ts';
@@ -13,7 +14,7 @@ import {dckaNightOpOffered,isDckaNightOp,appendDckaNight,type DckaNightOp} from 
 import type {DckaBusinessCommand} from '../../../shared/types/r2_original_dawn_creek_kiln_archive_private_play.ts';
 
 const word=(pin:NonNullable<ReturnType<typeof pinDawnCreekKilnArchiveLocalAction>>)=>
-  (x:number,y:number)=>{const t=pin.exactTile(x,y);return t&&t.amount===0&&t.kind===0?t.word:null;};
+  (x:number,y:number)=>{const t=pin.exactTile(x,y);return t&&t.amount===0&&t.kind===FluidKind.NONE?t.word:null;};
 export function listDckaNightOffers(root:DawnCreekKilnArchiveRoot,raw:SqlConnection):readonly DckaNightOp[]{
   const pin=pinDawnCreekKilnArchiveLocalAction(root,raw,'idle','kiln');
   const r=pin?.view;

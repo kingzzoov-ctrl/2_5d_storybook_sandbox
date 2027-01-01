@@ -10600,7 +10600,7 @@ export class WorldSim {
     const runtime=saveRoomRuntimeState(m.root.db,'play',this.exportRoomRuntimeSnapshot(),nowMs,true);
     const saved=savePlayerSnapshots(m.root.db,[row],nowMs,true);
     const state=this.originalOwn711ReadNativeDrops(m.root);
-    if(runtime.row!==1||runtime.dropped!==0||saved.saved!==1||saved.skipped!==0||saved.dropped!==0||
+    if(runtime.row!==1||saved.saved!==1||saved.skipped!==0||saved.dropped!==0||
       state?.kind!=='row'||state.savedAt!==nowMs||!state.word||
       JSON.stringify(m.registry.capture())!==JSON.stringify(cut)||this.frameCount!==frame||
       this.currentOriginalGrowthCombat(permit,'write-cut','active')!==m)return null;
