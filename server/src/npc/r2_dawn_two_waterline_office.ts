@@ -7,7 +7,6 @@ import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts'
 import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { RoomRole } from '../db/repo.ts';
-import { RoomRuntime } from '../net/room.ts';
 import { readDawnTwoWaterlinesFile, readDawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesRoot, type DawnTwoWaterlinesRootView } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
 import { hasCurrentDawnTwoWaterlinesOffice, hasCurrentDawnTwoWaterlineSources } from '../sim/r2_dawn_two_waterlines_native.ts';
@@ -181,7 +180,9 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
     if (!f || f.ownerId!==r.ownerId || f.raw!==raw || !f.ownsRoom(r.room,world)) return false;
     const members=r.room.members,bodies=world.physics.bodies,mode=f.mode,id=r.ownerId;
     const seat=members.get(id),p=r.room.playerState(id),body=bodies.get(id);
-    const retained=mode==='reopen' ? RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(r.room,r.file,world) : null;
+    // The short-lived genuine native Root owns the Room private member pin.
+    // Neither an injected proof nor a generic RoomRuntime authority reaches this leaf.
+    const retained=mode==='reopen' ? r.pinCurrentOwnerMember() : null;
     const confirmedSeat=()=>{
       if (r.room.members!==members || world.physics.bodies!==bodies) return false;
       if (mode==='create') return r.sections?.player==='unadmitted' && r.frame===0 && members.size===0 &&
@@ -338,7 +339,7 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
       if (cut.actor!==null || cut.phase!=='idle' || terminal || !fileCurrent('idle') ||
           cut.room!==room || cut.file!==file || cut.frame!==world.frame || !attachment!.current() ||
           live.storeHealth().failing || !CORRIDOR.every(dry) || !board() || !sameEnrollment(cut)) return null;
-      const member=RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(room,file,world);
+      const member=cut.pinCurrentOwnerMember();
       if (!member?.current() || !validPlayer(cut,member.body)) return null;
       const b=presence!.bodyOf(NPC,cut.frame), hour=NativeWorld.prototype.hourOfDay.call(world);
       if (!b || b.npcId!==NPC || b.stage!=='ADULT' || !Number.isFinite(b.x) || !Number.isFinite(b.y) ||
@@ -364,7 +365,7 @@ export function mountDawnTwoWaterlineIncumbent(root:DawnTwoWaterlinesRoot,world:
           live.storeHealth().failing || !CORRIDOR.every(dry) || !board() || !sameEnrollment(cut) ||
           cut.frame<mountFrame || cut.frame>=firstDue || firstDue>0xffffffff ||
           presence!.inFrame(cut.frame) || presence!.bodyOf(NPC,cut.frame)!==null) return false;
-      const member=RoomRuntime.prototype.pinDawnTwoWaterlinesActor.call(room,file,world);
+      const member=cut.pinCurrentOwnerMember();
       if (!member?.current() || !validPlayer(cut,member.body)) return false;
       const initial=readBrain(accepted.row.state);
       // A valid persisted enrollment/brain is needed before permitting any
