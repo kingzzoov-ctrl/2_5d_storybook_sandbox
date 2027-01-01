@@ -230,3 +230,35 @@ export function loadDawnCreekOrchardOperatorBundles(sourceCommit:string,approved
 export function readDawnCreekOrchardOperatorBundles(proof:DawnCreekOrchardOperatorBundles):Pair|null{
   return copyPair(creekOrchardBundlesByProof.get(proof));
 }
+
+/** Independently verified selected Archive artifacts, never accepted by a Dawn operator. */
+const archiveCaseRelayOutDir=join(root,'dist','r2-archive-case-relay-v1');
+const archiveCaseRelaySpec:BundleSpec=Object.freeze({
+  kind:'r2-archive-case-relay-bundle-manifest@1',
+  format:'archive-own-foyer-case-relay-v1',
+  outDir:archiveCaseRelayOutDir,manifestFile:join(archiveCaseRelayOutDir,'manifest.json'),
+  slots:Object.freeze({
+    control:Object.freeze({file:'control.js',entry:'client/src/r2_original_archive_case_relay_control.ts',
+      recipe:'vite.r2-archive-case-relay-control.config.ts'}),
+    phone:Object.freeze({file:'phone.js',entry:'client/src/r2_original_archive_case_relay_private_phone.ts',
+      recipe:'vite.r2-archive-case-relay-phone.config.ts'}),
+  }),
+});
+const archiveCaseRelayBundleBrand:unique symbol=Symbol('verified fixed Clockwork Archive case relay pair artifacts');
+export type ArchiveCaseRelayOperatorBundles=Readonly<{[archiveCaseRelayBundleBrand]:true}>;
+const archiveCaseRelayBundlesByProof=new WeakMap<ArchiveCaseRelayOperatorBundles,Pair>();
+export const archiveCaseRelayOperatorManifestPath=archiveCaseRelaySpec.manifestFile;
+export function describeArchiveCaseRelayReviewedArtifacts(sourceCommit:string):string{
+  assertCleanDawnBookmarkSource(sourceCommit);
+  const s=snapshot(sourceCommit,false,archiveCaseRelaySpec);
+  assertCleanDawnBookmarkSource(sourceCommit);
+  return manifestText(s.m);
+}
+export function loadArchiveCaseRelayOperatorBundles(sourceCommit:string,approvedManifestSha256:string):ArchiveCaseRelayOperatorBundles{
+  const pair=loadApprovedPair(sourceCommit,approvedManifestSha256,archiveCaseRelaySpec);
+  const proof:ArchiveCaseRelayOperatorBundles=Object.freeze({[archiveCaseRelayBundleBrand]:true as const});
+  archiveCaseRelayBundlesByProof.set(proof,pair);return proof;
+}
+export function readArchiveCaseRelayOperatorBundles(proof:ArchiveCaseRelayOperatorBundles):Pair|null{
+  return copyPair(archiveCaseRelayBundlesByProof.get(proof));
+}

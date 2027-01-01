@@ -45,7 +45,8 @@
 import type { Database } from 'better-sqlite3';
 import { createHash,randomUUID } from 'node:crypto';
 import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/original_local_accounts.ts';
-import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
+import { closeSync, fstatSync, constants as fsConstants, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
+import { ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL } from './r2_original_archive_case_relay_journal_schema.ts';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readOriginalNightOwnRackShiftOwner,type OriginalNightOwnRackShiftOwner } from '../auth/r2_original_night_rack_shift_owner.ts';
@@ -177,6 +178,10 @@ const privateOriginalNightOwnRackShiftNativeRoots=new WeakSet<SqlConnection>();
 /** Genuine adapter identity only, never credential or action authority. */
 export const isOriginalNightOwnRackShiftPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalNightOwnRackShiftNativeRoots.has(raw);
 const privateOriginalNightOwnRackShiftOpenFiles=new Map<string,object>();
+const privateOriginalArchiveCaseRelayNativeRoots=new WeakSet<SqlConnection>();
+const privateOriginalArchiveCaseRelayPathLeases=new Map<string,object>();
+const privateOriginalArchiveCaseRelayFileLeases=new Map<string,object>();
+export const isOriginalArchiveCaseRelayPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalArchiveCaseRelayNativeRoots.has(raw);
 const privateOriginalCloudOwnEmptyKitNativeRoots=new WeakSet<SqlConnection>();
 /** Genuine adapter identity only, never credential or action authority. */
 export const isOriginalCloudOwnEmptyKitPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalCloudOwnEmptyKitNativeRoots.has(raw);
@@ -214,7 +219,8 @@ export class SqliteDb implements DbLike {
       ]) this.conn.exec(pragma);
     } else if(!privateOriginalOrchardNativeRoots.has(this.conn)&&!originalOwn711SelectedRaws.has(this.conn)&&
         !privateOriginalSaltOwnBeaconNativeRoots.has(this.conn)&&!privateOriginalCloudOwnEmptyKitNativeRoots.has(this.conn)&&
-        !privateOriginalNightOwnRackShiftNativeRoots.has(this.conn)&&!privateOriginalDawnTwoWaterlinesNativeRoots.has(this.conn)) {
+        !privateOriginalNightOwnRackShiftNativeRoots.has(this.conn)&&!privateOriginalDawnTwoWaterlinesNativeRoots.has(this.conn)&&
+        !privateOriginalArchiveCaseRelayNativeRoots.has(this.conn)) {
       for (const p of RECOMMENDED_PRAGMAS) this.conn.exec(p);
     }
   }
@@ -517,13 +523,14 @@ const originalCreekPairNativePhaseMode=Symbol('original Creek pair native phase'
 const originalOrchardChapterNativePhaseMode=Symbol('original Orchard personal chapter native phase');
 const originalCreekKilnSouthNativePhaseMode=Symbol('original Creek Kiln South first loop native phase');
 const originalNightOwnRackShiftNativePhaseMode=Symbol('original selected solo Night Kiln rack shift native phase');
+const originalArchiveCaseRelayNativePhaseMode=Symbol('original selected Clockwork local case relay native phase');
 const originalCloudOwnEmptyKitNativePhaseMode=Symbol('original selected solo Cloud empty kit native phase');
 const originalDawnTwoWaterlinesNativePhaseMode=Symbol('original selected Dawn two-waterlines native phase');
 const originalSaltOwnBeaconNativePhaseMode=Symbol('original selected solo Salt beacon native phase');
 type OriginalNativePhaseMode=typeof originalOrdinaryPlayAdapterMode|typeof originalFormalNativePhaseMode|
   typeof originalCreekPairNativePhaseMode|typeof originalOrchardChapterNativePhaseMode|typeof originalCreekKilnSouthNativePhaseMode|
   typeof originalOwn711NativePhaseMode|typeof originalSaltOwnBeaconNativePhaseMode|typeof originalCloudOwnEmptyKitNativePhaseMode|
-  typeof originalNightOwnRackShiftNativePhaseMode|typeof originalDawnTwoWaterlinesNativePhaseMode;
+  typeof originalNightOwnRackShiftNativePhaseMode|typeof originalDawnTwoWaterlinesNativePhaseMode|typeof originalArchiveCaseRelayNativePhaseMode;
 type OriginalOrdinaryAdapterControl={
   held:boolean;protected:boolean;ownPath:(()=>boolean)|null;nativePhase(active:boolean):boolean;protect():boolean;
   nativeControlSource?:()=>boolean;
@@ -543,6 +550,7 @@ const originalOrchardChapterNativePhaseControls=new WeakMap<SqlConnection,Origin
 // Only the existing independently selected #886 fresh allocation.
 const originalCreekKilnSouthNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalNightOwnRackShiftNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
+const originalArchiveCaseRelayNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalCloudOwnEmptyKitNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalDawnTwoWaterlinesNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const originalSaltOwnBeaconNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
@@ -660,7 +668,8 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
   const cloudOwnEmptyKitPhaseSelected=selected===originalCloudOwnEmptyKitNativePhaseMode;
   const nightOwnRackShiftPhaseSelected=selected===originalNightOwnRackShiftNativePhaseMode;
   const dawnTwoWaterlinesPhaseSelected=selected===originalDawnTwoWaterlinesNativePhaseMode;
-  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected||orchardChapterPhaseSelected||creekKilnSouthPhaseSelected||own711PhaseSelected||saltOwnBeaconPhaseSelected||cloudOwnEmptyKitPhaseSelected||nightOwnRackShiftPhaseSelected||dawnTwoWaterlinesPhaseSelected;
+  const archiveCaseRelayPhaseSelected=selected===originalArchiveCaseRelayNativePhaseMode;
+  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected||orchardChapterPhaseSelected||creekKilnSouthPhaseSelected||own711PhaseSelected||saltOwnBeaconPhaseSelected||cloudOwnEmptyKitPhaseSelected||nightOwnRackShiftPhaseSelected||dawnTwoWaterlinesPhaseSelected||archiveCaseRelayPhaseSelected;
   let own711MarkerDepth=0,own711TerminalReadOnly=false;
   const selectedNativeGetter=requiresRealSelfOpenedPhase?Object.getOwnPropertyDescriptor(db,'isTransaction')?.get:undefined;
   const nativePhase=():boolean|undefined=>{
@@ -676,7 +685,7 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
   };
   const ordinary:OriginalOrdinaryAdapterControl|null=(selected===originalOrdinaryPlayAdapterMode||requiresRealSelfOpenedPhase)?{
     held:false,protected:false,ownPath:null,
-    ...(dawnTwoWaterlinesPhaseSelected?{nativeControlSource:()=>controlDepth>0}:{}),
+    ...(dawnTwoWaterlinesPhaseSelected||archiveCaseRelayPhaseSelected?{nativeControlSource:()=>controlDepth>0}:{}),
     nativePhase(active){return !this.held&&nativePhase()===active&&(active?txDepth>0:txDepth===0);},
     protect(){
       const a=originalOrdinaryNativeAuthorizer();
@@ -869,6 +878,7 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
     },
     close: () => {
       if(dawnTwoWaterlinesPhaseSelected)throw Error('Selected Dawn closes only after its exact private terminal decision');
+      if(archiveCaseRelayPhaseSelected)throw Error('Selected archive closes only after its exact original terminal decision');
       db.close();
     },
   };
@@ -878,6 +888,7 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
     else if(orchardChapterPhaseSelected)originalOrchardChapterNativePhaseControls.set(connection,ordinary);
     else if(creekKilnSouthPhaseSelected)originalCreekKilnSouthNativePhaseControls.set(connection,ordinary);
     else if(nightOwnRackShiftPhaseSelected)originalNightOwnRackShiftNativePhaseControls.set(connection,ordinary);
+    else if(archiveCaseRelayPhaseSelected)originalArchiveCaseRelayNativePhaseControls.set(connection,ordinary);
     else if(cloudOwnEmptyKitPhaseSelected)originalCloudOwnEmptyKitNativePhaseControls.set(connection,ordinary);
     else if(dawnTwoWaterlinesPhaseSelected)originalDawnTwoWaterlinesNativePhaseControls.set(connection,ordinary);
     else if(saltOwnBeaconPhaseSelected)originalSaltOwnBeaconNativePhaseControls.set(connection,ordinary);
@@ -981,6 +992,7 @@ const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,
   R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,
   R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER,
+  ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_PRIVATE_FILE_MARKER,
   DAWN_TWO_WATERLINE_JOURNAL_TABLE,
   R2_ORIGINAL_DAWN_TWO_WATERLINES_INCUMBENT_MARKER,
@@ -1001,8 +1013,14 @@ const privateRegionalSqlSlots=R2_PRIVATE_REGIONAL_MARKERS.map(()=>'?').join(',')
 const dawnTwoWaterlineSqlSlots=dawnTwoWaterlineFormatTags.map(()=>'?').join(',');
 const R2_PRIVATE_REGIONAL_LOOKUP=
   'SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+privateRegionalSqlSlots+')'+
-  ' OR tbl_name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+') LIMIT 1';
-const privateRegionalSqlParams=Object.freeze([...R2_PRIVATE_REGIONAL_MARKERS,...dawnTwoWaterlineFormatTags]);
+  ' OR tbl_name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+')'+
+  ' OR tbl_name COLLATE NOCASE IN (?,?) LIMIT 1';
+const privateRegionalSqlParams=Object.freeze([...R2_PRIVATE_REGIONAL_MARKERS,...dawnTwoWaterlineFormatTags,
+  ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL]);
+function archiveCaseRelayFormatTagSeen(raw:SqlConnection):boolean{
+  return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?) LIMIT 1',
+    [ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL,ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL])!==undefined;
+}
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
 const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
@@ -1016,6 +1034,7 @@ export function assertOrdinaryR2RegionalDb(db:unknown):void{
       privateOriginalOrchardNativeRoots.has(raw)||privateOriginalSaltOwnBeaconNativeRoots.has(raw)||
       privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||privateOriginalNightOwnRackShiftNativeRoots.has(raw)||
       privateOriginalDawnTwoWaterlinesNativeRoots.has(raw)||
+      privateOriginalArchiveCaseRelayNativeRoots.has(raw)||
       mustHoldOriginalOrdinaryPlayOutsideService(raw)||
       raw.get(R2_PRIVATE_REGIONAL_LOOKUP,privateRegionalSqlParams)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
@@ -1507,8 +1526,9 @@ export function pinClaimedOriginalFormalLowlandsScope(raw:SqlConnection,scope:Or
 export function mustHoldOriginalFormalLowlandsOutsideService(raw:SqlConnection):boolean {
   if(privateOriginalDawnWestRoundtripNativeRoots.has(raw)||privateOriginalDawnCreekOrchardNativeRoots.has(raw)||formalOriginalRaw.has(raw)||privateOriginalOrchardNativeRoots.has(raw)||privateOriginalSaltOwnBeaconNativeRoots.has(raw)||
      privateOriginalCloudOwnEmptyKitNativeRoots.has(raw)||privateOriginalNightOwnRackShiftNativeRoots.has(raw)||
-     mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
+     privateOriginalArchiveCaseRelayNativeRoots.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
   try{
+    if(archiveCaseRelayFormatTagSeen(raw))return true;
     const tags=[originalFormalFileMarker,originalFormalD2FileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,
       R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER,R2_ORIGINAL_CLOUD_OWN_EMPTY_KIT_PRIVATE_FILE_MARKER,
       R2_ORIGINAL_NIGHT_OWN_RACK_SHIFT_PRIVATE_FILE_MARKER,R2_ORIGINAL_DAWN_WEST_FILE_MARKER,DAWN_WEST_ROUNDTRIP_TABLE,
@@ -1951,7 +1971,7 @@ export async function selectOriginalOwn711NativeFile(input:Own711FileChoice){
         [originalOrdinaryPlayMarker,V1_SWORD_SAVE_MARKER,originalFormalFileMarker,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER])===undefined&&
       raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+
         ') OR tbl_name COLLATE NOCASE IN ('+dawnTwoWaterlineSqlSlots+') LIMIT 1',
-        [...dawnTwoWaterlineFormatTags,...dawnTwoWaterlineFormatTags])===undefined;
+        [...dawnTwoWaterlineFormatTags,...dawnTwoWaterlineFormatTags])===undefined&&!archiveCaseRelayFormatTagSeen(raw);
   }
   function ownerRoom(raw:SqlConnection,mode:'before-room'|'mount'|'ordinary'|'terminal'){
     if(!baselineCurrent(raw))return false;
@@ -2471,6 +2491,8 @@ export function pinFreshK8T1DryAllocationRead(allocation:FreshK8T1DryAllocation,
  * never claims an allocation or provides a writer; an unreadable catalog
  * is not permission to substitute an older room mode on this raw. */
 export function assertNotK8T1DryAllocationForOldLowlands(raw:SqlConnection):void {
+  if(privateOriginalArchiveCaseRelayNativeRoots.has(raw)||archiveCaseRelayFormatTagSeen(raw))
+    throw Error('The original archive file cannot use an older Lowlands room host');
   if(k8T1DryRaw.has(raw)||raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR '+
       'tbl_name COLLATE NOCASE=? LIMIT 1',[K8_T1_DRY_ALLOCATION_MARKER,K8_T1_DRY_ALLOCATION_MARKER])!==undefined)
     throw Error('The dedicated K8/T1 file cannot use an older Lowlands room host');
@@ -2649,6 +2671,7 @@ export function openOriginalOrchardPrivateNativeRoot(input:Readonly<{
   }
   function isSelectedTerminal(raw:SqlConnection){
     if(!mainOnly(raw)||raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete')return false;
+    if(archiveCaseRelayFormatTagSeen(raw))return false;
     const markers=[R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER];
     const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
       'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[...markers,...markers]);
@@ -2764,6 +2787,7 @@ export function openOriginalSaltOwnBeaconNativeRoot(input:Readonly<{
   function isSelectedTerminal(raw:SqlConnection){
     // A selected Salt file cannot simultaneously carry the original ordinary or #711 tag.
     if(!mainOnly(raw)||originalOrdinaryPlayTagSeen(raw)||raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete')return false;
+    if(archiveCaseRelayFormatTagSeen(raw))return false;
     const markers=[R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,R2_ORIGINAL_SALT_OWN_BEACON_PRIVATE_FILE_MARKER];
     const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
       'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[...markers,...markers]);
@@ -3509,4 +3533,240 @@ export function claimFreshR2DawnResidentAllocation(value:FreshR2DawnResidentAllo
 /** A native pin is not a roster or action permission. */
 export function isPrivateFreshDawnResidentSource(db:SqlConnection):boolean {
   return privateFreshDawnResidentSources.has(db);
+}
+
+/** The original Clockwork local case relay owns a different physical file,
+ * raw adapter phase, ordinary-mode exclusion, and canonical CAS. */
+export async function openOriginalArchiveCaseRelayNativeRoot(input:import('./r2_original_archive_case_relay_private_file.ts').ArchiveCaseRelayDriverInput,
+    ticket:object){
+  const {consumeArchiveCaseRelayDriverSelection}=await import('./r2_original_archive_case_relay_private_file.ts');
+  if(!consumeArchiveCaseRelayDriverSelection(ticket,input))throw Error('Original archive native file construction is not current');
+  const {readOriginalArchiveCaseRelayOwner,ORIGINAL_ARCHIVE_CASE_RELAY_FILE_BASENAME}=
+    await import('../auth/r2_original_archive_case_relay_owner.ts');
+  const {hasArchiveCaseRelayExactJournalCas}=await import('./r2_original_archive_case_relay_journal.ts');
+  const {archiveCaseRelayUuid}=await import('../quests/r2_original_archive_case_relay_story.ts');
+  const {path:file,mode,owner,scope,choosing,markTouched,readSelectedTerminal}=input;
+  const source=readOriginalArchiveCaseRelayOwner(owner),uidGetter=process.getuid;
+  if(!source||!source.current()||!choosing()||source.scope!==scope.scope||source.ownerId!==scope.ownerId||
+     source.bindingDigest!==scope.bindingDigest||source.edition!==scope.edition||source.mapVersion!==scope.mapVersion||
+     source.format!==scope.format||source.roomId!==scope.roomId||source.worldSaveId!==scope.worldSaveId||
+     source.saveEpoch!==scope.saveEpoch||!archiveCaseRelayUuid(scope.installation)||typeof uidGetter!=='function'||
+     process.platform==='win32'||!isAbsolute(file)||basename(file)!==ORIGINAL_ARCHIVE_CASE_RELAY_FILE_BASENAME||
+     (mode!=='create'&&mode!=='reopen')||!Number.isInteger(fsConstants.O_NOFOLLOW)||fsConstants.O_NOFOLLOW===0)
+    throw Error('Original archive requires explicitly selected local owner-only native file');
+  const ownerCurrent=()=>readOriginalArchiveCaseRelayOwner(owner)===source&&source.current();
+  const engine=process.getBuiltinModule('node:sqlite') as unknown as {
+    DatabaseSync:new(path:string,opts?:{open?:boolean;readOnly?:boolean;allowExtension?:boolean})=>NodeSqliteDb;
+    constants?:Record<string,number>;
+  }|undefined;
+  const auth=originalOrdinaryNativeAuthorizer(),readCodes=originalOwn711TerminalReadCodes(),e=engine?.constants;
+  if(!engine||!auth||!readCodes||!e||!['SQLITE_CREATE_INDEX','SQLITE_CREATE_TABLE','SQLITE_CREATE_VIEW','SQLITE_FUNCTION']
+    .every(k=>Number.isInteger(e[k])))throw Error('Original archive requires actual Node SQLite native authorizer');
+  const probe=new engine.DatabaseSync(':memory:',{open:false,allowExtension:false});
+  if(!Object.getOwnPropertyDescriptor(probe,'isTransaction')?.get)throw Error('Original archive native SQLite phase unavailable');
+  const parent=realpathSync(dirname(file)),uid=BigInt(uidGetter());
+  if(join(parent,basename(file))!==file||pathToFileURL(file).hostname!=='')
+    throw Error('Original archive selected path is not canonical/local');
+  const parentIdentity=lstatSync(parent,{bigint:true});
+  const sameParent=()=>{
+    const d=lstatSync(parent,{bigint:true});
+    return d.isDirectory()&&d.ino!==0n&&d.ino===parentIdentity.ino&&d.dev===parentIdentity.dev&&d.uid===uid&&(d.mode&0o077n)===0n;
+  };
+  const clean=()=>['-wal','-shm','-journal'].every(s=>lstatSync(file+s,{throwIfNoEntry:false})===undefined);
+  if(!sameParent()||!clean()||!choosing()||privateOriginalArchiveCaseRelayPathLeases.has(file))
+    throw Error('Original archive private path is not currently available');
+  let native:NodeSqliteDb|null=null,touched=false,key:string|null=null;
+  const lease=Object.freeze({retained:()=>native});
+  privateOriginalArchiveCaseRelayPathLeases.set(file,lease);
+  let gateRef:OriginalOrdinaryAdapterControl|null=null;
+  const physicalKey=(device:bigint,inode:bigint)=>JSON.stringify([String(device),String(inode)]);
+  const touch=()=>{
+    if(touched||!choosing()||!markTouched())return false;
+    touched=true;return true;
+  };
+  try{
+    if(mode==='create'){
+      if(!sameParent()||!clean()||!touch())throw Error('Original archive creation authority lost before physical touch');
+      const fd=openSync(file,fsConstants.O_WRONLY|fsConstants.O_CREAT|fsConstants.O_EXCL|fsConstants.O_NOFOLLOW,0o600);
+      try{
+        const f=fstatSync(fd,{bigint:true});
+        if(!f.isFile()||f.ino===0n||f.nlink!==1n||f.uid!==uid||(f.mode&0o077n)!==0n||f.size!==0n)
+          throw Error('Original archive exclusive creation not proved');
+        key=physicalKey(f.dev,f.ino);
+        if(privateOriginalArchiveCaseRelayFileLeases.has(key))throw Error('Original archive physical inode already leased');
+        privateOriginalArchiveCaseRelayFileLeases.set(key,lease);
+      }finally{closeSync(fd);}
+    }
+    const first=lstatSync(file,{bigint:true}),k=physicalKey(first.dev,first.ino);
+    const physical=Object.freeze({device:String(first.dev),inode:String(first.ino)});
+    const samePath=()=>{
+      try{
+        const f=lstatSync(file,{bigint:true});
+        return sameParent()&&f.isFile()&&f.ino!==0n&&f.ino===first.ino&&f.dev===first.dev&&f.nlink===1n&&
+          f.uid===uid&&(f.mode&0o077n)===0n&&realpathSync(file)===file;
+      }catch{return false;}
+    };
+    const uri=(access:'ro'|'rw')=>{const u=pathToFileURL(file);u.searchParams.set('mode',access);return u.href;};
+    const mainOnly=(raw:SqlConnection)=>{
+      const a=raw.all('PRAGMA database_list',[]);
+      return samePath()&&a.filter(r=>r.seq===0&&r.name==='main'&&r.file===file).length===1&&
+        a.every(r=>r.seq===0&&r.name==='main'&&r.file===file||r.seq===1&&r.name==='temp'&&r.file==='')&&
+        raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+    };
+    const foreign=Object.freeze([V1_SWORD_SAVE_MARKER,originalOwn711FileMarker,...R2_PRIVATE_REGIONAL_MARKERS.filter(n=>
+      n!==ARCHIVE_CASE_RELAY_MARKER&&n!==ARCHIVE_CASE_RELAY_JOURNAL&&n!==R2_PRIVATE_REGIONAL_WORKSHOP_MARKER)]);
+    const slots=foreign.map(()=>'?').join(',');
+    const coldExact=(raw:SqlConnection)=>choosing()&&mainOnly(raw)&&!originalOrdinaryPlayTagSeen(raw)&&
+      raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete'&&
+      raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ('+slots+') OR tbl_name COLLATE NOCASE IN ('+
+        slots+') LIMIT 1',[...foreign,...foreign])===undefined&&readSelectedTerminal(raw,physical)&&choosing()&&samePath();
+    if(!samePath()||!clean()||!choosing()||(mode==='create'?key!==k||first.size!==0n:first.size===0n))
+      throw Error('Original archive save is not the exact chosen local inode');
+    if(mode==='reopen'){
+      if(privateOriginalArchiveCaseRelayFileLeases.has(k))throw Error('Original archive native file already selected');
+      const fd=openSync(file,fsConstants.O_RDONLY|fsConstants.O_NOFOLLOW);
+      try{
+        const f=fstatSync(fd,{bigint:true}),b=Buffer.alloc(20);
+        if(!f.isFile()||f.dev!==first.dev||f.ino!==first.ino||readSync(fd,b,0,20,0)!==20||
+          !b.subarray(0,16).equals(Buffer.from('SQLite format 3\0','ascii'))||b[18]!==1||b[19]!==1||
+          !samePath()||!clean()||!choosing())throw Error('Original archive rollback-format inode is unconfirmed');
+      }finally{closeSync(fd);}
+      const check=new engine.DatabaseSync(uri('ro'),{readOnly:true,allowExtension:false});
+      try{
+        const reader=selfOpenedNodeSqliteConnection(check);
+        if(Object.getPrototypeOf(check)!==auth.prototype||readOriginalNodeSqliteNativeTransactionActive(reader)!==false||
+          reader.get('PRAGMA main.quick_check(1)',[])?.quick_check!=='ok'||!coldExact(reader))
+          throw Error('Original archive prior terminal source not proved read-only');
+      }finally{check.close();}
+      if(!samePath()||!clean()||!choosing()||privateOriginalArchiveCaseRelayFileLeases.has(k)||!touch())
+        throw Error('Original archive authority lost before writable reopen');
+      key=k;privateOriginalArchiveCaseRelayFileLeases.set(k,lease);
+    }
+    if(!touched||!choosing()||!samePath()||!clean()||privateOriginalArchiveCaseRelayFileLeases.get(k)!==lease)
+      throw Error('Original archive acquisition is no longer current');
+    native=new engine.DatabaseSync(uri('rw'),{allowExtension:false});
+    const raw=selfOpenedNodeSqliteConnection(native,originalArchiveCaseRelayNativePhaseMode);
+    const gate=originalArchiveCaseRelayNativePhaseControls.get(raw);
+    if(!gate||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false||
+      Object.getPrototypeOf(native)!==auth.prototype||!choosing()||!samePath())
+      throw Error('Original archive did not acquire actual native exclusive writer');
+    gateRef=gate;gate.ownPath=samePath;Object.freeze(raw);
+    if(raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive'||
+      !(mode==='reopen'?coldExact(raw):mainOnly(raw)&&raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])===undefined&&
+        raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete')||!choosing())
+      throw Error('Original archive writable inode differs from sealed preflight');
+    raw.exec('PRAGMA foreign_keys = ON; PRAGMA main.synchronous = FULL; PRAGMA temp_store = MEMORY');
+    const c=auth.constants;
+    type Use='install'|'resume'|'admit'|'turn'|'capture';
+    let phase:Use|null=null,control=false,journalCas=false,turnCasUsed=false,turnSnapshot=false,turnSnapshotUsed=false;
+    const reads=new Set([...originalOwn711TerminalPragmas,'query_only','trusted_schema']);
+    const schemaTables=new Set(['schema_migrations','users','rooms','user_sessions','room_players','room_chunks','ai_alchemy_recipes',
+      'ai_item_instances','room_events','sqlite_sequence','room_systems_state','room_chunk_roofs','room_world_state',
+      'room_runtime_state','player_equipment_state',ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER]);
+    const installInsert=new Set(['sqlite_master','sqlite_schema','sqlite_sequence','schema_migrations','users','rooms','room_events',
+      'room_chunks','room_chunk_roofs','room_world_state',ARCHIVE_CASE_RELAY_MARKER,ARCHIVE_CASE_RELAY_JOURNAL,R2_PRIVATE_REGIONAL_WORKSHOP_MARKER]);
+    const installUpdate=new Set(['sqlite_master','sqlite_schema','sqlite_sequence','room_chunks','room_chunk_roofs','room_world_state']);
+    const indexNames=new Set(['idx_rooms_status_access','idx_rooms_owner','idx_room_players_user','idx_room_chunks_updated',
+      'idx_ai_alchemy_recipes_craft_count','idx_ai_item_instances_owner','idx_ai_item_instances_recipe','idx_user_sessions_user','idx_room_events_room_tick']);
+    const profileCols=new Set(['inventory_json','updated_at','level','exp','hp','pos_x','pos_y','pos_z','dir','held_item_id','talent_json']);
+    const markerCols=new Set(['state','boot','terminal']);
+    const reconnectCols=new Set(['role','joined_at','last_seen_at','snapshot_blob']);
+    auth.install.call(native,(action,a,b,database,origin)=>{
+      const table=a?.toLowerCase()??'';
+      if(action===c.SQLITE_TRANSACTION||action===c.SQLITE_SAVEPOINT)
+        return origin===null&&control&&phase!==null&&gate.nativeControlSource?.()===true?c.SQLITE_OK:c.SQLITE_DENY;
+      if(action===c.SQLITE_PRAGMA)return origin===null&&((b===null&&reads.has(table))||originalOwn711MetadataPragmas.has(table))?
+        c.SQLITE_OK:c.SQLITE_DENY;
+      if(readCodes.has(action)&&!(action===e.SQLITE_FUNCTION&&['load_extension','writefile','readfile'].includes(b?.toLowerCase()??'')))
+        return c.SQLITE_OK;
+      if(phase===null||database!=='main'||gate.held)return c.SQLITE_DENY;
+      if(phase==='install'){
+        if(action===e.SQLITE_CREATE_TABLE&&origin===null&&schemaTables.has(table))return c.SQLITE_OK;
+        if(action===e.SQLITE_CREATE_INDEX&&origin===null&&(indexNames.has(table)||
+          table.startsWith('sqlite_autoindex_')&&b!==null&&schemaTables.has(b)))return c.SQLITE_OK;
+        if(action===e.SQLITE_CREATE_VIEW&&origin===null&&table==='v_public_rooms')return c.SQLITE_OK;
+        if(action===c.SQLITE_CREATE_TRIGGER&&origin===null&&table==='trg_rooms_status_change'&&b==='rooms')return c.SQLITE_OK;
+        if(action===c.SQLITE_INSERT&&installInsert.has(table)&&
+          (origin===null||origin==='trg_rooms_status_change'&&(table==='room_events'||table==='sqlite_sequence')))return c.SQLITE_OK;
+        if(action===c.SQLITE_UPDATE&&origin===null&&(installUpdate.has(table)||(table==='rooms'&&b==='status')||
+          (table==='users'&&b==='inventory_json')))return c.SQLITE_OK;
+      }
+      if(origin!==null)return c.SQLITE_DENY;
+      if((phase==='install'||phase==='resume'||phase==='capture')&&action===c.SQLITE_UPDATE&&
+        table===ARCHIVE_CASE_RELAY_MARKER&&b!==null&&markerCols.has(b))return c.SQLITE_OK;
+      if(phase==='capture'&&table==='room_world_state'&&(action===c.SQLITE_INSERT||action===c.SQLITE_UPDATE))return c.SQLITE_OK;
+      if(phase==='capture'||phase==='admit'||phase==='turn'&&turnSnapshot){
+        if(action===c.SQLITE_UPDATE&&(table==='users'&&b!==null&&profileCols.has(b)||table==='rooms'&&b==='world_tick'||
+          table==='room_players'&&b!==null&&reconnectCols.has(b)))return c.SQLITE_OK;
+        if(table==='player_equipment_state'&&
+          (action===c.SQLITE_INSERT||action===c.SQLITE_UPDATE)||phase==='admit'&&table==='room_players'&&action===c.SQLITE_INSERT)return c.SQLITE_OK;
+      }
+      if(phase==='turn'&&journalCas&&table===ARCHIVE_CASE_RELAY_JOURNAL&&b==='body'&&action===c.SQLITE_UPDATE)return c.SQLITE_OK;
+      return c.SQLITE_DENY;
+    });
+    privateOriginalArchiveCaseRelayNativeRoots.add(raw);
+    const db=new SqliteDb(raw);
+    function current(active:boolean){
+      try{
+        return ownerCurrent()&&native!==null&&privateOriginalArchiveCaseRelayPathLeases.get(file)===lease&&
+          privateOriginalArchiveCaseRelayFileLeases.get(k)===lease&&privateOriginalArchiveCaseRelayNativeRoots.has(raw)&&
+          gate!.nativePhase(active)&&readOriginalNodeSqliteNativeTransactionActive(raw)===active&&mainOnly(raw)&&
+          raw.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete'&&
+          raw.get('PRAGMA main.synchronous',[])?.synchronous===2&&raw.get('PRAGMA foreign_keys',[])?.foreign_keys===1&&
+          raw.get('PRAGMA writable_schema',[])?.writable_schema===0&&raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted===0&&
+          raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&gate!.nativePhase(active)&&samePath()&&ownerCurrent();
+      }catch{return false;}
+    }
+    function run<T>(operation:Use,allowed:()=>boolean,work:()=>T):T{
+      if(phase!==null||!current(false)||!allowed())throw Error('Original archive root is not available');
+      phase=operation;control=true;
+      try{
+        const value=raw.transaction(()=>{
+          if(!current(true)||!allowed())throw Error('Original archive lexical write phase not current');
+          const out=work();
+          if(out!==null&&(typeof out==='object'||typeof out==='function')&&'then' in (out as object))
+            throw Error('Original archive write phase cannot escape asynchronously');
+          if(!current(true)||!allowed())throw Error('Original archive phase changed before commit');
+          return out;
+        });
+        if(!current(false))throw Error('Original archive native commit outcome is uncertain');
+        return value;
+      }finally{phase=null;control=false;journalCas=false;turnCasUsed=false;turnSnapshot=false;turnSnapshotUsed=false;}
+    }
+    function casJournal(before:string,after:string,command:unknown,evidence:import('../quests/r2_original_archive_case_relay_story.ts').ArchiveCaseRelayEvidence){
+      if(phase!=='turn'||journalCas||turnCasUsed||!current(true)||before===after||
+        !hasArchiveCaseRelayExactJournalCas(scope,before,after,command,evidence))return false;
+      journalCas=true;turnCasUsed=true;
+      try{return raw.run('UPDATE main.'+ARCHIVE_CASE_RELAY_JOURNAL+' SET body=? WHERE slot=1 AND world_save=? AND save_epoch=? AND owner_id=? '+
+        'AND room_id=? AND installation=? AND body=?',
+        [after,scope.worldSaveId,scope.saveEpoch,scope.ownerId,scope.roomId,scope.installation,before]).changes===1&&current(true);}
+      finally{journalCas=false;}
+    }
+    function checkpointTurn<T>(write:()=>T):T{
+      if(phase!=='turn'||journalCas||!turnCasUsed||turnSnapshot||turnSnapshotUsed||!current(true))
+        throw Error('Original archive actor snapshot requires its one canonical turn CAS');
+      turnSnapshot=true;turnSnapshotUsed=true;
+      try{return write();}finally{turnSnapshot=false;}
+    }
+    function closeTerminal(){
+      if(phase!==null||native===null||!current(false)||
+        raw.get('SELECT state FROM main.'+ARCHIVE_CASE_RELAY_MARKER+' WHERE slot=1 AND installation=? AND owner_id=?',
+          [scope.installation,scope.ownerId])?.state!=='terminal')return false;
+      try{
+        native.close();native=null;
+        if(!samePath()||!clean()||!ownerCurrent())return false;
+        privateOriginalArchiveCaseRelayFileLeases.delete(k);
+        privateOriginalArchiveCaseRelayPathLeases.delete(file);
+        return true;
+      }catch{gate!.held=true;return false;}
+    }
+    if(!current(false)||!choosing())throw Error('Original archive native root not positively bound');
+    return Object.freeze({raw,db,physical,current,run,casJournal,checkpointTurn,closeTerminal,hold(){gate.held=true;}});
+  }catch(error){
+    // Once any possible native touch occurred, an uncertain acquisition
+    // retains the path/inode and native handle. Never silently retry.
+    if(touched){if(gateRef)gateRef.held=true;}
+    else if(privateOriginalArchiveCaseRelayPathLeases.get(file)===lease)privateOriginalArchiveCaseRelayPathLeases.delete(file);
+    throw error;
+  }
 }
