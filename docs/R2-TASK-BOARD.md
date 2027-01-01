@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-**最新交件：19:32 批准的两完整模块源码 2/2 已合、待验。** 四区同档连续主线 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`（19:58:00）；原普通 V1 首猎与果茶成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`（20:02:30，2027-01-01，UTC+8）。本批六路已交件并释放；其他原认领保留；原镇 #502 报价另待。
+**最新交件：19:32 批准的两完整模块源码 2/2 已合、待验。** 四区同档连续主线 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`（19:58:00）；原普通 V1 首猎与果茶成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`（20:02:30，2027-01-01，UTC+8）。上批六路已交件并释放；20:39 新批准的供应主线与首王六路执行中；其他原认领保留，原镇 #502 报价另待。
 
 **计数分开看：** 编号任务 **9/58** 勾选（另有三项提交前检查）；**9/9** 区至少有一条本人私档地方实操链源码合入；普通玩家入口 **0/9**。三者不是同一个指标；没有可据此推算的项目完成百分比。
 
@@ -24,6 +24,8 @@
 
 | 顺位 | 状态 | 下一道明确门槛 |
 | --- | --- | --- |
+| 河原→糖汐同档完整供应主线 | 20:39 已批准，三路执行中 | 真河原首磨/K批→实际乘船中继/装卸→糖汐原批实炉与干封实收→原路返镇；K留种保持，非公共航运。 |
+| 原普通 V1 首王完整成长 | 20:39 已批准，三路执行中 | 实备原祭品、原波波三相（6×90HP、10秒真剩余HP一次合体）、实际退出再真付、原战果/有限原装备及安全同档冷续；未定义吸附投喂参数不编造。 |
 | 四区同档连续主线 | [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb` 源码已合、待验 | 晨曦→溪湾择一路原章→夜窑实箱双册→K9/P0 回页原案/真实继电与原两地对照→同档原路返镇；可原位归还未交箱。只限新私档，不借旧据；运行验收后置。 |
 | 原普通 V1 首猎与果茶成长 | [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945` 源码已合、待验 | 显式新本人档、原七件首入一次，实际原 #711 取得/装备、首猎原战果/亲拾/经验账与原锅果茶/本人饮用、同档安全冷续；原普通默认入口不开放，运行验收后置。 |
 | 溪湾整章＋河原首趟往返 | [#1348](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1348) 源码已合、待验 | 保留三条原路线择一、真实首水与本人见证及前三地原门；运行、实际选档和真机均后置。[溪湾章末](#r2-que-03) · [前三地接缝](#r2-wld-01) |
@@ -33,18 +35,18 @@
 
 ## 当前六路认领
 
-2027-01-01 19:32 批准；19:33–19:34（UTC+8）六路承接，基线 `5da6846a`，Dot 原生 GPT-6.2 Sol / XHigh。本批六路已交件并释放认领；下列为接手证据，并非当前施工中的认领。只合源码，均未实际选档、启用、测试、美术或部署。
+2027-01-01 20:39 批准；20:40–20:41（UTC+8）六路实际承接，基线 `22983d3b`，Dot 原生 GPT-6.2 Sol / XHigh。只做源码，不启用、测试、美术或部署。
 
-| 原卡 | 交付状态／负责人 | 原独占子项 |
+| 原卡 | 当前执行 | 独占子项 |
 | --- | --- | --- |
-| [WLD-03](#r2-wld-03) / WLD-05、WLD-06、INT-03 | `nightarchive_native_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房真实地图、原门脚、原生身体/来回过界与 crossing journal；仅新 native/layout 叶 |
-| [QUE-03](#r2-que-03) / QUE-05、QUE-06 | `nightarchive_story_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 本人晨曦溪湾章、夜窑实箱双册（未交箱可原位归还）、回页原案与继电及原两地规矩对照；新业务叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05 | `nightarchive_entry_x_0101`（已交件、释放；[#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361)） | 四房新选择本人账号、唯一物理档案、真实入口/手机/冷续及原号回执；新 File/actor/entry 叶 |
-| [CMB-01](#r2-cmb-01) / CMB-02 | `growth_combat_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 原草甸果冻真实生命、原普攻/死果、原掉落和实际经验；新来源/战果叶 |
-| [ECO-03](#r2-eco-03) / CMB-02 | `growth_econ_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 真拾取、#506 原锅两莓制 #601、本人真饮及原食效同档；新物料/回执叶 |
-| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-02 | `growth_entry_x_0101`（已交件、释放；[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362)） | 新显式原普通 V1 本人选档、首入原七件仅一次、真 #711 取得/装备、实际入口与安全冷续；新 File/actor/entry 叶 |
+| [WLD-04](#r2-wld-04) / WLD-02、INT-03、ECO-06 | `supply_native_x_0101`（执行中） | 五房实际地图、原接缝、独立船舱真乘船/有限逻辑航程、同批装卸与返航；新 native/freight 叶 |
+| [QUE-04](#r2-que-04) / QUE-06、ECO-04、ECO-06 | `supply_story_x_0101`（执行中） | 原晨曦溪湾、河原五田首磨与 K 干封、留种原位；糖汐同批实炉、干封收货及返条；新业务叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05 | `supply_entry_x_0101`（执行中） | 五房新本人选档、真物理 File 单写者、真实入口/手机/冷切原号；新 File/actor/entry 叶 |
+| [CMB-04](#r2-cmb-04) / CMB-02 | `bobo_combat_x_0101`（执行中） | 原波波三相、原6个子体90HP与一次真合体、实献祭/退出重试、实际战果与原XP；新 combat/attempt 叶 |
+| [ECO-03](#r2-eco-03) / CMB-02、CMB-04 | `bobo_econ_x_0101`（执行中） | 原材料真采、原工位制作#734、真实祭品/战利品同源、原有限719/727装备派生；新 economy/equip 叶 |
+| [INT-02](#r2-int-02) / INT-04、INT-05、CMB-04 | `bobo_entry_x_0101`（执行中） | 独立原普通首王新本人档、真实首猎与果茶承接、原七件仅初次，实际入口及已知安全冷续；新 File/actor/entry 叶 |
 
-**总装边界：** 仅这两个批准的独立完整源码链，勿借旧档/正式公共通行；所有必要共享 Room / Driver / World / port 窄接线由总装串行复核。其他组原独占与 END 认领保留。本批两个模块均通过独立源审并实合；其他原认领不释放。上一批三地六路已交件，详见 [#1356 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/4e52ea936927d4a4ba8da964c8f80c17d1fa8f14/docs/R2-TASK-BOARD.md#当前六路认领)。
+**总装边界：** 两个新独立源模块，不借旧档、公共通航或普通默认权；必要共享 Room / Driver / World / port 窄接线由总装串行复核。原他组及 END 认领保留。先前两完整模块已合待验，详见 [#1363 认领快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/a40d792b8b2236b88895e96681f77a851968e370/docs/R2-TASK-BOARD.md#当前六路认领)。
 
 ## 认领、勾选和交接
 
