@@ -36,9 +36,10 @@ function result(ask:GrowthAsk,status:GrowthReply['status']):GrowthReply{
     attemptEpoch:ask.t==='growth-check'?ask.attemptEpoch:ask.epoch,id:ask.id,kind:ask.kind,status,receipt:null});
 }
 export function bindOriginalFirstHuntBridge(room:RoomRuntime,store:Store):OriginalFirstHuntBridge{
-  const r=originalOrdinaryPlayWriterRoom(room);
-  if(!r||rooms.has(room)||!isActualOriginalFirstHuntStore(store,room)||!store.catalog()||!readOriginalFirstHuntGrowthIdentity(r.raw,room.ownerId,'live',false))
+  const writer=originalOrdinaryPlayWriterRoom(room);
+  if(!writer||rooms.has(room)||!isActualOriginalFirstHuntStore(store,room)||!store.catalog()||!readOriginalFirstHuntGrowthIdentity(writer.raw,room.ownerId,'live',false))
     throw Error('Actual first-hunt physical writer is not bound');
+  const r=writer;
   const w=r.world,ownerId=room.ownerId;
   let epoch:string|null=null,held=false,inFlight:GrowthAsk|null=null;
   let inventory=new Map<string,Offered>(),priorKeys=new Map<string,string>(),attempts=new Map<string,Attempt>();
@@ -115,7 +116,7 @@ export function bindOriginalFirstHuntBridge(room:RoomRuntime,store:Store):Origin
     }catch{return false;}
   }
   const bridge=Object.freeze({[brand]:true as const});
-  bound.set(bridge,Object.freeze({room,current:Object.freeze({view,action,safeTown,moveScale(proof,linkEpoch){
+  bound.set(bridge,Object.freeze({room,current:Object.freeze({view,action,safeTown,moveScale(proof:object,linkEpoch:string){
       return !held&&!inFlight&&ownEpoch(linkEpoch)?store.moveScale(proof):null;
     },blocked:()=>held||inFlight!==null})}));
   rooms.add(room);return bridge;

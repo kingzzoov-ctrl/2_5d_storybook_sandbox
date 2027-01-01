@@ -97,7 +97,7 @@ function profileBody(room:RoomRuntime,world:WorldSim,v:Root,root:SugarOwnLocalRo
      body.carriedBy!==null||body.carrying!==null||!row||row.stateFlag!==normal||row.weaponId!==0||row.heldItemId!==0||
      row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||!hp||hp.downed!==false||!whole(hp.hp)||hp.hp===0||
      !whole(hp.maxHp)||hp.hp>hp.maxHp||all.length!==1||one?.userId!==owner||one.level!==1||one.exp!==0||
-     one.x!==body.x||one.y!==body.y||one.z!==0||one.hp!==hp.hp||one.maxHp!==hp.maxHp||
+     one.x!==body.x||one.y!==body.y||one.z!==0||one.hp!==hp.hp||row.maxHp!==hp.maxHp||
      one.talent?.length!==0||one.equipment?.length!==0||(one.heldItemId??0)!==0||!bag||
      [...bag.counts].reduce((n,[id,k])=>n+(whole(k)&&k>0&&k<=(id===123?4:id===163?2:id===602?1:0)?k:100),0)!==bag.total||
      bag.total>4||Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||
@@ -160,8 +160,10 @@ export function ownsSugarOwnLocalActorTransport(file:SugarOwnLocalFile,actor:obj
 export function prepareSugarOwnLocalActor(selected:Selected,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,
     session:LocalAuthSession,route:Readonly<{origin:string;path:string}>){
   if(!selected||!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(controller,accounts))return null;
-  const file=selected.file,f=readSugarOwnLocalFile(file),o=f&&readOriginalSugarOwnLocalOwner(f.owner);
-  if(!f||!o||o.origin!==route.origin||!o.uses(accounts,controller)||!o.observeSameSession(session))return null;
+  const file=selected.file,selectedFile=readSugarOwnLocalFile(file),observedOwner=selectedFile&&readOriginalSugarOwnLocalOwner(selectedFile.owner);
+  if(!selectedFile||!observedOwner||observedOwner.origin!==route.origin||!observedOwner.uses(accounts,controller)||!observedOwner.observeSameSession(session))return null;
+  const o=observedOwner;
+  const f=selectedFile;
   const raw=f.raw,transport=chooseOwnedDirectPlayTransport(route,accounts,controller);
   let link:Link|null=null,working=false,held=false,everAdmitted=false,observedAdmittedClose=false;
   let retained:SugarOwnLocalAttempt|null=null,lastClosedEpoch:string|null=null;

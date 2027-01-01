@@ -74,10 +74,12 @@ const dryFoot=(world:WorldSim,x:number,y:number)=>windShiftOrderDryFoot(world,x,
 const sameBytes=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 
 export function makeOriginalWindShiftOrderActorRoom(selected:Selected,clock:RoomRuntimeOptions['clock']){
-  const {file,db,raw}=selected,native=readOriginalWindShiftOrderFile(file);
-  if(!native||native.db!==db||native.raw!==raw||activeActors.has(file))throw Error('Selected Windpass physical file unverified');
-  const {ownerId,roomId,installation}=native,world=selected.createWorld();
-  if(!world)throw Error('Selected Windpass original World not born');
+  const {file,db,raw}=selected,selectedFile=readOriginalWindShiftOrderFile(file);
+  if(!selectedFile||selectedFile.db!==db||selectedFile.raw!==raw||activeActors.has(file))throw Error('Selected Windpass physical file unverified');
+  const native=selectedFile;
+  const {ownerId,roomId,installation}=native,created=selected.createWorld();
+  if(!created)throw Error('Selected Windpass original World not born');
+  const world=created;
   function roomRow(){
     const all=raw.all('SELECT id,owner_id,status,world_seed,max_players,world_tick FROM main.rooms LIMIT 2',[]),r=all[0];
     return all.length===1&&r?.id===roomId&&r.owner_id===ownerId&&r.status===RoomStatus.CLOSED&&

@@ -92,7 +92,7 @@ function mount(root:HTMLElement){
   const history=document.createElement('details');root.append(history);
   text(history,'summary','只读核对同档旧回执');
   const hLabel=text(history,'label','粘贴回执的三段核对码：'),hInput=document.createElement('input');
-  hInput.id='sugar-receipt-key';hLabel.htmlFor=hInput.id;hInput.autocomplete='off';hInput.maxLength=128;history.append(hInput);
+  hInput.id='sugar-receipt-key';hLabel.setAttribute('for',hInput.id);hInput.autocomplete='off';hInput.maxLength=128;history.append(hInput);
   button(history,'核对旧回执',()=>{
     if(terminal||latched||requested||checking||waitingForView)return;
     const parts=hInput.value.trim().split(/\s+/),[op,ref,attemptEpoch]=parts;

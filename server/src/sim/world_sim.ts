@@ -1792,7 +1792,7 @@ export class WorldSim {
   }>>();
   private readonly fluidBudget: number;
   private readonly allowFluidAdvance: () => boolean;
-  private readonly wiringOn: boolean;
+  readonly wiringOn: boolean;
   private readonly mobsOn: boolean;
   /**
    * **兜底 / 默认群系**(★ WS-FND-185 起;此前是「整图一个群系」)。
@@ -9864,10 +9864,11 @@ export class WorldSim {
     }
     const row=this.exportPlayerSnapshots()[0];
     if(!row||row.userId!==actor||row.level!==progress.level||row.exp!==progress.exp||row.hp!==v.hp||v.maxHp!==derivedMax)return null;
-    const runtime=saveRoomRuntimeState(m.root.db,'play',this.exportRoomRuntimeSnapshot(),nowMs,true);
+    const snapshot=this.exportRoomRuntimeSnapshot();
+    const runtime=saveRoomRuntimeState(m.root.db,'play',snapshot,nowMs,true);
     const saved=savePlayerSnapshots(m.root.db,[row],nowMs,true);
     const state=this.originalOwn711ReadNativeDrops(m.root);
-    if(runtime.row!==1||runtime.dropped!==0||saved.saved!==1||saved.skipped!==0||saved.dropped!==0||
+    if(runtime.row!==1||runtime.written!==Object.keys(snapshot).length||saved.saved!==1||saved.skipped!==0||saved.dropped!==0||
       state?.kind!=='row'||state.savedAt!==nowMs||!state.word||
       JSON.stringify(m.registry.capture())!==JSON.stringify(cut)||this.frameCount!==frame||
       this.currentOriginalGrowthCombat(permit,'write-cut','active')!==m)return null;

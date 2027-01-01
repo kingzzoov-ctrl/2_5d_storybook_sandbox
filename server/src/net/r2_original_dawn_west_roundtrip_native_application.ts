@@ -56,12 +56,14 @@ export async function selectDawnWestRoundtripOperatorPrivatePlay(grant:DawnWestR
   const constructing=()=>currentDawnWestRoundtripOperatorConstruction(construction);
   let service:ReturnType<typeof chooseOriginalDawnWestRoundtripPhoneService>|null=null;
   try{
-    const f=readDawnTwoWaterlinesFile(selected.file),o=readOriginalDawnWestRoundtripOwner(owner),west=selected.westRoundtrip;
-    if(!constructing()||!f||!o||!west||readOriginalDawnWestRoundtripFile(selected.file)!==west||west.owner!==owner||f.format!==ORIGINAL_DAWN_WEST_FORMAT||f.raw!==selected.raw||
-       f.ownerId!==o.ownerId||f.roomId!==o.dawnRoomId||
-       f.worldSaveId!==o.worldSaveId||f.saveEpoch!==o.saveEpoch||f.bindingDigest!==o.bindingDigest||
-       f.format!==choice.format||!o.uses(accounts,controller)||!o.observeSameSession(session))
+    const selectedFile=readDawnTwoWaterlinesFile(selected.file),o=readOriginalDawnWestRoundtripOwner(owner),routeAccess=selected.westRoundtrip;
+    if(!constructing()||!selectedFile||!o||!routeAccess||readOriginalDawnWestRoundtripFile(selected.file)!==routeAccess||routeAccess.owner!==owner||selectedFile.format!==ORIGINAL_DAWN_WEST_FORMAT||selectedFile.raw!==selected.raw||
+       selectedFile.ownerId!==o.ownerId||selectedFile.roomId!==o.dawnRoomId||
+       selectedFile.worldSaveId!==o.worldSaveId||selectedFile.saveEpoch!==o.saveEpoch||selectedFile.bindingDigest!==o.bindingDigest||
+       selectedFile.format!==choice.format||!o.uses(accounts,controller)||!o.observeSameSession(session))
       throw Error('The explicit same-owner WEST file in both rooms was not positively selected');
+    const west=routeAccess;
+    const f=selectedFile;
     const authentic=()=>readOriginalDawnWestRoundtripOwner(owner)===o&&o.uses(accounts,controller)&&
       o.observeSameSession(session)!==null&&readDawnTwoWaterlinesFile(selected.file)===f&&
       readOriginalDawnWestRoundtripFile(selected.file)===west;

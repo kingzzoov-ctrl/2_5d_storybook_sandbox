@@ -35,8 +35,9 @@ function view(v:unknown):View|null{
   return Object.freeze({epoch:v.epoch,progress:p,offers:Object.freeze(offers),blocked:v.blocked});
 }
 function mount():void{
-  const d=document,win=d.defaultView,root=d.getElementById('own-growth-root');
-  if(!win||!(root instanceof win.HTMLElement))return;
+  const d=document,viewWindow=d.defaultView,root=d.getElementById('own-growth-root');
+  if(!viewWindow||!(root instanceof viewWindow.HTMLElement))return;
+  const win=viewWindow;
   const page=root.dataset.page;
   if(!page||/^\/v1\/first-hunt\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(page)?.[0]!==page||root.dataset.socket!==page+'/socket')return;
   const addon:Own711PhoneAddon=Object.freeze({rootId:'own-growth-root',pagePath:page,assetPath:page+'/module',
