@@ -13,6 +13,7 @@ import {
 } from '../db/repo.ts';
 import { readDawnTwoWaterlinesRoot, DAWN_TWO_WATERLINES_BOOKMARK_FORMAT, type DawnTwoWaterlinesRoot,
   type DawnTwoWaterlinesFile } from '../db/r2_original_dawn_two_waterlines_private_file.ts';
+import { DAWN_WEST_ROUNDTRIP_FORMAT } from '../db/r2_dawn_west_roundtrip_journal.ts';
 import { PhysicsWorld } from '../physics/world.ts';
 import { DAWN_TOWN_NODES, DAWN_TOWN_SITES } from '../world/chapters/dawn_town_scene.ts';
 import {
@@ -68,6 +69,8 @@ function rootOf(root: DawnTwoWaterlinesRoot, use: Use, world: WorldSim, raw: Sql
   const active = phase === 'active';
   const r = readDawnTwoWaterlinesRoot(root, use, world, raw, phase);
   return r && r.phase === phase && r.world === world && r.raw === raw && r.room.worldSaveHost === world &&
+    (r.format === DAWN_WEST_ROUNDTRIP_FORMAT ? typeof r.westCreekRoomId === 'string' &&
+      r.westCreekRoomId.length > 0 && r.westCreekRoomId !== r.roomId : r.westCreekRoomId === undefined) &&
     r.room.db === r.db && r.room.id === r.roomId && r.room.ownerId === r.ownerId && r.visit === 0 &&
     r.roomId === world.roomId && r.mapVersion === DAWN_TOWN_TWO_WATERLINES_VERSION &&
     Object.getPrototypeOf(r.db) === SqliteDb.prototype && SqliteDb.prototype.connection.call(r.db) === raw &&
@@ -356,7 +359,7 @@ export function pinCurrentDawnBookmarkPhysicalSites(root: DawnTwoWaterlinesRoot,
     raw: SqlConnection, phase: Phase) {
   try {
     const r = rootOf(root, 'turn', world, raw, phase), binding = physicalSources.get(world);
-    if (!r || r.format !== DAWN_TWO_WATERLINES_BOOKMARK_FORMAT || !binding) return null;
+    if (!r || (r.format !== DAWN_TWO_WATERLINES_BOOKMARK_FORMAT && r.format !== DAWN_WEST_ROUNDTRIP_FORMAT) || !binding) return null;
     const p = binding.source, frame = r.frame;
     const onCut = (): boolean => physicalSources.get(world) === binding &&
       world.frame === frame && r.room.state.meta.tick === frame && held(r, p) &&
@@ -560,9 +563,16 @@ function schema(raw: SqlConnection): readonly number[] | null {
 
 function readNative(r: RootView): NativeCut | 'fresh' | null {
   const { raw, roomId } = r, roots = schema(raw);
-  if (!roots || raw.get('SELECT 1 AS mixed FROM main.room_chunks WHERE room_id IS NOT ? ' +
-      'UNION ALL SELECT 1 FROM main.room_chunk_roofs WHERE room_id IS NOT ? ' +
-      'UNION ALL SELECT 1 FROM main.room_world_state WHERE room_id IS NOT ? LIMIT 1', [roomId, roomId, roomId])) return null;
+  // Only a genuine explicit WEST root can name its exact Creek sibling.
+  // The previous three formats still reject every other room's terrain.
+  const west = r.format === DAWN_WEST_ROUNDTRIP_FORMAT;
+  const sibling = r.westCreekRoomId;
+  if (!roots || (west ? typeof sibling !== 'string' || !sibling || sibling === roomId : sibling !== undefined)) return null;
+  const where = west ? 'room_id IS NOT ? AND room_id IS NOT ?' : 'room_id IS NOT ?';
+  const args = west && sibling !== undefined ? [roomId,sibling] : [roomId];
+  if (raw.get('SELECT 1 AS mixed FROM main.room_chunks WHERE ' + where +
+      ' UNION ALL SELECT 1 FROM main.room_chunk_roofs WHERE ' + where +
+      ' UNION ALL SELECT 1 FROM main.room_world_state WHERE ' + where + ' LIMIT 1', [...args,...args,...args])) return null;
   const row = raw.get('SELECT room_id,seed,size_cells,biome,frame,fluid_blob,updated_at ' +
     'FROM main.room_world_state WHERE room_id=?', [roomId]);
   const tiles = raw.all('SELECT chunk_x,chunk_y,version,tiles_blob,updated_at ' +
