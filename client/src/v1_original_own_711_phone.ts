@@ -122,18 +122,26 @@ type MoveDirection=Readonly<{dx:number;dy:number}>;
 const directions:readonly (MoveDirection&{label:string})[]=[
   {dx:0,dy:-1,label:'北'},{dx:-1,dy:0,label:'西'},{dx:1,dy:0,label:'东'},{dx:0,dy:1,label:'南'},
 ];
-function startSelected(d:Document){
-  const view=d.defaultView,root=d.getElementById('own-711-root');
+export type Own711PhoneAddon=Readonly<{
+  rootId:string;pagePath:string;socketPath:string;assetPath:string;title:string;edition:string;
+  connect(port:HTMLElement,link:()=>Readonly<{actorId:string;epoch:string;ready:boolean;send(payload:unknown):boolean}>|null):Readonly<{
+    blocked():boolean;moveScale():number;paint():void;accept(value:unknown):void;retire():void;
+  }>;
+}>;
+export function startSelectedOriginalOwn711Phone(d:Document,addon?:Own711PhoneAddon){
+  const activePage=addon?.pagePath??pagePath,activeSocket=addon?.socketPath??socketPath,activeAsset=addon?.assetPath??assetPath,
+    view=d.defaultView,root=d.getElementById(addon?.rootId??'own-711-root');
+  let extra:ReturnType<Own711PhoneAddon['connect']>|null=null;
   if(!view)return;
   const w=view;
   if(w.top!==w||w.location.protocol!=='https:'||!(root instanceof w.HTMLElement)||
-     root.dataset.page!==pagePath||root.dataset.socket!==socketPath||w.location.pathname!==pagePath||
+     root.dataset.page!==activePage||root.dataset.socket!==activeSocket||w.location.pathname!==activePage||
      w.location.search||w.location.hash)return;
   const script=new w.URL(import.meta.url);
-  if(script.protocol!=='https:'||script.origin!==w.location.origin||script.pathname!==assetPath||script.search||script.hash)return;
-  const endpoint=new w.URL(socketPath,w.location.origin);
+  if(script.protocol!=='https:'||script.origin!==w.location.origin||script.pathname!==activeAsset||script.search||script.hash)return;
+  const endpoint=new w.URL(activeSocket,w.location.origin);
   endpoint.protocol='wss:';
-  const storageKey='original-own-711-attempt:'+pagePath;
+  const storageKey='original-own-711-attempt:'+activePage;
   let outstanding:SavedAttempt|null=null,storageBlocked=false;
   try{
     const saved=w.sessionStorage.getItem(storageKey);
@@ -147,7 +155,7 @@ function startSelected(d:Document){
   const button=(label:string,run:()=>void)=>{
     const b=node('button',label);b.type='button';b.addEventListener('click',e=>{if(e.isTrusted)run();});return b;
   };
-  const heading=node('h1','本人原木剑');const notice=node('p','正在核对本人原生专档。');
+  const heading=node('h1',addon?.title??'本人原木剑');const notice=node('p','正在核对本人原生专档。');
   notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
   const slotText=node('p','原主手：待核'),bagText=node('p','本人原包：待核'),bodyText=node('p','原身体：待核');
   const equip=button('装备 #711',()=>beginGear('equip'));
@@ -182,13 +190,16 @@ function startSelected(d:Document){
   w.addEventListener('blur',()=>{heldDirection=null;});
   const controls=node('section'),combat=node('section');
   controls.append(equip,unequip,check,retry);combat.append(target,attack);
+  const extraPanel=addon?node('section'):null;
+  if(addon){combat.hidden=true;}
   const css=node('style');
-  css.textContent='#own-711-root{max-width:44rem;margin:auto;padding:1rem;font:16px system-ui}'+
-    '#own-711-root button,#own-711-root select{min-height:44px;font:inherit;margin:.2rem;padding:.5rem .7rem}'+
-    '#own-711-root section{margin:.5rem 0}#own-711-root p{margin:.55rem 0}';
+  const selector=addon?'#own-growth-root':'#own-711-root';
+  css.textContent=selector+'{max-width:44rem;margin:auto;padding:1rem;font:16px system-ui}'+
+    selector+' button,'+selector+' select{min-height:44px;font:inherit;margin:.2rem;padding:.5rem .7rem}'+
+    selector+' section{margin:.5rem 0}'+selector+' p{margin:.55rem 0}';
   d.head.append(css);
   root.replaceChildren(heading,node('p','背包中有木剑，不代表已装备。只显示原服务器确认的本人主手。'),
-    notice,slotText,bagText,bodyText,controls,foot,acquire,node('h2','当前原普通活怪'),combat);
+    notice,slotText,bagText,bodyText,controls,foot,acquire,...(extraPanel?[extraPanel]:[node('h2','当前原普通活怪'),combat]));
   type Link={socket:WebSocket;actorId:string|null;epoch:string|null;room:RoomState|null;
     inventory:OwnInventorySnapshot|null;gear:OriginalOwn711MainhandEnvelope|null;lastKnown:Known|null;
     acquisition:OriginalOwn711AcquireView|null;lastAcquire:KnownAcquire|null;acquisitionSelected:boolean;
@@ -217,7 +228,7 @@ function startSelected(d:Document){
   }
   function actionReady(){
     const s=link,v=known(s);
-    return s&&v&&s.actorId!==null&&s.epoch!==null&&!outstanding&&!storageBlocked&&flight===null&&
+    return s&&v&&s.actorId!==null&&s.epoch!==null&&!outstanding&&!storageBlocked&&flight===null&&!extra?.blocked()&&
       s.moveInFlight===null?{s,v}:null;
   }
   // The real carrier bounds new request references for this one physical
@@ -237,6 +248,7 @@ function startSelected(d:Document){
       .sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y));
   }
   function paint(){
+    extra?.paint();
     const s=link,v=known(s),ready=newActReady(),p=s?.room&&s.actorId?ownBody(s.room,s.actorId):null;
     const bag=s?.inventory;
     bagText.textContent=bag?(v?'本人当前原包：':'最近真实原包（当前待核）：')+
@@ -358,7 +370,7 @@ function startSelected(d:Document){
     if(!p||p.hp<=0||!s.room||s.socket.bufferedAmount!==0||s.moveTick===s.room.meta.tick)return;
     const seq=s.moveSeq+1;
     if(!Number.isSafeInteger(seq)||seq>4294967294)return;
-    const step=BASE_MOVE_SPEED*TICK_MS/1000;
+    const step=BASE_MOVE_SPEED*TICK_MS/1000*(extra?.moveScale()??1);
     s.moveSeq=seq;s.moveTick=s.room.meta.tick;s.moveInFlight=seq;
     if(!send(s,{t:'move',tick:s.room.meta.tick,x:p.x+direction.dx*step,y:p.y+direction.dy*step,z:p.z,seq})){
       heldDirection=null;message('原移动是否送达待核，等待真实状态回执。');
@@ -367,6 +379,7 @@ function startSelected(d:Document){
   }
 
   function beginAttack(){
+    if(addon)return;
     const ready=newActReady(),ref=freshRef();
     if(!ready||!ref)return;
     const {s,v}=ready,m=validTargets(s).find(mob=>mob.id===target.value);
@@ -576,10 +589,11 @@ function startSelected(d:Document){
     if(raw.t==='welcome'){
       // The selected carrier has exactly this trusted native marker. The
       // legacy hello/guest route cannot cause this private surface to arm.
-      const selected=raw.own711Mainhand,work=raw.own711Acquire,workMarked=Object.hasOwn(raw,'own711Acquire');
+      const selected=raw.own711Mainhand,work=raw.own711Acquire,workMarked=Object.hasOwn(raw,'own711Acquire'),growth=raw.firstHunt;
       if(s.actorId!==null||s.epoch!==null||raw.roomId!=='play'||raw.protocolVersion!==PROTOCOL_VERSION||
          !ownId(raw.playerId)||!record(selected)||!exact(selected,['edition','epoch'])||
          selected.edition!==ORIGINAL_OWN_711_MAINHAND||!refShape(selected.epoch)||
+         addon&&(!record(growth)||!exact(growth,['edition','epoch'])||growth.edition!==addon.edition||growth.epoch!==selected.epoch)||
          workMarked&&(!record(work)||!exact(work,['edition','epoch'])||
            work.edition!==ORIGINAL_OWN_711_MAINHAND||work.epoch!==selected.epoch)){
         heldDirection=null;s.scopeHeld=true;s.gear=null;s.room=null;s.inventory=null;s.acquisition=null;
@@ -592,6 +606,7 @@ function startSelected(d:Document){
       message(outstanding?'现连接已核本人身份，原请求只可核对，不自动重做。':'等当前原身体、原包和主手实读。');paint();return;
     }
     if(s.actorId===null||s.epoch===null||s.scopeHeld)return;
+    if(extra&&(raw.t==='growth-view'||raw.t==='growth-result')){extra.accept(raw);paint();return;}
     if(raw.t==='inventory'){
       s.inventory=exact(raw,['t','items','capacity'])||exact(raw,['t','items','capacity','names'])?
         parseOwnInventory(raw.items,raw.capacity,raw.names):null;
@@ -670,10 +685,17 @@ function startSelected(d:Document){
     socket.addEventListener('close',e=>{
       if(!e.isTrusted||e.currentTarget!==socket||link!==s||socket.readyState!==w.WebSocket.CLOSED)return;
       if(s.handshake!==undefined)w.clearTimeout(s.handshake);
-      s.retired=true;link=null;heldDirection=null;flight=null;terminal=null;attackTerminal=null;acquireTerminal=null;clearTimer();
+      s.retired=true;link=null;extra?.retire();heldDirection=null;flight=null;terminal=null;attackTerminal=null;acquireTerminal=null;clearTimer();
       message(outstanding?'旧连接已实际关闭；重新进入只能核对原请求，不自动执行。':'原连接已关闭，可手动重新进入。');paint();
     },{once:true});
   }
+  if(addon&&extraPanel)extra=addon.connect(extraPanel,()=>{
+    const s=link;
+    if(!s||!currentLink(s)||s.scopeHeld||s.actorId===null||s.epoch===null)return null;
+    return Object.freeze({actorId:s.actorId,epoch:s.epoch,
+      ready:known(s)!==null&&!outstanding&&!storageBlocked&&flight===null&&s.moveInFlight===null,
+      send(payload:unknown){heldDirection=null;return send(s,payload);}});
+  });
   paint();connect();
 }
-startSelected(document);
+startSelectedOriginalOwn711Phone(document);
