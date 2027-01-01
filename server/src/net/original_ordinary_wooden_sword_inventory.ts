@@ -4,7 +4,7 @@
  * and only the original approved materials and own first sword loop.
  * No public registrar accepts a guessed bag transition. */
 import { SqliteDb,isOriginalOwn711SelectedWriter,isOriginalOwn711TerminalRaw,
-  ownsOriginalOwn711FileRoot,readOriginalNodeSqliteNativeTransactionActive,readOriginalOwn711NativeAssetMode,type SqlConnection }
+  ownsOriginalOwn711FileRoot,readOriginalNodeSqliteNativeTransactionActive,readOriginalOwn711MechanicsMode as readOriginalOwn711NativeAssetMode,readOriginalFirstHuntGrowthIdentity,type SqlConnection }
   from '../db/driver.sqlite.ts';
 import { observePlayerLedger,ordinaryFinaleTownNativeUsers,PLAYER_LEDGER_VERSION,
   PLAYER_LEDGER_VERSION_KEY,PLAYER_LEDGER_TOTAL_KEY,STARTING_INVENTORY_VERSION,claimStartingInventoryGrant,
@@ -12,6 +12,7 @@ import { observePlayerLedger,ordinaryFinaleTownNativeUsers,PLAYER_LEDGER_VERSION
 import { originalOrdinaryPlayWriterRoom,originalOrdinaryPlayWriterWorld,isActualOriginalOwn711MountedRoomPrototype } from './original_ordinary_play_writer_mount.ts';
 import { readOriginalOwn711SlotImage,readOriginalOwn711GrantAbsence,readOriginalOwn711GrantState,
   readOriginalOwn711SelectedGrantWord,type OriginalOwn711GrantWord,type OriginalOwn711SlotImage } from './original_ordinary_wooden_sword_slot.ts';
+import { readGrowthEconOwn711Core } from './original_ordinary_first_hunt_economy.ts';
 import { draftOriginalOwn711WorkBatch,originalOwn711InitialStarterGoods,originalOwn711LogicalWorkStage,originalOwn711WorkOpOf,
   type OriginalOwn711WorkBatch,type OriginalOwn711WorkBag,type OriginalOwn711WorkOp } from './original_ordinary_wooden_sword_acquisition_rules.ts';
 import { isOriginalOwn711AcquireReceipt,type OriginalOwn711AcquireAct,type OriginalOwn711AcquireReceipt } from '../../../shared/types/v1_original_own_711_acquisition.ts';
@@ -137,7 +138,10 @@ function steadyLogicalGround(s:Scope,phase:Phase):boolean{
   if(!ports)return false;
   const read=(which:'absent'|'dropped')=>ports.world.isActualOriginalOwn711WorldGround(s.root.raw,s.actor,phase,which);
   const absent=read('absent'),dropped=read('dropped');
-  return absent!==dropped&&originalOwn711LogicalWorkStage(s.expected,dropped?1:0)!==null&&
+  const within=s.root.raw,inside=phase==='active',nativePhase=s.kind==='terminal'&&phase==='idle'?'terminal':'live';
+  const growth=readOriginalFirstHuntGrowthIdentity(within,s.actor,nativePhase,inside);
+  const core=growth?readGrowthEconOwn711Core(within,s.actor,growth.installation,s.expected):s.expected;
+  return absent!==dropped&&core!==null&&originalOwn711LogicalWorkStage(core,dropped?1:0)!==null&&
     read(dropped?'dropped':'absent')&&!read(dropped?'absent':'dropped');
 }
 function phaseAt(e:Entry,phase:Phase,checkSlot=true):boolean{
