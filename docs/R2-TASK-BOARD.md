@@ -81,7 +81,7 @@
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
 | END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 待审 | root-29 / 06f57732 | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红 | 12-31 18:49 |
 | END-12 | G73：炼金拿不到合格结果时明确失败 | 进行中 | root-29 / close/end12-20270101 | server/src/alchemy/assembly.ts、cache.ts、forge_jobs.ts；草案点名及受影响的套件；client/src/ui/alchemy_panel.ts（只加失败提示） | 降级结局不入库、不发货、不扣料，各有改坏会红的判据 | 01-01 12:44 |
-| END-13 | G45：测试框架不等异步回调 | 进行中 | Codex / fix/end13-await-harness | shared/testing/harness.ts；草案点名的套件；docs/CHANGE_REQUESTS.md | 基线 `78a2e826`。只改原测试框架、异步套件的收尾与 460、CR 文档，异步必败断言须进汇总且退出码非 0 | 01-01 14:49 |
+| END-13 | G45：测试框架不等异步回调 | 静审通过 · 待验 | Codex / fix/end13-await-harness | shared/testing/harness.ts、196、460、CR-35 及文档 | [异步汇总](END-EXECUTION.md#end-13)。cross_review、session_review 复核 `41d05a50` 通过，解决父子项顺序与拒绝误判。WS-06 自行串行。本轮未运行测试 | 01-01 20:42 |
 | END-14 | G66 注释订正；G65 补判据（代码已由 a7a99009 修） | 待审 | root-29 / close/small-20270101 `dc99b72a`（未合入） | client/src/ui/rush_readiness.ts（只改注释）；tests/WS-FND-646、906 | 151 12/12、646 9/9、906 10/10；改坏三种实现都变红；tsc 0。待独立只读复审。143、175 在 e642013e 上不带本改动也红 | 01-01 12:04 |
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
 
