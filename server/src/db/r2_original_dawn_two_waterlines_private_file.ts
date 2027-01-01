@@ -67,6 +67,7 @@ type FileView=Identity&Readonly<{
 export type DawnTwoWaterlinesRootView=Identity&Readonly<{
   file:DawnTwoWaterlinesFile;db:SqliteDb;raw:SqlConnection;room:RoomRuntime;world:WorldSim;
   phase:Phase;frame:number;tick:number;nowMs:number;actor:Actor|null;sections:DawnTwoWaterlinesSections|null;
+  pinCurrentOwnerMember():Readonly<{body:DynamicBody;bodyRef:string;current():boolean}>|null;
   casJournal(expect:string,next:string):boolean;
 }>;
 const files=new WeakMap<DawnTwoWaterlinesFile,FileView>();
@@ -244,6 +245,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
     import('../net/room.ts'),import('../sim/world_sim.ts'),import('../net/r2_original_dawn_two_waterlines_private_service.ts'),
   ]);
   if(readOriginalDawnTwoWaterlinesOwner(owner)!==source)throw Error('Private Dawn current custody changed before native selection');
+  const pinNativeOwner=RoomRuntime.prototype.pinDawnTwoWaterlinesActor;
   const installation=choiceCopy.mode==='create'?randomUUID():choiceCopy.installation;
   const selectedOwner=source;
   const getId=(physical:Readonly<{device:string;inode:string}>):Identity=>{
@@ -370,6 +372,24 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       matches(before,p)&&turnCurrent()&&(!actor||world.physics.bodies.get(id.ownerId)===actor.body);
     if(!permit())throw Error('Private Dawn current scoped native phase is unconfirmed');
     const root=Object.freeze({[rootBrand]:true as const});
+    // Only the two actorless idle observation roots used by the original
+    // selected role can pin the actual retained/current owner body. The
+    // returned observation itself expires with this exact root, and confers
+    // neither admission nor a new write/advance permission.
+    const pinCurrentOwnerMember=()=>{
+      const rootCurrent=()=>p==='idle'&&actor===null&&(use==='mount'||use==='turn')&&
+        roots.get(root)?.current===permit&&RoomRuntime.prototype.pinDawnTwoWaterlinesActor===pinNativeOwner&&permit();
+      try{
+        if(!rootCurrent())return null;
+        const pin=pinNativeOwner.call(activeRoom,file,world);
+        if(!pin)return null;
+        const current=()=>{
+          try{return rootCurrent()&&pin.current()&&rootCurrent();}
+          catch{return false;}
+        };
+        return current()?Object.freeze({body:pin.body,bodyRef:pin.bodyRef,current}):null;
+      }catch{return null;}
+    };
     let casUsed=false;
     const casJournal=(expected:string,next:string)=>{
       if(use!=='turn'||p!=='active'||!actor||!journalGate||!permit())return false;
@@ -394,7 +414,7 @@ export async function selectOriginalDawnTwoWaterlinesFile(owner:OriginalDawnTwoW
       journalGate.noteCommitted(next);
       return true;
     };
-    const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,casJournal});
+    const view=Object.freeze({...id,file,db,raw,room:activeRoom,world,phase:p,frame,tick,nowMs,actor,sections:known,pinCurrentOwnerMember,casJournal});
     roots.set(root,Object.freeze({use,view,current:permit}));
     try{return run(root);}finally{roots.delete(root);}
   }
