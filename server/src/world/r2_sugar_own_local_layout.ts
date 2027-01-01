@@ -44,7 +44,7 @@ function readLayout():Layout {
   }
   const basin=idx(...SUGAR_NORTH_SOURCE.cell);
   if(!exactRock(planned[basin]!))throw Error('Original north basin changed');
-  planned[basin]=Object.freeze({...bank,elev:Elevation.DEEP,base:BaseFluid.WATER,floor:0});
+  planned[basin]=Object.freeze({...bank,elev:Elevation.DEEP,base:SUGAR_NORTH_SOURCE.base,floor:0});
   amounts[basin]=SUGAR_NORTH_SOURCE.amount;
   for(const s of [SUGAR_SITES.low,SUGAR_SITES.north,SUGAR_SITES.mill,SUGAR_SITES.receive,...SUGAR_GRAINS]){
     const i=idx(...s.cell),old=planned[i]!;
