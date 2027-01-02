@@ -1539,7 +1539,7 @@ type OriginalOwn711WorldSection = Readonly<{
 }>;
 const originalOwn711CapturedWorldCuts = new WeakMap<WorldSim, Readonly<{raw:SqlConnection;token:object;section:string;grid:WorldGrid;field:FluidField;physics:PhysicsWorld}>>();
 const originalOwn711RestoredWorldCuts = new WeakMap<WorldSim, Readonly<{raw:SqlConnection;section:string;grid:WorldGrid;field:FluidField;physics:PhysicsWorld}>>();
-const originalOwn711SpawnPorts=new WeakMap<SpawnWorld,WorldSim>();
+const originalOwn711SpawnPorts=new WeakMap<SpawnWorld,WorldSim>(),originalOwn711TownProofs=new WeakMap<WorldSim,(port:SpawnWorld)=>boolean>();
 const originalOwn711AssetTxnRoots = new WeakMap<WorldSaveTxn, Readonly<{world:WorldSim;db:DbLike;roomId:string;checkpoint:Own711AssetCheckpoint;token:object|null}>>();
 const originalOwn711ColdReadRoots = new WeakMap<WorldSim, Readonly<{db:DbLike;raw:SqlConnection;roomId:string;token:object;section:string}>>();
 const originalOwn711ColdAttemptedWorlds = new WeakSet<WorldSim>();
@@ -2743,7 +2743,7 @@ export class WorldSim {
       inSafeZone: (x, y) => {
         // This port was born before the native selected mount. Rebind only
         // its actual original protective radius when the true file is selected.
-        if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(zoneWorld,this))return true;
+        if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(zoneWorld,originalOwn711TownProofOf(this)))return true;
         return inSafeZone(zoneWorld,x,y);
       },
     };
@@ -10615,7 +10615,7 @@ export class WorldSim {
     const m=this.currentOriginalGrowthCombat(permit,'terminal',phase),actor=permit.ownerId,body=this.originalOwn711WorkBody(actor);
     if(!m||!body||this.originalGrowthStrikeWindow!==null||!this.originalOwn711WorkFoot(actor,body))return null;
     const port=this.spawnWorld();
-    if(!bindOriginalOwn711TownSafePort(port,this)||!inSafeZone(port,body.x,body.y))return null;
+    if(!bindOriginalOwn711TownSafePort(port,originalOwn711TownProofOf(this))||!inSafeZone(port,body.x,body.y))return null;
     const frame=this.frameCount,cut=m.registry.capture(),progress=projectOriginalGrowthProgress(actor,this.progresses.get(actor));
     const drops=this.originalOwn711ReadNativeDrops(m.root),v=this.vitals.get(actor),
       user=m.root.raw.all('SELECT id,max_hp,hp FROM main.users LIMIT 2',[]);
@@ -16541,7 +16541,7 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
       });
     }
     originalOwn711SpawnPorts.set(port,this);
-    if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(port,this))
+    if(isOriginalOwn711WorldSelected(this)&&!bindOriginalOwn711TownSafePort(port,originalOwn711TownProofOf(this)))
       throw Error('Original selected #711 town protection source is unavailable');
     return port;
   }
@@ -18744,3 +18744,25 @@ installNativeWorldPort(Object.freeze({
   originalMethods: () => WorldSim.prototype,
   bindLongPlayerSnapshotOmission: bindNativeLongPlayerSnapshotOmission,
 }));
+
+/** 已选档城镇的刷怪端口核验。END-08 从 `mobs/spawner.ts` 原样搬来,那边不再回引 db / net / sim。
+ *  每个世界只造一个闭包:spawner 靠它的同一性拒绝别的世界接管同一端口。 */
+function originalOwn711TownProofOf(world:WorldSim):(port:SpawnWorld)=>boolean{
+  let proof=originalOwn711TownProofs.get(world);
+  if(proof===undefined){
+    proof=(port)=>ownsOriginalOwn711TownPort(port,world);
+    originalOwn711TownProofs.set(world,proof);
+  }
+  return proof;
+}
+function ownsOriginalOwn711TownPort(port:SpawnWorld,world:WorldSim):boolean{
+  try{
+    const root=originalOrdinaryPlayWriterWorld(world);
+    if(!root||root.world!==world||!isOriginalOwn711SelectedRaw(root.raw)||
+       !isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw))return false;
+    const proto=Object.getPrototypeOf(world) as WorldSim,fn=proto.isActualOriginalOwn711SpawnWorldPort;
+    return typeof fn==='function'&&world.isActualOriginalOwn711SpawnWorldPort===fn&&
+      fn.call(world,port)===true&&originalOrdinaryPlayWriterWorld(world)===root&&
+      isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw)&&world.isActualOriginalOwn711SpawnWorldPort===fn;
+  }catch{return false;}
+}

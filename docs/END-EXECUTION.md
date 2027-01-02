@@ -122,6 +122,10 @@
 
 ## END-08
 
+01-03 02:27（UTC+8）　基线 `61ee32cf` 叠加 root-29 的 `39d4a44a` 和复审修订 `38fc7d94`。[城镇保护](WS-04-mob-ai.md#本人选档的城镇保护)移除 mobs 到 db、net、sim 三条回边。按 244 的相对导入口径独立静态清点，服务端 84 → 81 条，未登记 19 → 16，最大强连通分量由 17 个目录减到 10 个（auth、build、db、index、net、npc、physics、quests、sim、world）。客户端 19 条，未登记 5 条，无目录环。两端都没有多余许可。
+
+下一步逐项核对 index 到 systems 的幂等调用及 db 到 bosses、combat 的真实持久化接口。先辨明运行值和类型，再由原装配层交付必要读口。net 到 sim 保持独立任务。不得扩许可表、抹掉动态导入或换成字符串拼接。244、40 与实装待跑。
+
 **01-01 20:02:30（UTC+8）｜[#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945` 实际静态目录图：** 服务端 83 条（较 #1358 的 82 加 1，未登记 18，无过时许可），客户端 17 条（未登记 3，无过时许可），shared 内部 4 条；原 17 目录强连通分量仍在，客户端和 shared 无新环，三根越界违规 0（server→shared 630 个相对引用：582→611→630；client→shared 142 个：138→140→142；shared 无越界）。未登记服务端边：auth→world；db→auth/combat/net/quests/sim；index→systems；mobs→db/net/sim；net→sim；npc→sim；quests→net/sim；world→db/net/physics/sim；客户端为 original_ordinary_first_hunt_phone→v1_original_own_711_phone、v1_original_own_711_phone→net/ui。分层禁项仍是 db/mobs/quests/world→net 及 db/mobs/net/npc/quests/world→sim。#1358 糖汐/绯樱纯合同归并消除 world→quests、npc→quests 两边，#1361 四区接线落既有边。#1362 新两边是真实业务依赖：[成长账存取](../server/src/db/original_ordinary_growth_combat_store.ts) 在冷档复验原战斗事实、掉落身份、XP 连续性时直接引用 combat 的原规则与地面切片；[首猎手机入口](../client/src/original_ordinary_first_hunt_phone.ts) 实际调用 [#711 原手机壳](../client/src/v1_original_own_711_phone.ts) 复用同席移动、采制、装备与连接，均非可用类型别名消除的伪边。保留真实依赖，待独立架构重构而不为统计强拆。未改 MODULES 允许表、244 判据或其他组认领；未运行 244/门禁，不称 END-08 解决。
 
 **01-01 12:00:12（UTC+8）｜[#1330](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1330) `cf15c8a4` 晨曦双水线静态目录图：** 实源服务端82条（未登记17）及客户端16条（未登记2）均保持，原17目录大环仍在。仅新选版 NPC 原人观察经实际 scoped RootView 内当前本人 Room 成员钉后失效，移除候选中的 NPC→net 值回引；未新增实际目录边。不改 MODULES、244允许表、其他组认领及现有判据；未运行244或门禁，不称 END-08 解决。

@@ -39,6 +39,7 @@
 import { test, ok, eq, report, mulberry32 } from '../shared/testing/harness.ts';
 import {
   TOWN_SAFE_RADIUS,
+  bindOriginalOwn711TownSafePort,
   decideSpawn,
   inSafeZone,
   setTownRadiusProvider,
@@ -246,6 +247,43 @@ test('FND40-8 适配器打通:`MODIFY_TOWN` 改的半径经 `townSafeRadiusProvi
 
   /* 适配器是**只读**的:再读一次配置,仍是 30(它没写任何状态)。 */
   ok(townSafeRadiusProvider(roomId) === 30, '适配器读回的仍是配置里的 30(只读,不写状态)');
+});
+
+test('FND40-9 选档端口只认同一证明，失效时拒绝刷怪，普通端口仍走房间半径', () => {
+  setTownRadiusProvider(() => 8);
+  try {
+    const port = mkWorld('same'), ordinary = mkWorld('same');
+    let valid = true;
+    const proof = (candidate: SpawnWorld) => candidate === port && valid;
+    eq(bindOriginalOwn711TownSafePort(ordinary, proof), false, '错端口不绑定');
+    eq(bindOriginalOwn711TownSafePort(port, proof), true, '实际端口绑定');
+    eq(bindOriginalOwn711TownSafePort(port, proof), true, '同一证明可重入');
+    eq(bindOriginalOwn711TownSafePort(port, () => true), false, '不同证明不得接管');
+    eq(verdict(ordinary, 39, 0), 'SPAWN', '同房其他端口不变');
+    eq(verdict(port, 40, 0), 'SAFE_ZONE', '选档原镇至少保护 40 格');
+    eq(verdict(port, 41, 0), 'SPAWN', '仍允许镇外刷怪');
+    setTownRadiusProvider(() => 45);
+    eq(verdict(port, 44, 0), 'SAFE_ZONE', '房间更大的半径也有效');
+    valid = false;
+    eq(bindOriginalOwn711TownSafePort(port, proof), false, '失效不能重新绑定');
+    eq(verdict(port, 55, 0), 'SAFE_ZONE', '失效后不再刷怪');
+  } finally { resetProvider(); }
+});
+
+test('FND40-10 证明抛错或返回非布尔真值都不能放行', () => {
+  resetProvider();
+  const port = mkWorld('port');
+  let throws = true;
+  const proof = () => {
+    if (throws) throw new Error('port unavailable');
+    return true;
+  };
+  eq(bindOriginalOwn711TownSafePort(port, proof), false, '首次核验失败不绑定');
+  eq(bindOriginalOwn711TownSafePort(port, () => 1 as unknown as boolean), false, '真值不是证明');
+  throws = false;
+  eq(bindOriginalOwn711TownSafePort(port, proof), true, '可恢复后首次绑定');
+  throws = true;
+  eq(verdict(port, 80, 0), 'SAFE_ZONE', '已绑定的证明抛错时不刷怪');
 });
 
 report('WS-FND-40');
