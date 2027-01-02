@@ -74,8 +74,9 @@ const dryFoot=(world:WorldSim,x:number,y:number)=>windShiftOrderDryFoot(world,x,
 const sameBytes=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 
 export function makeOriginalWindShiftOrderActorRoom(selected:Selected,clock:RoomRuntimeOptions['clock']){
-  const {file,db,raw}=selected,native=readOriginalWindShiftOrderFile(file);
-  if(!native||native.db!==db||native.raw!==raw||activeActors.has(file))throw Error('Selected Windpass physical file unverified');
+  const {file,db,raw}=selected,selectedFile=readOriginalWindShiftOrderFile(file);
+  if(!selectedFile||selectedFile.db!==db||selectedFile.raw!==raw||activeActors.has(file))throw Error('Selected Windpass physical file unverified');
+  const native=selectedFile;
   const {ownerId,roomId,installation}=native,madeWorld=selected.createWorld();
   if(!madeWorld)throw Error('Selected Windpass original World not born');const world=madeWorld;
   function roomRow(){

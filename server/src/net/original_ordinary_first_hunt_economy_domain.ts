@@ -108,8 +108,8 @@ export function readGrowthEconWord(raw:unknown,allowBobo=false):GrowthEconReplay
         counts.set(FIRST_HUNT_TEA,(counts.get(FIRST_HUNT_TEA)??0)+1);
         events.push(Object.freeze({kind:e.kind,ref:e.ref,frame:e.frame,berries:Object.freeze([first,second] as const)}));
       }else if(allowBobo&&e.kind==='bobo-bake-berries'&&shape(e,['kind','ref','frame','berries'])){
-        const first=[...berries.keys()].slice(0,20);
-        if(first.length!==20||!Array.isArray(e.berries)||e.berries.length!==20||first.some((r,i)=>r!==e.berries[i]))return null;
+        const first=[...berries.keys()].slice(0,20),submitted=e.berries;
+        if(first.length!==20||!Array.isArray(submitted)||submitted.length!==20||first.some((r,i)=>r!==submitted[i]))return null;
         for(const r of first)berries.delete(r);
         const stock=(counts.get(FIRST_HUNT_BERRY)??0)-20;if(stock<0)return null;
         if(stock===0)counts.delete(FIRST_HUNT_BERRY);else counts.set(FIRST_HUNT_BERRY,stock);

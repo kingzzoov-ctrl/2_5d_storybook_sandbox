@@ -36,9 +36,10 @@ function result(ask:BoboAsk,status:BoboReply['status']):BoboReply{
     attemptEpoch:ask.t==='growth-check'?ask.attemptEpoch:ask.epoch,id:ask.id,kind:ask.kind,status,receipt:null});
 }
 export function bindOriginalMeadowBoboBridge(room:RoomRuntime,store:Store):OriginalMeadowBoboBridge{
-  const r=originalOrdinaryPlayWriterRoom(room);
-  if(!r||rooms.has(room)||!isActualOriginalMeadowBoboStore(store,room)||!store.catalog()||!readOriginalMeadowBoboGrowthIdentity(r.raw,room.ownerId,'live',false))
+  const writer=originalOrdinaryPlayWriterRoom(room);
+  if(!writer||rooms.has(room)||!isActualOriginalMeadowBoboStore(store,room)||!store.catalog()||!readOriginalMeadowBoboGrowthIdentity(writer.raw,room.ownerId,'live',false))
     throw Error('Actual meadow-bobo physical writer is not bound');
+  const r=writer;
   const w=r.world,ownerId=room.ownerId;
   let epoch:string|null=null,held=false,inFlight:BoboAsk|null=null;
   let inventory=new Map<string,Offered>(),priorKeys=new Map<string,string>(),attempts=new Map<string,Attempt>();
@@ -125,7 +126,7 @@ export function bindOriginalMeadowBoboBridge(room:RoomRuntime,store:Store):Origi
       mayCaptureBoboCombatRoot(r.raw,ownerId,id!.installation);
   }
   const bridge=Object.freeze({[brand]:true as const});
-  bound.set(bridge,Object.freeze({room,current:Object.freeze({view,action,safeTown,ownsOriginalWoodControls,moveScale(proof,linkEpoch){
+  bound.set(bridge,Object.freeze({room,current:Object.freeze({view,action,safeTown,ownsOriginalWoodControls,moveScale(proof:object,linkEpoch:string){
       return !held&&!inFlight&&ownEpoch(linkEpoch)?store.moveScale(proof):null;
     },blocked:()=>held||inFlight!==null})}));
   rooms.add(room);return bridge;

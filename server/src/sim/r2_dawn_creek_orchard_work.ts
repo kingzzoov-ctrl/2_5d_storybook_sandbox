@@ -294,7 +294,6 @@ function eligible(pin:WorkPin,s:Chapter,a:Action){
     }
     case 'ecology-water':return !!s.shore&&frame>s.shore.frame&&near(pin,OPERATE,1.2)&&
       onRoad(w,[Math.floor(x),Math.floor(y)])&&!!nest(w);
-    case 'native-beaver-pick':case 'native-beaver-deposit':case 'native-beaver-home':return false;
     case 'witness-nursery':return !!s.water&&frame>s.water.frame&&near(pin,N,4)&&y>N[1]+.5&&
       onRoad(w,[Math.floor(x),Math.floor(y)])&&!!waterValues(pin,s);
   }

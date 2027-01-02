@@ -170,10 +170,11 @@ export function replayBobo(scope:Scope,head:BoboSavedCut,requireClosed:boolean){
       e=null;
     }
   }
-  if(e&&requireClosed||drops.size!==head.cut.length)return null;
+  const openAttempt=e?.id??null;
+  if(openAttempt!==null&&requireClosed||drops.size!==head.cut.length)return null;
   for(const r of head.cut){
     const d=drops.get(r.identity.ref);
     if(!d||JSON.stringify(d)!==JSON.stringify(r.identity))return null;
   }
-  return Object.freeze({expectedPaid:Object.freeze(paid),cut:head.cut,openAttempt:e?.id??null});
+  return Object.freeze({expectedPaid:Object.freeze(paid),cut:head.cut,openAttempt});
 }

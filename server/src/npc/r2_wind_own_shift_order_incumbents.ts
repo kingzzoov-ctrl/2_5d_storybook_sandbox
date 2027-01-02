@@ -149,7 +149,7 @@ export function mountOriginalWindShiftOrderIncumbents(raw:SqlConnection,s:WindSh
       hot.set(r.npcId as WindShiftOrderNpc,canonical(r));
     },
     npcItems:id=>row(id)?[]:denied(),adjustNpcItem:denied,upsertRelation:denied,getRelation:denied,
-    upsertQuest:denied,getQuest:denied,listQuests:denied,dynamicQuestStats:denied,putEscrow:denied,getEscrow:denied,
+    upsertQuest:denied,getQuest:denied,listQuests:denied,dynamicQuestStats:denied,putEscrow:denied,getEscrowByQuest:denied,
     deleteEscrow:denied,appendChronicle:denied,listChronicle:denied,archiveNpc:denied,
     getGenealogy:id=>row(id)?null:denied(),listGenealogy:denied,
   };

@@ -225,8 +225,8 @@ type CrossWork=(source:DawnCreekKilnArchiveRoot,target:DawnCreekKilnArchiveRoot,
   append:(receipt:DawnCreekKilnArchiveCrossingReceipt)=>boolean,registerSettlement:(settlement:Settlement)=>boolean,
   beginStage:()=>boolean)=>boolean;
 type WorkResult=Readonly<{status:'committed'|'historical';receipt:DckaGameReceipt}>|
-  Readonly<{status:'native-committed'|'not-run'|'unknown'|'absent'}>;
-type State=History&Readonly<{room:RoomRuntime;world:WorldSim;visit:Visit;region:Region;writerGeneration:Visit}>;
+  Readonly<{status:'native-committed'}>|Readonly<{status:'not-run'|'unknown'|'absent'}>;
+type State=History&Native&Readonly<{visit:Visit;region:Region;writerGeneration:Visit}>;
 export type DawnCreekKilnArchiveFileAccess=Scope&Readonly<{
   file:DawnCreekKilnArchiveFile;owner:OriginalDawnCreekKilnArchiveOwner;raw:SqlConnection;db:SqliteDb;
   read():State|null;
@@ -245,9 +245,9 @@ export const readOriginalDawnCreekKilnArchiveFile=(file:DawnCreekKilnArchiveFile
 const no=Object.freeze({status:'not-run'} as const),unknown=Object.freeze({status:'unknown'} as const);
 
 export async function openOriginalDawnCreekKilnArchiveFile(construction:DawnCreekKilnArchiveOperatorConstruction){
-  const selected=readDawnCreekKilnArchiveOperatorConstruction(construction),owner=selected?.owner;
-  if(!owner||!selected)throw Error('Four-region operator did not select an actual file');
-  const o=readOriginalDawnCreekKilnArchiveOwner(owner),choice=selected.choice;
+  const selected=readDawnCreekKilnArchiveOperatorConstruction(construction),selectedOwner=selected?.owner;
+  if(!selectedOwner||!selected)throw Error('Four-region operator did not select an actual file');
+  const owner=selectedOwner,o=readOriginalDawnCreekKilnArchiveOwner(owner),choice=selected.choice;
   if(!o||!selected.current())throw Error('Four-region exact current owner unavailable');
   const prior=choice.mode==='reopen'?choice.previousTerminal:null;
   const s:Scope=Object.freeze({ownerId:o.ownerId,scope:o.scope,bindingDigest:o.bindingDigest,
@@ -744,7 +744,7 @@ export async function openOriginalDawnCreekKilnArchiveFile(construction:DawnCree
       readDckaBusiness(raw,s)?.raw===h.business.raw?result:unknown;
   }
   function capture(proof:DawnCreekKilnArchiveActorDrain):boolean{
-    const a=state(),f=currentFrames(),before=header,drain=()=>readDawnCreekKilnArchiveActorDrain(file,proof);
+    const a=state(),f=currentFrames(),before=header,drain=()=>readDawnCreekKilnArchiveActorDrain(file,proof)!==null;
     if(!a||!f||!before||!rooms||!drain())return false;
     const picked=rooms;
     working=true;
@@ -788,7 +788,7 @@ export async function openOriginalDawnCreekKilnArchiveFile(construction:DawnCree
   }
   function confirmedTerminal(proof:DawnCreekKilnArchiveActorDrain){
     return !working&&!held&&recordedDrain===proof&&!!sealed&&header?.state==='terminal'&&
-      readDawnCreekKilnArchiveActorDrain(file,proof)&&physicalCurrent('idle')&&
+      readDawnCreekKilnArchiveActorDrain(file,proof)!==null&&physicalCurrent('idle')&&
       JSON.stringify(verifiedTerminal(raw,physical,header))===JSON.stringify(sealed);
   }
   const api:DawnCreekKilnArchiveFileAccess=Object.freeze({...s,file,owner,raw,db,read:state,readTurn,runCross,
