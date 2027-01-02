@@ -79,7 +79,7 @@
 | END-05 | WS-07：`room.ts` 代码里引用了 `WorldSim`，分层判据红 | 源码已合（WS-07 未验） | Dot：`end08_x_0101` / `g65_docs_x_0101` / `end02_x_0101` / #1302 `0f16ab50` | server/src/net/room.ts；新增 server/src/net/native_world_port.ts；server/src/db/r2_original_orchard_private_file.ts（原身份类型与恒等证明）；server/src/sim/world_sim.ts（获批 import/类后注册；原物理段不动） | WS-07 全绿，判据不改 | 01-01 01:29 |
 | END-06 | 主线六步在手机视口连走一遍（G5/G27/G96），卡点只记不改 | 待认领（第 2～4 步通过） | — | 不改仓库，脚本放仓外 | 逐步截图和卡点清单。已走：2～4 步通过；第 5 步未击杀即倒下，第 6 步未走到；放墙后短讯露出内部文字 PLACE_BLOCK，交战倒下时段移动被拒 73 条（原因未查）。报告 /root/review/deliver_20261230/end06_20261231/report.md | 01-02 00:04 |
 | END-07 | 真实 CLI 静态入口已分类；2 个炼金纯模块仍未登记（WS-FND-90、103、117、522 受影响） | 部分源码已合（严格欠账仍红、待验） | Dot：`end07_x_0101` / #1304 `c7098f10` | scripts/scan-scope.ts、scripts/orphan-audit.ts、scripts/verify.ts、scripts/gate-selfcheck.ts；tests/WS-FND-522-npc-panel-reachable.test.ts（仅旧断言5）；README.md | 真实 CLI 消费有代码证据，两个炼金未接不登记，原严格门禁/其他判据不放宽 | 01-01 01:37 |
-| END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 进行中 | root-29 / close/end08-20270102 | server/src/mobs/spawner.ts、server/src/sim/world_sim.ts（只改安全区端口绑定处）；本轮只拆 mobs 的 3 条回边 | 判据不放宽 | 01-02 03:47 |
+| END-08 | WS-FND-244：未登记的服务端依赖边和目录环 | 待审（只拆了一组回边） | root-29 / close/end08-20270102 `39d4a44a`（未合入） | server/src/mobs/spawner.ts、server/src/sim/world_sim.ts | 判据不放宽。服务端能导入，两文件类型错误与改前相同；244 未跑（还有别的回边，应继续红） | 01-02 03:57 |
 | END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 已裁决（拆为 END-12～15） | — | — | — | 01-01 11:32 |
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
 | END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 修订静审通过 · 待验 | root-29 / 06f57732、Codex / fix/end04-11-review（基线 `22983d3b`，依 `c7d0d8e3` 交还，bench_review 核原 11 项，补 521 的属性存储与隔离） | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红。bench_review 独审 `32d2cfa5` 通过，见[手记属性](END-EXECUTION.md#end-11)，本轮未运行 | 01-02 03:46 |
@@ -89,6 +89,8 @@
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
 | END-16 | 主干起不了服：3 个文件解析失败 | 已合入 · 原修复静审通过 | root-29 / b300ff10 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误、server/src/net/room.ts（只改一处导入路径） | 开服模块和 play.ts 的直接引用能导入；未开服、未跑套件、原作者交件时未独审；同一代码 tsc 仍有 305 个错误，不在本项内。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-16)，本轮未运行 | 01-02 03:47 |
 | END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。余项已由 Codex 在 `fix/integration-1364-native` 接手，见[总装记录](R2-STEPS-HOST.md#r2-int-02)。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
+| END-18 | 河原首王回滚调用了不存在的 phaseSafeBoboRollback | 待审 | root-29 / close/bobo-rollback-20270102 `5d27a940`（未合入） | server/src/sim/world_sim.ts（只改这一行守卫） | 类型错误 225→224，该名字的报错消失；world_sim.ts、index.ts 能导入。回滚行为未测；待独立只读复审 | 01-02 04:09 |
+| END-19 | 校验读了不存在的字段，走到即失败（maxHp、dropped、风廊收尾、夜班干地判断） | 待审 | root-29 / close/deadcheck-20270102 `19b5905b`（未合入） | server/src/net 下六个读快照 maxHp 的角色模块与 r2_dawn_creek_kiln_archive_night_work.ts、server/src/db/r2_original_wind_shift_order_private_file.ts、server/src/sim/world_sim.ts（只改房间保存校验一行） | 类型错误 225→215，入口与改动文件能导入；套件与实地走查未做 | 01-02 04:36 |
 
 ### 裁决记录（01-01）
 
