@@ -86,7 +86,7 @@
 
 > 01-01（UTC+8）｜[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) `a54d5228` / [#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) `ed67eaf7`｜**两个独立入口子项源码均已合、待验；两路已交件释放。** `supply_entry_x_0101` 与 `bobo_entry_x_0101`：各自新本人真实物理档/原账号/唯一原生根，供应五房真实当前访次与原号/终存，首王实际原包、成长、付料、原战果及有限装备同根；已知安全冷续，不迁旧档、不复发物。仅新显式本人私档源码；非普通/公共入口，不勾整卡，原其他认领保留。
 
-> 01-02 03:45（UTC+8） · Codex / `fix/integration-1364-native` · 接 END-17 已释放的剩余类型错误，合并 `ddb7d1f2` 后保留 END-16/17 原修复，核实四区、首猎、首王及五房入口实际读口与同档写入。
+> 01-02 03:45（UTC+8） · Codex / `fix/integration-1364-native` · 交[主线选档与保存读口](WS-07-net-persist.md#主线选档与保存读口)，接 END-17 已释放的剩余类型错误，合并 `ddb7d1f2` 后保留 END-16/17 原修复，核实四区、首猎、首王及五房入口实际读口与同档写入。
 
 > **本批两个入口子项源码均已合、待验。** 四区 [#1361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1361) `2fb30bfb`｜`nightarchive_entry_x_0101`；原普通 V1 成长 [#1362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1362) `63295945`｜`growth_entry_x_0101`。各自独立新选物理档、真实既有账号/唯一原生写者、手机入口及冷续；实际旧连接退场、未知原号只读、不复发物。两路已交件释放；不代正式/默认入口或整卡验收。
 
