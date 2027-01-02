@@ -4,9 +4,9 @@
 
 ## 当前进度 / 交付清单
 
-**R2 普通玩家入口未开放（0/9）。** 九区各有至少一条本人私档地方实操链源码（9/9）。20:39 批准的本批两整包源码 2/2 已合、待验：[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 河原→糖汐本人同档供应往返；[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 原普通 V1 本人首王完整成长。编号任务勾选 9/58；不代表九区全贯通、普通入口、正式九章或运行验收完成。
+**R2 普通玩家入口未开放（0/9）。** 九区各有本人私档地方实操源码（9/9）；九区统一同档源码整包 1/1 已合、未验。此前两整包源码 2/2 已合、待验：[#1369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1369) 河原→糖汐本人同档供应往返；[#1368](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1368) 原普通 V1 本人首王完整成长。编号任务勾选 9/58；不代表运行贯通、普通入口、正式九章终局或体验验收完成。
 
-**01-03 02:17 已批准九区同档统一主线源码，六路承接中。** 按[实时认领](docs/R2-TASK-BOARD.md#当前六路认领)复用两已合完整多区链、补真实班次及潮盐接缝、统一同档访次。尚无新源码合并；不改变上方正式验收数字。
+**01-03 02:48｜[#1377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1377) 九区同档统一主线源码已合 `84e46346`。** 真实8条双向连接、22段落身、两种分支顺序、同档原供应/同件班信/夜盐回页地方证据、原位终存冷续及显选入口。中央原令与同事件史源仍缺，正式结案 HOLD；不代表普通入口/运行验收。[具体交件和下一步](docs/R2-TASK-BOARD.md#增量交付看板)。
 
 **每天从[任务板](docs/R2-TASK-BOARD.md)开始。** 那里记录下一步、谁认领、还缺什么和勾选口径；[交付板](docs/DELIVERY-BOARD.md)查对应版本、PR 和源码证据。源码合入、运行验收和公开可玩是三件事。
 
@@ -95,7 +95,7 @@ node scripts/soak.ts --minutes 1 --clients 2   # 汇总行同款一列(倍率 = 
 </details>
 
 <details>
-<summary>工程门禁读数：原有机器读取格式（非项目进度）</summary>
+<summary>工程门禁读数：带日期的历史机器快照（非当前项目进度，#1377 未执行）</summary>
 
 ## 附录 A:完成定义与门禁读数块(机器生成)
 
