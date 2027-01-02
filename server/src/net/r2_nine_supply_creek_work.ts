@@ -6,6 +6,7 @@ import {BaseFluid,Elevation} from '../../../shared/types/tile.ts';
 import type {DynamicBody} from '../../../shared/types/physics.ts';
 import {isSolidObj} from '../../../shared/world/passable.ts';
 import {type SqlConnection} from '../db/driver.sqlite.ts';
+import type {DcosBusinessImage} from '../db/r2_nine_supply_business_journal.ts';
 import {isNineRegionNativeRaw,readNineNativeTransactionActive} from '../db/r2_nine_region_file.ts';
 import {readNineSupplyRoot,readNineSupplyRoomRoot,type NineSupplyRoot}
   from '../db/r2_nine_supply_view.ts';
@@ -26,7 +27,7 @@ import {D3_BEAVER_SHORE} from '../sim/r2_creek_beaver_shore.ts';
 import {CREEK_D1_STATIONS,isCreekD1BenchStand,isCreekD1ControlStand} from '../sim/r2_creek_repair_works.ts';
 import {DOS_SITES as S} from '../world/r2_dawn_creek_orchard_sugar_layout.ts';
 import {pinDawnCreekOrchardSugarCreekAction,prepareDawnCreekOrchardSugarWater,
-  publishDawnCreekOrchardSugarWater,rollbackDawnCreekOrchardSugarWater,stageDawnCreekOrchardSugarWater,pinDawnCreekOrchardSugarLocalAction} from '../sim/r2_nine_supply_native.ts';
+  publishDawnCreekOrchardSugarWater,rollbackDawnCreekOrchardSugarWater,stageDawnCreekOrchardSugarWater,pinDawnCreekOrchardSugarLocalAction,pinNineSupplyCreekEcologyMove} from '../sim/r2_nine_supply_native.ts';
 import {WorldSim} from '../sim/world_sim.ts';
 
 type DawnCreekOrchardSugarChapterWork=(root:NineSupplyRoot,
@@ -116,9 +117,48 @@ function realBeaver(b:Beaver):DynamicBody|null{
     p===b.body&&p?.id===CREEK_PROTECTED_ADULT&&p.z===0&&[p.x,p.y,r.x,r.y].every(Number.isFinite)&&
     Math.hypot(p.x-r.x,p.y-r.y)<.01?p:null;
 }
+const adultCutTag='nine-supply-protected-creek-adult@1';
+function poseScope(j:DcosBusinessImage){
+  const s=j.scope;
+  return hash(adultCutTag,s.ownerId,s.worldSaveId,s.saveEpoch,s.installation,s.creekRoomId);
+}
+function poseShore(j:DcosBusinessImage){
+  const h=j.chapterImage.state.shore;
+  return h?hash(h.token,h.phase,h.frame,h.animalAt):null;
+}
+function poseAt(j:DcosBusinessImage,p:Pos,frame:number){
+  const h=j.chapterImage.state.shore;
+  // A local protected adult may be between the last durable receipt and
+  // its next checkpoint. A completed or never-started route is at HOME.
+  if(h!==null&&(!whole(h.frame)||h.frame>frame))return false;
+  return whole(frame)&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&pathPosition(p)&&
+    (h!==null&&h.phase!=='home'&&h.phase!=='relocated'||near(p,HOME,.07));
+}
+export function parseNineSupplyCreekAdultCut(raw:unknown,j:DcosBusinessImage,frame:number):Readonly<{x:number;y:number}>|null{
+  try{
+    if(typeof raw!=='string'||raw.length>512)return null;
+    const a:unknown=JSON.parse(raw);
+    if(!Array.isArray(a)||a.length!==6||a[0]!==adultCutTag||a[1]!==poseScope(j)||a[2]!==poseShore(j)||a[3]!==frame||
+       typeof a[4]!=='number'||typeof a[5]!=='number'||JSON.stringify(a)!==raw)return null;
+    const p=Object.freeze({x:a[4],y:a[5]});
+    return poseAt(j,p,frame)?p:null;
+  }catch{return null;}
+}
+export function readNineSupplyCreekAdultCut(root:NineSupplyRoot,raw:SqlConnection):string|null{
+  try{
+    const tx=readNineNativeTransactionActive(raw);
+    if(tx!==true&&tx!==false)return null;
+    const v=readNineSupplyRoot(root,raw,tx?'active':'idle'),m=v?.rooms.creek,b=m&&beavers.get(m.world),p=b&&realBeaver(b);
+    if(!v||!m||!b||!p||!v.current()||b.raw!==raw||b.room!==m.room||b.epoch!==m.terrainEpochRef||
+       b.ownerId!==v.ownerId||b.pending||b.flight||m.world.frame!==m.room.state.meta.tick||
+       !poseAt(v.business,p,m.world.frame)||!onRoad(m.world,[Math.floor(p.x),Math.floor(p.y)])||!nest(m.world))return null;
+    const s=JSON.stringify([adultCutTag,poseScope(v.business),poseShore(v.business),m.world.frame,p.x,p.y]);
+    return parseNineSupplyCreekAdultCut(s,v.business,m.world.frame)&&v.current()&&readNineNativeTransactionActive(raw)===tx?s:null;
+  }catch{return null;}
+}
 /** selected five-room original exclusively: one genuine MobHost protected adult on the original
  * dry HOME. No world action or ordinary interaction can run this branch. */
-export function initializeDawnCreekOrchardSugarBeaver(root:NineSupplyRoot,raw:SqlConnection,op:'install'|'resume'){
+export function initializeDawnCreekOrchardSugarBeaver(root:NineSupplyRoot,raw:SqlConnection,op:'install'|'resume',saved?:string){
   if(!isNineRegionNativeRaw(raw)||readNineNativeTransactionActive(raw)!==true||
      (op!=='install'&&op!=='resume'))return false;
   const all=readNineSupplyRoot(root,raw,'active'),m=all?.rooms.creek;
@@ -129,11 +169,9 @@ export function initializeDawnCreekOrchardSugarBeaver(root:NineSupplyRoot,raw:Sq
      v.world.roomId!==v.room.id||v.ownerId!==v.room.ownerId||v.world.worldSeed!==S.creek.seed||v.world.sizeCells!==R.width||
      v.world.physics.bodies.size!==0||v.world.playerCount!==0||v.room.members.size!==0||
      v.world.mobHost.runtimes().length!==0||beavers.has(v.world)||!nest(v.world))return false;
-  const w=v.world,home=cell(HOME),shore=v.chapterImage.state.shore,way=shore?.animalAt,stage=stateStage(shore);
-  if(op==='resume'&&((!way)!==(!stage)))return false;
-  const p=op==='resume'&&way?{x:way[0],y:way[1]}:home;
-  const expected=op==='resume'&&stage?originalStage[stage]:HOME;
-  if(!expected||!pathPosition(p)||!near(p,expected,.07)||!onRoad(w,expected))return false;
+  const w=v.world,home=cell(HOME);
+  const p=op==='resume'?parseNineSupplyCreekAdultCut(saved,v.business,w.frame):saved===undefined?home:null;
+  if(!p||!poseAt(v.business,p,w.frame)||!onRoad(w,[Math.floor(p.x),Math.floor(p.y)]))return false;
   if(WorldSim.prototype.addMob.call(w,CREEK_PROTECTED_ADULT,'VALLEY',p.x,p.y,{...home,leash:4})!=='CREATED')
     throw Error('Unknown original protected adult creation');
   const body=w.physics.bodies.get(CREEK_PROTECTED_ADULT),adult=MobHost.prototype.runtimeOf.call(w.mobHost,CREEK_PROTECTED_ADULT);
@@ -144,7 +182,7 @@ export function initializeDawnCreekOrchardSugarBeaver(root:NineSupplyRoot,raw:Sq
     const f=b.flight,q=realBeaver(b);
     if(!f||!f.next||!q||w.frame!==f.frame||p0.x!==b.adult.x||p0.y!==b.adult.y)return null;
     return cell(f.next);
-  })||!realBeaver(b)||body.x!==p.x||body.y!==p.y||!near(body,expected,.07)||!v.current()||readNineNativeTransactionActive(raw)!==true)
+  })||!realBeaver(b)||body.x!==p.x||body.y!==p.y||!poseAt(v.business,body,w.frame)||!v.current()||readNineNativeTransactionActive(raw)!==true)
     throw Error('Unknown protected adult native policy mount');
   return true;
 }
@@ -166,18 +204,22 @@ export function advanceDawnCreekOrchardSugarNativeFrame(root:NineSupplyRoot,raw:
      !pin?.current()||pin.frame!==before||!whole(before)||before===0xffffffff||!ref(seat)||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(seat)||b.flight||!nest(w))return false;
   if(b.pending)return false;
   const active=local.cut?.stage==='creek-work'&&s?.route==='ecology'&&s.water===null&&!!shore&&whole(shore.frame)&&!pin.afk;
+  const dry=active?pinNineSupplyCreekEcologyMove(root,raw):null;
   let next:Cell|null=null,stage:NativeStage|null=null;
-  if(active&&shore&&shore.phase==='offered'){next=d.y<53.49?TURN:TAKE;stage='pick';}
-  else if(active&&shore&&shore.phase==='carrying'){next=TURN;stage='deposit';}
-  else if(active&&shore&&shore.phase==='deposited'){next=HOME;stage='home';}
-  else if(!near(d,HOME,.07))next=d.x>65.51?TURN:HOME;
+  if(dry&&shore&&shore.phase==='offered'){next=d.y<53.49?TURN:TAKE;stage='pick';}
+  else if(dry&&shore&&shore.phase==='carrying'){next=TURN;stage='deposit';}
+  else if(dry&&shore&&shore.phase==='deposited'){next=HOME;stage='home';}
+  // A safe wet bridge crossing or temporary absence does not move, reset
+  // or synthesize the protected adult's unfinished same-file route.
+  else if(!active&&(!shore||shore.phase==='home'||shore.phase==='relocated')&&!near(d,HOME,.07))
+    next=d.x>65.51?TURN:HOME;
   b.flight=Object.freeze({next,frame:before+1});
   let advanced=false;
   try{advanced=advance()===true;}finally{b.flight=null;}
   const after=realBeaver(b),f=w.frame;
   if(!advanced||!after||f!==before+1||room.state.meta.tick!==f||!local.moveLease()||
      readNineNativeTransactionActive(raw)!==true)return false;
-  if(stage&&shore&&next===originalStage[stage]&&f>shore.frame&&near(after,next,.07)&&onRoad(w,next)&&pathPosition(after)){
+  if(dry?.()&&stage&&shore&&next===originalStage[stage]&&f>shore.frame&&near(after,next,.07)&&onRoad(w,next)&&pathPosition(after)){
     let request=randomUUID();while(request===seat)request=randomUUID();
     const attemptEpoch=seat;
     b.pending=Object.freeze({stage,token:shore.token,seatRef:seat,frame:f,at:Object.freeze([after.x,after.y] as const),

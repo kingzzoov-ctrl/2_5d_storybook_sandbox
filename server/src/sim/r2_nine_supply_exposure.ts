@@ -1,5 +1,6 @@
 import type {SqlConnection} from '../db/driver.sqlite.ts';
 import {readNineSupplyRoot,type NineSupplyRoot} from '../db/r2_nine_supply_view.ts';
+import {readNineNativeTransactionActive} from '../db/r2_nine_region_file.ts';
 import {SUGAR_FRESH_UNITS,type SugarCondition} from '../quests/r2_original_sugar_own_local.ts';
 import {dcosKeys,dcosFrame,type DcosSugar,type DcosShelf} from '../quests/r2_dcos_supply_business.ts';
 import {SUGAR_ROUTES,SUGAR_ROOF,type SugarCell} from '../world/r2_sugar_own_local_layout.ts';
@@ -83,10 +84,16 @@ export function advanceDcosSugarExposure(root:NineSupplyRoot,raw:SqlConnection,w
   const r=readNineSupplyRoot(root,raw,'active'),old=hot.get(w),state=r?.business.sugar;
   if(!r||!r.body||!old||!state||r.world!==w||r.region!=='sugar'||r.operation!=='move'||!r.current()||
      !readDcosActualExposure(w,state,r.frame)||r.frame===0xffffffff)return false;
-  const p=readSugarOwnPlayerFoot(w,r.ownerId,r.body);
-  if(!p||!advance())return false;
-  const n=readNineSupplyRoot(root,raw,'idle'),q=readSugarOwnPlayerFoot(w,r.ownerId,r.body);
-  if(!n||n.world!==w||n.body!==r.body||w.frame!==r.frame+1||n.room.state.meta.tick!==w.frame||!q||hot.get(w)!==old)return false;
+  const body=r.body,room=r.room,parts=[w.grid,w.fluid,w.physics] as const,p=readSugarOwnPlayerFoot(w,r.ownerId,body);
+  const active=()=>r.moveLease()&&readNineNativeTransactionActive(raw)===true&&r.rooms.sugar.room===room&&
+    r.rooms.sugar.world===w&&r.rooms.sugar.terrainEpochRef===r.terrainEpochRef&&room.worldSaveHost===w&&
+    w.grid===parts[0]&&w.fluid===parts[1]&&w.physics===parts[2]&&w.physics.bodies.get(r.ownerId)===body;
+  if(!p||!active()||!advance())return false;
+  // One real staged native MOVE has advanced the selected body. The old
+  // frame-bound pin intentionally expired; its active move lease survives
+  // until File captures/commits (or holds the uncertain hot frame).
+  const q=readSugarOwnPlayerFoot(w,r.ownerId,body);
+  if(!active()||w.frame!==r.frame+1||room.state.meta.tick!==w.frame||!q||hot.get(w)!==old)return false;
   const sweep=sweepSugarOwnFeet(w,p,q);
   if(!sweep)return false;
   let condition=old.condition,path=old.path;
@@ -104,5 +111,6 @@ export function advanceDcosSugarExposure(root:NineSupplyRoot,raw:SqlConnection,w
   }
   const next=Object.freeze({frame:w.frame,lot:old.lot,condition,path});
   if(!parseDcosExposure(JSON.stringify(next),state,w.frame))return false;
-  hot.set(w,next);return r.moveLease();
+  if(!active())return false;
+  hot.set(w,next);return active();
 }

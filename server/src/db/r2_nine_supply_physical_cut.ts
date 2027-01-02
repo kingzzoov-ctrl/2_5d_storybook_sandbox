@@ -8,7 +8,7 @@ import {DCOS_DAWN_INCUMBENT_TABLE,DCOS_DAWN_INCUMBENT_DDL,DCOS_DAWN_NPC_DDL,
   bindDcosDawnIncumbent,inspectDcosDawnIncumbent} from '../npc/r2_nine_supply_dawn_incumbent.ts';
 import {DCOS_ORIGIN_RESIDENTS_TABLE,DCOS_ORIGIN_RESIDENTS_DDL,bindDcosOriginResidents,
   captureDcosOriginResidents,inspectDcosOriginResidents,verifyDcosHistoricalOriginDuty} from '../npc/r2_nine_supply_origin_residents.ts';
-import {initializeDawnCreekOrchardSugarBeaver} from '../net/r2_nine_supply_creek_work.ts';
+import {initializeDawnCreekOrchardSugarBeaver,parseNineSupplyCreekAdultCut,readNineSupplyCreekAdultCut} from '../net/r2_nine_supply_creek_work.ts';
 import {captureDcosOrchardMechanics,DCOS_ORCHARD_FRESH,dcosOrchardCut,dcosOrchardSaved,mountDcosOrchardMechanics}
   from '../sim/r2_nine_supply_orchard_mechanics.ts';
 import {dcosBlankExposure,mountDcosExposure,parseDcosExposure,readDcosActualExposure} from '../sim/r2_nine_supply_exposure.ts';
@@ -21,15 +21,17 @@ import {SUGAR_SITES,SUGAR_ROOF} from '../world/r2_sugar_own_local_layout.ts';
 import {observeSugarOwnFoot} from '../world/r2_sugar_own_local_footing.ts';
 
 const CROP='r2_nine_supply_orchard_crop_cut_v1', EXP='r2_nine_supply_sugar_exposure_v1',
-  SLOTS='r2_nine_supply_sugar_slots_v1',OVEN='r2_nine_supply_sugar_oven_v1',K='r2_nine_supply_orchard_k_slot_v1';
+  SLOTS='r2_nine_supply_sugar_slots_v1',OVEN='r2_nine_supply_sugar_oven_v1',K='r2_nine_supply_orchard_k_slot_v1',
+  ADULT='r2_nine_supply_creek_adult_cut_v1';
 const cropDDL='CREATE TABLE r2_nine_supply_orchard_crop_cut_v1(slot INTEGER PRIMARY KEY CHECK(slot=1),body TEXT NOT NULL) STRICT';
 const exposureDDL='CREATE TABLE r2_nine_supply_sugar_exposure_v1(slot INTEGER PRIMARY KEY CHECK(slot=1),body TEXT NOT NULL) STRICT';
 const slotsDDL='CREATE TABLE r2_nine_supply_sugar_slots_v1(slot INTEGER PRIMARY KEY,fixture_ref TEXT NOT NULL,revision INTEGER NOT NULL,lot TEXT) STRICT';
 const ovenDDL='CREATE TABLE r2_nine_supply_sugar_oven_v1(slot INTEGER PRIMARY KEY,fixture_ref TEXT NOT NULL,state TEXT NOT NULL,lot TEXT) STRICT';
 const kDDL='CREATE TABLE r2_nine_supply_orchard_k_slot_v1(slot INTEGER PRIMARY KEY CHECK(slot=1),fixture_ref TEXT NOT NULL,state TEXT NOT NULL,lot TEXT) STRICT';
+const adultDDL='CREATE TABLE r2_nine_supply_creek_adult_cut_v1(slot INTEGER PRIMARY KEY CHECK(slot=1),body TEXT NOT NULL) STRICT';
 export const DCOS_BUSINESS_DECLARATIONS=Object.freeze([
   [DCOS_DAWN_INCUMBENT_TABLE,DCOS_DAWN_INCUMBENT_DDL],['npcs',DCOS_DAWN_NPC_DDL!],
-  [DCOS_ORIGIN_RESIDENTS_TABLE,DCOS_ORIGIN_RESIDENTS_DDL],[CROP,cropDDL],[EXP,exposureDDL],[SLOTS,slotsDDL],[OVEN,ovenDDL],[K,kDDL],
+  [DCOS_ORIGIN_RESIDENTS_TABLE,DCOS_ORIGIN_RESIDENTS_DDL],[CROP,cropDDL],[EXP,exposureDDL],[SLOTS,slotsDDL],[OVEN,ovenDDL],[K,kDDL],[ADULT,adultDDL],
 ].map(([name,sql])=>Object.freeze({name:name!,sql:sql!})));
 type View=NineSupplyRootView;
 type SugarState=DcosBusinessImage['sugar'];
@@ -151,15 +153,16 @@ export function inspectDcosBusinessNative(raw:SqlConnection,j:DcosBusinessImage,
     const scope=j.scope;
     if(!j)return null;
     const incumbent=inspectDcosDawnIncumbent(raw,scope,j),c=rawOne(raw,CROP),e=rawOne(raw,EXP),npcs=inspectDcosOriginResidents(raw,scope),
-      fixtures=storage(raw,j),k=readK(raw,j);
-    if(!incumbent||!c||!e||!npcs||!fixtures||!k||!verifyDcosHistoricalOriginDuty(raw,j)||!dcosOrchardSaved(c,j,frames.orchard)||!parseDcosExposure(e,j.sugar,frames.sugar))return null;
-    return json([key,incumbent,c,e,npcs,fixtures,k]);
+      fixtures=storage(raw,j),k=readK(raw,j),adult=rawOne(raw,ADULT);
+    if(!incumbent||!c||!e||!npcs||!fixtures||!k||!adult||!parseNineSupplyCreekAdultCut(adult,j,frames.creek)||
+       !verifyDcosHistoricalOriginDuty(raw,j)||!dcosOrchardSaved(c,j,frames.orchard)||!parseDcosExposure(e,j.sugar,frames.sugar))return null;
+    return json([key,incumbent,c,e,npcs,fixtures,k,adult]);
   }catch{return null;}
 }
 export function extractDcosDawnIncumbentSeal(raw:unknown):string|null{
   try{
     const x:unknown=typeof raw==='string'&&raw.length<200000?JSON.parse(raw):null;
-    return Array.isArray(x)&&x.length===7&&x[0]===key&&x.slice(1).every(v=>typeof v==='string'&&v.length>0)&&json(x)===raw?x[1]:null;
+    return Array.isArray(x)&&x.length===8&&x[0]===key&&x.slice(1).every(v=>typeof v==='string'&&v.length>0)&&json(x)===raw?x[1]:null;
   }catch{return null;}
 }
 export function bindDcosBusinessNative(root:NineSupplyRoot,raw:SqlConnection,mode:'install'|'resume'){
@@ -169,7 +172,12 @@ export function bindDcosBusinessNative(root:NineSupplyRoot,raw:SqlConnection,mod
     switch(v.region){
       case 'ferry':return true;
       case 'dawn':return bindDcosDawnIncumbent(root,raw,mode);
-      case 'creek':return initializeDawnCreekOrchardSugarBeaver(root,raw,mode);
+      case 'creek':{
+        const saved=mode==='resume'?rawOne(raw,ADULT):undefined;
+        if(mode==='resume'&&!saved||!initializeDawnCreekOrchardSugarBeaver(root,raw,mode,saved??undefined))return false;
+        const actual=readNineSupplyCreekAdultCut(root,raw);
+        return !!actual&&(mode==='install'?installOne(raw,ADULT,actual):saved===actual);
+      }
       case 'orchard':{
         if(mode==='install'){
           const init=kImage(v.business);
@@ -215,8 +223,9 @@ export function captureDcosBusinessNative(root:NineSupplyRoot,raw:SqlConnection,
   const frames={dawn:v.rooms.dawn.world.frame,creek:v.rooms.creek.world.frame,orchard:v.rooms.orchard.world.frame,
     ferry:v.rooms.ferry.world.frame,sugar:v.rooms.sugar.world.frame};
   const c=captureDcosOrchardMechanics(root,v.rooms.orchard.world,v.business),
-    e=readDcosActualExposure(v.rooms.sugar.world,v.business.sugar,frames.sugar);
-  if(!c||!e||!captureDcosOriginResidents(v)||!reviseOne(raw,CROP,c)||!reviseOne(raw,EXP,e.raw)||!v.current())return null;
+    e=readDcosActualExposure(v.rooms.sugar.world,v.business.sugar,frames.sugar),adult=readNineSupplyCreekAdultCut(root,raw);
+  if(!c||!e||!adult||!captureDcosOriginResidents(v)||!reviseOne(raw,CROP,c)||!reviseOne(raw,EXP,e.raw)||
+     !reviseOne(raw,ADULT,adult)||readNineSupplyCreekAdultCut(root,raw)!==adult||!v.current())return null;
   const n=inspectDcosBusinessNative(raw,v.business,frames);
   return n&&extractDcosDawnIncumbentSeal(n)===dawnSeal?n:null;
 }

@@ -297,6 +297,20 @@ export function rollbackDawnCreekOrchardSugarWater(root:NineSupplyRoot,raw:SqlCo
   return !!d&&!!v&&!!s&&samePlan(d,v,raw)&&s.rollback()&&equal(packFluidAmounts(v.world.fluid),d.before)&&v.current();
 }
 
+/** One authorized move's dry-foot witness may be re-read after the native
+ * frame, without reviving the expired old frame pin. Wet decks remain
+ * legal MOVE terrain, but cannot publish an ecology body checkpoint. */
+export function pinNineSupplyCreekEcologyMove(root:NineSupplyRoot,raw:SqlConnection):(()=>boolean)|null{
+  const v=roomView(root,raw,'creek','move','active');
+  if(!v||v.region!=='creek'||v.cut?.stage!=='creek-work'||!v.current())return null;
+  const physical=pinPhysical(v.world,'creek'),route=routeOf(v.chapterImage.state),pin=v.pinOwner(),frame=v.frame;
+  if(!physical||route===false||!pin?.current()||pin.body!==v.body||pin.frame!==frame)return null;
+  const dry=()=>v.moveLease()&&nativePhase(raw,'active')&&held(physical)&&
+    (v.world.frame===frame||v.world.frame===frame+1)&&v.room.state.meta.tick===v.world.frame&&
+    exactBody(physical,v.ownerId,pin.body,route,v.orchardWheat,false,true);
+  return dry()?dry:null;
+}
+
 export function pinDawnCreekOrchardSugarLocalAction(root:NineSupplyRoot,raw:SqlConnection,phase:Phase,side:Side){
   try{
     const v=roomView(root,raw,side,phase==='active'?'chapter':'chapter-read',phase);
