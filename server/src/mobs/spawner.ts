@@ -278,9 +278,12 @@ const originalOwn711TownPorts=new WeakMap<SpawnWorld,OriginalOwn711TownProof>();
  * original radius, and a proof that later fails treats every point as inside
  * town. */
 export type OriginalOwn711TownProof=(port:SpawnWorld)=>boolean;
+function verifiesOriginalTownPort(proof:OriginalOwn711TownProof,port:SpawnWorld):boolean{
+  try{return proof(port)===true;}catch{return false;}
+}
 export function bindOriginalOwn711TownSafePort(port:SpawnWorld,proof:OriginalOwn711TownProof):boolean{
   const prior=originalOwn711TownPorts.get(port);
-  if((prior!==undefined&&prior!==proof)||!proof(port))return false;
+  if((prior!==undefined&&prior!==proof)||!verifiesOriginalTownPort(proof,port))return false;
   originalOwn711TownPorts.set(port,proof);
   return true;
 }
@@ -291,7 +294,7 @@ export function inSafeZone(world: SpawnWorld, x: number, y: number): boolean {
   const roomId = world.roomId?.();
   const radius = roomId === undefined ? TOWN_SAFE_RADIUS : townSafeRadiusFor(roomId);
   const proof=originalOwn711TownPorts.get(world);
-  if(proof!==undefined&&!proof(world))return true;
+  if(proof!==undefined&&!verifiesOriginalTownPort(proof,world))return true;
   return isInsideSafeRadius(x,y,t.x,t.y,proof===undefined?radius:Math.max(TOWN_RADIUS,radius));
 }
 
