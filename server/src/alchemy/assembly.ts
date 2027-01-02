@@ -13,11 +13,11 @@
  *
  * ## 取舍
  * - 没有连接(内存模式 / 注入的 `MemoryDb`,它没有底层连接)⇒ 内存配方库:行为与接线前逐位相同,不碰库、不抛。
- * - LLM 三个必需环境变量缺任一 ⇒ Stub(确定性降级,不外呼);描述点名缺哪项,不含 key。
+ * - LLM 三个必需环境变量缺任一 ⇒ Stub(不外呼);描述点名缺哪项,不含 key。本层不许降级,所以这时 AI 炼金每次都明确失败。
  * - 装配**零副作用**:不建表、不写库。`SqliteRecipeStore` 第一次 `put` 才就地建 `alchemy_recipe`
  *   (装配后的库表数被 WS-FND-165 / 156 / 168 钉着)。
- * - ⚠️ 已知行为:降级产物与 LLM 产物一样会被 `RecipeCache` 入库(`cache.ts` 的 `resolve` 不看 `degraded`)。
- *   接了真网关之后,一次网关故障产出的降级品也会被固定成「已知路线」。这不是本层引入的,也没有在这里改;见 GAME-VISION 的取舍。
+ * - 降级(G73,2027-01-01 用户裁决):本层 `allowDegrade: false`,拿不到合格结果就失败,不入库、不发货、不扣料。
+ *   `cache.ts` 的 `resolve` 仍不看 `degraded`:自己放开降级的调用方(`WorldSim` 缺省)照旧入库,改前已落库的降级配方也没有清。
  */
 import { MemoryRecipeStore, type RecipeStore } from './cache.ts';
 import { llmClientFromEnv, type LlmClientFromEnv } from './http_llm.ts';
@@ -148,7 +148,7 @@ export function assembleAlchemy(input: AlchemyAssemblyInput): AlchemyAssembly {
         return llm.client.generateJson(prompt, schema);
       },
     },
-    allowDegrade: true,
+    allowDegrade: false,
     materials: createOddityResolver(store),
   });
   return {

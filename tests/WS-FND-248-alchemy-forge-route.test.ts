@@ -8,6 +8,8 @@
  * LLM 一律用脚本化桩,**不外呼网络**。
  */
 
+import { FEW_SHOTS } from '../server/src/alchemy/prompt.ts';
+import { FORGE_NO_RESULT_MESSAGE } from '../server/src/alchemy/forge_jobs.ts';
 import {
   createForgeJobBook,
   FORGE_JOB_TIMEOUT_MS,
@@ -527,6 +529,26 @@ async function runAsyncQueue(): Promise<void> {
 /** 让后台 promise 链跑完(多让几轮宏任务,足够覆盖 forge 内部的若干层 await)。 */
 async function flush(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await new Promise<void>((r) => setImmediate(r));
+}
+
+/* G73:没配模型时装配层不再出降级品。要「装配层自建的服务」成功炼一炉时,
+   只换网关那一头(环境变量 + 全局 fetch),装配与服务都不手工换。 */
+async function withFakeGateway(run: () => Promise<void>, status = 200, body = ''): Promise<void> {
+  const env = { ALCHEMY_LLM_BASE_URL: 'http://gateway.invalid/v1', ALCHEMY_LLM_MODEL: 'test-model', ALCHEMY_LLM_API_KEY: 'sk-test' };
+  const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+  const realFetch = globalThis.fetch;
+  const reply = body || JSON.stringify({ choices: [{ message: { content: JSON.stringify(FEW_SHOTS[0]!.output) } }] });
+  Object.assign(process.env, env);
+  globalThis.fetch = async () => new Response(reply, { status });
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 }
 
 /** 脚本化 LLM 桩:恒抛错并计数。不联网。 */
@@ -1295,20 +1317,58 @@ ta('不同材料组合炼出的奇物 itemId 不同,且都不在内容表里', a
   ok(!ITEM_BY_ID.has(a.itemId as number) && !ITEM_BY_ID.has(b.itemId as number), '奇物 id 不在内容表里');
 });
 
-ta('默认装配(不注入炼金服务):首发现入库后,第二次同组合走已知路线(世界自带的配方库读口)', async () => {
+ta('默认装配(不注入炼金服务):首发现入库后,第二次同组合走已知路线(世界自带的配方库读口)', () => withFakeGateway(async () => {
   const fx = makeRoom('LAB');
   stock(fx, 1);
   const a = disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'o-1' });
   eq(effOf(a).phase, 'brewing', '第一次走异步');
   await flush();
   const first = resultsOf(disp(fx, { collect: true }))[0]!;
-  eq(first.ok, true, '默认(离线降级)装配也能出货');
+  eq(first.ok, true, '默认装配收到合格候选后出货');
   stock(fx, 1);
   const b = disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'o-2' });
   eq(b.ok, true, `第二次应成功(实测:${b.kind} ${b.reason ?? '-'})`);
   eq(effOf(b).route, 'known', '默认装配下第二次是已知路线');
   eq(effOf(b).itemId, first.itemId, '同一件');
-});
+}));
+
+async function failedGateway(status: number, body: string): Promise<void> {
+  return withFakeGateway(async () => {
+    const warned: string[] = [];
+    const realWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')); };
+    try {
+      const fx = makeRoom('LAB');
+      stock(fx, 1);
+      const held = () => UNKNOWN_MIX.map((id) => fx.rt.authoritativeItemCount(fx.actor, id));
+      const before = held(), total = totalOf(fx), writes = spyInventory(fx);
+      const known = () => fx.sim.alchemyForgePort().lookupKnown(UNKNOWN_MIX);
+      eq(known(), null, '前提:库里没有此组合');
+      ok(before.every((n) => n > 0), '前提:两样材料都在包里');
+      eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-1' })).phase, 'brewing', '第一炉进炉');
+      for (let i = 0; i < 3; i += 1) await flush();
+      const got = resultsOf(disp(fx, { collect: true }))[0]!;
+      eq(got.ok, false, '没有合格产物 ⇒ 明确失败,不发降级品');
+      eq(got.message, FORGE_NO_RESULT_MESSAGE, '给玩家的是固定话');
+      ok(!JSON.stringify(got).includes('UPSTREAM-248'), '网关原文不下发');
+      ok(warned.includes('[alchemy] LLM 未返回合格产物'), '只记录失败类别');
+      ok(!warned.some(w => w.includes('UPSTREAM-248') || w.includes('sk-test')), '上游原文或回显字段名不能进入日志');
+      eq(got.itemId, null, '没有发货');
+      eq(writes.length, 0, '没有扣发事务');
+      eq(totalOf(fx), total, '总量不变');
+      eq(known(), null, '已知路线中没有新增配方');
+      eq(JSON.stringify(held()), JSON.stringify(before), '材料没扣');
+      eq(effOf(disp(fx, { itemIds: UNKNOWN_MIX, orderId: 'g73-1' })).phase, 'brewing', '配方没入库、预占已释放:同组合可以重新投炉');
+      for (let i = 0; i < 3; i += 1) await flush();
+    } finally {
+      console.warn = realWarn;
+    }
+  }, status, body);
+}
+
+ta('G73 HTTP 错误不扣料、不入库、同单可重试', () => failedGateway(500, 'UPSTREAM-248 rate limited'));
+ta('G73 HTTP 成功但候选夹带回显字段时仍失败且不泄露原文', () => failedGateway(200,
+  JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ...FEW_SHOTS[0]!.output, 'UPSTREAM-248-sk-test': true }) } }] })));
 
 ta('collect 只认字面 true:`1` / `"yes"` / `false` 不取走结果;`collect:false` 带 itemIds 仍当合成', async () => {
   const fx = makeRoom('LAB');

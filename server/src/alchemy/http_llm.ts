@@ -4,7 +4,7 @@
  * 协议:`POST ${baseUrl}/chat/completions`,Bearer 鉴权,JSON Schema 走 response_format。
  * 约束:
  *   · 只用全局 fetch,不引入依赖;超时由 AbortController 负责,覆盖「读完响应体」整段;
- *   · 一切失败都抛带原因的 Error,交给 generateWithRetry 重试、最终确定性降级;
+ *   · 一切失败都抛带原因的 Error,交给 generateWithRetry 重试;用尽后按 allowDegrade 处理(生产装配为明确失败,G73);
  *   · key 只进 Authorization 头 —— 错误信息、描述、日志里一律不出现(服务端回显的也要抹掉);
  *   · 本模块只看得到提示词(材料名 / 词条),玩家名从不进入它的视野。
  */
@@ -151,7 +151,7 @@ function parseTimeoutMs(raw: string | undefined): number {
   return Number.isSafeInteger(n) && n > 0 && n <= MAX_TIMEOUT_MS ? n : DEFAULT_TIMEOUT_MS;
 }
 
-/** 三个必需项齐才建 HttpLlmClient;缺任一回退 StubLlmClient(确定性降级,不外呼)。 */
+/** 三个必需项齐才建 HttpLlmClient;缺任一回退 StubLlmClient(不外呼;生产装配下新组合的炼金明确失败、不扣料)。 */
 export function llmClientFromEnv(env: Record<string, string | undefined>): LlmClientFromEnv {
   const value = (name: string): string => (env[name] ?? '').trim();
   const missing = REQUIRED_ENV.filter((name) => value(name) === '');
@@ -159,7 +159,7 @@ export function llmClientFromEnv(env: Record<string, string | undefined>): LlmCl
     return {
       client: new StubLlmClient(),
       kind: 'stub',
-      description: `炼金 LLM:缺少 ${missing.join('、')},使用 StubLlmClient(确定性降级,不外呼)`,
+      description: `炼金 LLM:缺少 ${missing.join('、')},使用 StubLlmClient(不外呼;新组合的 AI 炼金会失败、不扣料)`,
     };
   }
   const baseUrl = value('ALCHEMY_LLM_BASE_URL');
