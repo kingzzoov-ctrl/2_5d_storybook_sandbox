@@ -10,6 +10,8 @@
 
 ## 1 口径(与 244 完全一致)
 
+[END-08 城镇保护](WS-04-mob-ai.md#本人选档的城镇保护)将选档身份核验放回 sim。mobs 内部只向 events 跨目录导入，移除对 db、net、sim 的反向引用。当前实际目录差异见[拆分次序](END-EXECUTION.md#end-08)。
+
 - 只数**相对导入**(`import`、`import type`、`export … from`、副作用 `import '…'`、动态 `import('…')`、多行 import),**先去掉注释再扫**。
 - 按「目录 → 目录」聚合,只看每个根的第一层;`server/src/net/actions/` 算 `net`,不是独立模块。
 - 根目录文件(`server/src/index.ts`、`client/src/main.ts` 等)当作按文件名命名的节点,见 §3。
