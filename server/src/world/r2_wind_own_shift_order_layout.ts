@@ -55,7 +55,7 @@ function authored(){
   const fixture=(s:(typeof WIND_SHIFT_ORDER_LAYOUT)[keyof typeof WIND_SHIFT_ORDER_LAYOUT])=>{
     const [x,y]=s.at;
     return at(x,y)===packTile({elev:Elevation.GROUND,base:BaseFluid.GRASS,obj:s.obj,floor:2,wire:0,meta:0})&&
-      at(...s.foot)===dry&&at(...s.post)===dry;
+      at(s.foot[0],s.foot[1])===dry&&at(s.post[0],s.post[1])===dry;
   };
   if(!Object.values(WIND_SHIFT_ORDER_LAYOUT).every(fixture)||at(...WINDPASS_NODES.closedBridge)!==rock||
      at(...WINDPASS_NODES.closedShrine)!==rock||!WIND_CLOUD_GRATE.cells.every(p=>at(...p)===rock)||

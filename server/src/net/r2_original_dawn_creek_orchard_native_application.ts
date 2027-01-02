@@ -58,12 +58,14 @@ export async function selectDawnCreekOrchardOperatorPrivatePlay(grant:DawnCreekO
   const constructing=()=>currentDawnCreekOrchardOperatorConstruction(construction);
   let service:ReturnType<typeof chooseOriginalDawnCreekOrchardPhoneService>|null=null;
   try{
-    const f=readDawnTwoWaterlinesFile(selected.file),o=readOriginalDawnCreekOrchardOwner(owner),trio=selected.creekOrchard;
-    if(!constructing()||!f||!o||!trio||readOriginalDawnCreekOrchardFile(selected.file)!==trio||trio.owner!==owner||f.format!==ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT||f.raw!==selected.raw||
-       f.ownerId!==o.ownerId||f.roomId!==o.dawnRoomId||
-       f.worldSaveId!==o.worldSaveId||f.saveEpoch!==o.saveEpoch||f.bindingDigest!==o.bindingDigest||
-       f.format!==choice.format||!o.uses(accounts,controller)||!o.observeSameSession(session))
+    const selectedFile=readDawnTwoWaterlinesFile(selected.file),o=readOriginalDawnCreekOrchardOwner(owner),routeAccess=selected.creekOrchard;
+    if(!constructing()||!selectedFile||!o||!routeAccess||readOriginalDawnCreekOrchardFile(selected.file)!==routeAccess||routeAccess.owner!==owner||selectedFile.format!==ORIGINAL_DAWN_CREEK_ORCHARD_FORMAT||selectedFile.raw!==selected.raw||
+       selectedFile.ownerId!==o.ownerId||selectedFile.roomId!==o.dawnRoomId||
+       selectedFile.worldSaveId!==o.worldSaveId||selectedFile.saveEpoch!==o.saveEpoch||selectedFile.bindingDigest!==o.bindingDigest||
+       selectedFile.format!==choice.format||!o.uses(accounts,controller)||!o.observeSameSession(session))
       throw Error('The explicit same-owner Creek–Orchard file in three rooms was not positively selected');
+    const trio=routeAccess;
+    const f=selectedFile;
     const authentic=()=>readOriginalDawnCreekOrchardOwner(owner)===o&&o.uses(accounts,controller)&&
       o.observeSameSession(session)!==null&&readDawnTwoWaterlinesFile(selected.file)===f&&
       readOriginalDawnCreekOrchardFile(selected.file)===trio;

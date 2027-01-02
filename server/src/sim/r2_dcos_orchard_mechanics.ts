@@ -117,7 +117,7 @@ export function mountDcosOrchardMechanics(root:DawnCreekOrchardSugarRoot,raw:Sql
       load:a.load,sameActiveRoot:a.active,sameLiveOperator:a.operator,
     }):null;},
     readOwnedOutcome(t,l,m){return token?.root===t&&token.load===l&&token.side===m.side?outcome:'unknown';},
-    privateCold:Object.freeze({mode:mode==='resume'?'reopen':'fresh',ownerId:r.ownerId,visit:2,
+    privateCold:Object.freeze<NonNullable<OrchardShaftAuthority['privateCold']>>({mode:mode==='resume'?'reopen':'fresh',ownerId:r.ownerId,visit:2,
       paid(t,op){return coldTurn&&coldTurn.root===t&&coldTurn.op===op?coldTurn.rows:null;}}),
   };
   const drive=mountOrchardRaces(w,v=>{waterHeld=v;},owned),rows=paid(r.business);

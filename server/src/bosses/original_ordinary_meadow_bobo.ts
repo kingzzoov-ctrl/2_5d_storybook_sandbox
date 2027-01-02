@@ -78,7 +78,7 @@ export function boboLootCut(v:unknown):v is BoboLootCut{
     if(!boboExact(e,['identity','index','remaining'])||!boboLootIdentity(e.identity)||refs.has(e.identity.ref)||
       !boboSafe(e.remaining)||e.remaining>e.identity.originalCount||
       (e.index===null?e.remaining!==0:!boboSafe(e.index)||e.remaining<1||indices.has(e.index)))return false;
-    refs.add(e.identity.ref);if(e.index!==null)indices.add(e.index);
+    refs.add(e.identity.ref);if(boboSafe(e.index))indices.add(e.index);
   }
   return true;
 }

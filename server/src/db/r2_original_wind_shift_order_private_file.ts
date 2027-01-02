@@ -282,9 +282,10 @@ export async function selectOriginalWindShiftOrderFile(owner:OriginalWindShiftOr
        Buffer.from(cfg.displayName,'utf8').toString('utf8')!==cfg.displayName)throw Error('Invalid selected Windpass first character');
   }else if(op.choice.mode!=='reopen'||!previous||JSON.stringify(previous)!==JSON.stringify(parseOriginalWindShiftOrderTerminalReceipt(op.choice.previousTerminal))||
      previous.roomId!==o.roomId||previous.worldSaveId!==o.worldSaveId||previous.saveEpoch!==o.saveEpoch)throw Error('Exact prior Windpass physical terminal receipt required');
-  const scope=parseWindShiftOrderScope({ownerId:o.ownerId,roomId:o.roomId,worldSaveId:o.worldSaveId,saveEpoch:o.saveEpoch,
+  const parsedScope=parseWindShiftOrderScope({ownerId:o.ownerId,roomId:o.roomId,worldSaveId:o.worldSaveId,saveEpoch:o.saveEpoch,
     installation:previous?.installation??randomUUID(),appointmentVersion:o.appointmentVersion});
-  if(!scope)throw Error('Invalid original Windpass private File scope');
+  if(!parsedScope)throw Error('Invalid original Windpass private File scope');
+  const scope=parsedScope;
   const id:Identity=Object.freeze({...scope,format:o.format,edition:o.edition,mapVersion:o.mapVersion,visit:0,bindingDigest:o.bindingDigest});
   const ownerCurrent=()=>readOriginalWindShiftOrderOwner(owner)===o;
   const selectionCurrent=()=>ownerCurrent()&&op.current();
@@ -515,17 +516,18 @@ export async function selectOriginalWindShiftOrderFile(owner:OriginalWindShiftOr
       return result;
     }catch{held=true;return null;}finally{working=false;}
   },capture(proof:OriginalWindShiftOrderNativeDrain,fn:(r:OriginalWindShiftOrderRoot)=>boolean){
-    const world=worldBound;
+    const world=worldBound,room=roomBound;
     const drained=()=>ownsOriginalWindShiftOrderNativeDrain(proof,file);
-    if(!exactlyIdle()||!world||!mounted||!admitted||!current('idle')||!drained())return false;
+    if(!exactlyIdle()||!world||!room||!mounted||!admitted||!current('idle')||!drained())return false;
     const before=h;
     working=true;
     try{
       const after=native.run('capture',()=>{
         const sections=root('capture','active',before,r=>{
-          if(fn(r)!==true||!drained()||!readActor(raw,id,world.frame,world)||
-             !captureOriginalWindShiftOrderIncumbents(raw,scope,world,()=>drained()&&r.current())||
-             !captureOriginalWindShiftOrderTerrain(raw,db,world,r.nowMs))return fail();
+          const current=readOriginalWindShiftOrderActorRoot(r,'capture',room,world,raw,'active');
+          if(!current||fn(r)!==true||!drained()||!readActor(raw,id,world.frame,world)||
+             !captureOriginalWindShiftOrderIncumbents(raw,scope,world,()=>drained()&&current.current())||
+             !current.current()||!captureOriginalWindShiftOrderTerrain(raw,db,world,current.nowMs))return fail();
           return cutOf(raw,id,scope,world.frame,world)??fail();
         });
         const data=Object.freeze({state:'terminal' as const,boot,frame:world.frame,tick:world.frame,sections});

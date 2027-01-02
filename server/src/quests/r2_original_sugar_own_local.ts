@@ -85,7 +85,7 @@ function detail(x:unknown):SugarOwnDetail|null{
   }
   if(exact(x,['kind','route','lot','slot','travel','duty'])&&x.kind==='custody'&&sugarRoute(x.route)&&sugarUuid(x.lot)&&
      (x.slot===x.route||x.slot==='receiving')&&typeof x.travel==='boolean'&&(x.duty===null||sugarHash(x.duty)))
-    return Object.freeze({kind:'custody',route:x.route,lot:x.lot,slot:x.slot,travel:x.travel,duty:x.duty});
+    return Object.freeze({kind:'custody',route:x.route,lot:x.lot,slot:x.slot==='receiving'?'receiving':x.route,travel:x.travel,duty:x.duty});
   if(exact(x,['kind','lot'])&&x.kind==='exposure'&&sugarUuid(x.lot))return Object.freeze({kind:'exposure',lot:x.lot});
   return null;
 }

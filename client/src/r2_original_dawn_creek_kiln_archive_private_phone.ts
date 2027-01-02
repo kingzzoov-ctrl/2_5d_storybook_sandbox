@@ -125,7 +125,7 @@ function install(root:HTMLElement,socketPath:string){
     if(!send({type:DCKA_GAME_IN,kind:'move',seq:next,direction}))return;
     pending=Object.freeze({seq:next,command:null,act:false});seq=next;
     // Leave the pressed move controls mounted during its real native pulse.
-    check.disabled=true;for(const b of actions.querySelectorAll('button'))b.disabled=true;
+    check.disabled=true;for(const b of Array.from(actions.querySelectorAll('button')))b.disabled=true;
   }
   const dirs=[['north','北 ↑'],['west','西 ←'],['wait','等候'],['east','东 →'],['south','南 ↓']] as const;
   for(const [dir,caption] of dirs){

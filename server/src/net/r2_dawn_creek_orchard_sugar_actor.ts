@@ -97,7 +97,7 @@ function readBody(root:DawnCreekOrchardSugarRoot,v:RoomScope,room:RoomRuntime,wo
      row.weaponId!==0||row.heldItemId!==0||row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||
      !hp||hp.downed!==false||!whole(hp.hp)||hp.hp===0||!whole(hp.maxHp)||hp.hp>hp.maxHp||
      all.length!==1||one?.userId!==owner||one.level!==1||one.exp!==0||one.x!==body.x||one.y!==body.y||one.z!==0||
-     one.hp!==hp.hp||one.maxHp!==hp.maxHp||one.talent?.length!==0||one.equipment?.length!==0||
+     one.hp!==hp.hp||row.maxHp!==hp.maxHp||one.talent?.length!==0||one.equipment?.length!==0||
      (one.heldItemId??0)!==0||(world.weaponOf(owner)??0)!==0||!bag||!exactBag(bag,v.playerBag)||
      Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||
      !canDawnCreekOrchardSugarMove(root,v.raw,world,body.x,body.y))return null;
@@ -299,7 +299,8 @@ export function prepareDawnCreekOrchardSugarActor(file:DawnCreekOrchardSugarFile
       const q=next.command;
       if((q.action!=='native-beaver-pick'&&q.action!=='native-beaver-deposit'&&q.action!=='native-beaver-home')||
         q.attemptEpoch!==l.epoch)return false;
-      const done=scoped(l,'ecology',allowed,p=>file.runInternalWork({op:q.action,ref:q.ref,attemptEpoch:q.attemptEpoch},p));
+      const op=q.action;
+      const done=scoped(l,'ecology',allowed,p=>file.runInternalWork({op,ref:q.ref,attemptEpoch:q.attemptEpoch},p));
       if(done?.status!=='native-committed')return false;
     }
     return false;
@@ -453,7 +454,7 @@ export function prepareDawnCreekOrchardSugarActor(file:DawnCreekOrchardSugarFile
         const stable=()=>current()&&before.current()&&target.current()&&originBody.current();
         const landing:TrustedVisitLanding=Object.freeze({
           actorId:before.ownerId,profileRoom:before.room.id,x:witness.target.x,y:witness.target.y,
-          check(kind){
+          check(kind:Parameters<TrustedVisitLanding['check']>[0]){
             if(!stable())return false;
             if(kind==='empty')return witness.current();
             const p=target.world.physics.bodies.get(before.ownerId);
