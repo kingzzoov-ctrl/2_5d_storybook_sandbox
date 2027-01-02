@@ -34,9 +34,9 @@ import { MOB_BY_ID, MOB_LIST, mobsByBiome } from '../../../shared/constants/mobs
 import type { MobDef } from '../../../shared/types/entities.ts';
 import { MobBehavior } from '../../../shared/types/entities.ts';
 import { TOWN_RADIUS } from '../../../shared/world/overworld.ts';
-import { isOriginalOwn711SelectedRaw } from '../db/driver.sqlite.ts';
-import { isActualOriginalOwn711MountedRoomPrototype, originalOrdinaryPlayWriterWorld } from '../net/original_ordinary_play_writer_mount.ts';
-import type { WorldSim } from '../sim/world_sim.ts';
+// END-08:本模块不回引 db / net / sim。
+// 已选档城镇端口的身份核验由世界侧以闭包传入,
+// 见下面的 `bindOriginalOwn711TownSafePort`。
 
 /* ─────────────── 光照抑制常数的出处 ─────────────── */
 
@@ -266,22 +266,22 @@ export function isInsideSafeRadius(
 /** The already-authored selected ordinary town must retain its original
  * minimum. An actual private World port is required; no global provider or
  * caller-chosen radius is installed. */
-const originalOwn711TownPorts=new WeakMap<SpawnWorld,WorldSim>();
-function ownsOriginalOwn711TownPort(port:SpawnWorld,world:WorldSim):boolean{
-  try{
-    const root=originalOrdinaryPlayWriterWorld(world);
-    if(!root||root.world!==world||!isOriginalOwn711SelectedRaw(root.raw)||
-       !isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw))return false;
-    const proto=Object.getPrototypeOf(world) as WorldSim,fn=proto.isActualOriginalOwn711SpawnWorldPort;
-    return typeof fn==='function'&&world.isActualOriginalOwn711SpawnWorldPort===fn&&
-      fn.call(world,port)===true&&originalOrdinaryPlayWriterWorld(world)===root&&
-      isActualOriginalOwn711MountedRoomPrototype(root.room,world,root.raw)&&world.isActualOriginalOwn711SpawnWorldPort===fn;
-  }catch{return false;}
-}
-export function bindOriginalOwn711TownSafePort(port:SpawnWorld,world:WorldSim):boolean{
+const originalOwn711TownPorts=new WeakMap<SpawnWorld,OriginalOwn711TownProof>();
+/* The proof that a port is the mounted World's own port lives with that World
+ * (`sim/world_sim.ts`, `originalOwn711TownProofOf`): this leaf module must not
+ * reach back into sim, net or db (END-08 / WS-FND-244).
+ *
+ * One closure per World, compared by identity, so a second World cannot take
+ * over a port that is already bound.
+ *
+ * A proof can only widen protection here: a bound port keeps at least the
+ * original radius, and a proof that later fails treats every point as inside
+ * town. */
+export type OriginalOwn711TownProof=(port:SpawnWorld)=>boolean;
+export function bindOriginalOwn711TownSafePort(port:SpawnWorld,proof:OriginalOwn711TownProof):boolean{
   const prior=originalOwn711TownPorts.get(port);
-  if((prior!==undefined&&prior!==world)||!ownsOriginalOwn711TownPort(port,world))return false;
-  originalOwn711TownPorts.set(port,world);
+  if((prior!==undefined&&prior!==proof)||!proof(port))return false;
+  originalOwn711TownPorts.set(port,proof);
   return true;
 }
 /** 城镇安全区判定(世界查询版)。半径走 `townSafeRadiusFor`(见文件头「可注入」一节)。 */
@@ -290,9 +290,9 @@ export function inSafeZone(world: SpawnWorld, x: number, y: number): boolean {
   /* 世界给了房间号 ⇒ 按该房间的配置取半径;没给 ⇒ 默认 24(与历史行为逐字节一致)。 */
   const roomId = world.roomId?.();
   const radius = roomId === undefined ? TOWN_SAFE_RADIUS : townSafeRadiusFor(roomId);
-  const original=originalOwn711TownPorts.get(world);
-  if(original!==undefined&&!ownsOriginalOwn711TownPort(world,original))return true;
-  return isInsideSafeRadius(x,y,t.x,t.y,original===undefined?radius:Math.max(TOWN_RADIUS,radius));
+  const proof=originalOwn711TownPorts.get(world);
+  if(proof!==undefined&&!proof(world))return true;
+  return isInsideSafeRadius(x,y,t.x,t.y,proof===undefined?radius:Math.max(TOWN_RADIUS,radius));
 }
 
 /**
