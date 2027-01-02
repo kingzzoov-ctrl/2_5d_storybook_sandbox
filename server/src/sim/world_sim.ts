@@ -12453,7 +12453,17 @@ private originalOwn711MountedMode(root:Own711Mount,phase:Own711Phase):Own711Mode
    * existing World; only the new native File can use this retained closure. */
   static createDawnCreekOrchardSugarOrchardWorld(roomId: string) {
     if (!/^r2:dcos:orchard:[A-Za-z0-9][A-Za-z0-9._-]{0,87}$/.test(roomId)) throw Error('Invalid private supply Orchard native room');
-    const inside = (x: number, y: number) => x >= 0 && x < 48 && y >= 0 && y < 30;
+    return WorldSim.#createSelectedSupplyOrchardWorld(roomId);
+  }
+
+  /** Independent new selected nine-region Orchard; the old DCOS selector
+   * retains its exact original regex and physical constructor. */
+  static createNineRegionOrchardWorld(roomId:string) {
+    if(!/^r2:nine:orchard:[A-Za-z0-9][A-Za-z0-9._-]{0,87}$/.test(roomId))throw Error('Invalid nine-region Orchard native room');
+    return WorldSim.#createSelectedSupplyOrchardWorld(roomId);
+  }
+  static #createSelectedSupplyOrchardWorld(roomId:string) {
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < 48 && y < 30;
     const world = new WorldSim({
       sizeCells: 48, roomId, seed: 743, collision: true, mobs: false, wiring: false,
       camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
