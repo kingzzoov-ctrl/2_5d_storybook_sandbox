@@ -117,7 +117,7 @@ function readBody(root:DawnCreekOrchardRoot,v:RoomScope,room:RoomRuntime,world:W
      row.weaponId!==0||row.heldItemId!==0||row.carryingEntityId!==''||row.aiWeaponRecipeHash!==''||
      !hp||hp.downed!==false||!whole(hp.hp)||hp.hp===0||!whole(hp.maxHp)||hp.hp>hp.maxHp||
      all.length!==1||one?.userId!==owner||one.level!==1||one.exp!==0||one.x!==body.x||one.y!==body.y||one.z!==0||
-     one.hp!==hp.hp||one.maxHp!==hp.maxHp||one.talent?.length!==0||one.equipment?.length!==0||
+     one.hp!==hp.hp||row.maxHp!==hp.maxHp||one.talent?.length!==0||one.equipment?.length!==0||
      (one.heldItemId??0)!==0||(world.weaponOf(owner)??0)!==0||!bag||bag.total!==0||bag.counts.size!==0||
      Object.keys(bag.quests??{}).length!==0||(bag.mainline??0)!==0||(bag.witness?.length??0)!==0||
      !canDawnCreekOrchardMove(root,v.raw,world,body.x,body.y))return null;
@@ -169,7 +169,7 @@ type LiveLink={opening:Opening;peer:OwnedDirectPlayPeer|null;handle:DawnCreekOrc
 const genuineActors=new WeakMap<object,Readonly<{selected:Selected;drained(proof:OwnedDirectPlayDrain):boolean}>>();
 export function ownsDawnCreekOrchardActorTransport(selected:Selected,actor:object,proof:OwnedDirectPlayDrain):boolean{
   const v=genuineActors.get(actor);
-  return v?.selected===selected&&v.drained(proof);
+  return !!v&&v.selected===selected&&v.drained(proof);
 }
 
 type ActorOperation='pin'|'move'|'cross'|'lookup'|'chapter'|'chapter-read'|'ecology';
@@ -179,7 +179,7 @@ const nativeTurnProofs=new WeakMap<()=>boolean,
  * seatRef, so an old in-visit beaver loan cannot become current on reconnect. */
 export function readDawnCreekOrchardActorTurn(verify:()=>boolean,file:Selected['file'],op:ActorOperation){
   const v=nativeTurnProofs.get(verify);
-  return v?.file===file&&v.op===op&&v.current()?Object.freeze({seatRef:v.seatRef,current:v.current}):null;
+  return !!v&&v.file===file&&v.op===op&&v.current()?Object.freeze({seatRef:v.seatRef,current:v.current}):null;
 }
 /** A File callback must carry a genuine exact C/S/H witness issued by
  * this actual transport instance. Structural () => true is not authority. */
@@ -190,13 +190,15 @@ export function ownsDawnCreekOrchardActorTurn(verify:()=>boolean,file:Selected['
 export function prepareDawnCreekOrchardActor(selected:Selected,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,
     route:Readonly<{origin:string;path:string}>){
-  const journey=selected.creekOrchard;
-  if(!journey||readOriginalDawnCreekOrchardFile(selected.file)!==journey||
+  const routeAccess=selected.creekOrchard;
+  if(!routeAccess||readOriginalDawnCreekOrchardFile(selected.file)!==routeAccess||
      !isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(controller,accounts))
     throw Error('Actual selected Dawn Creek Orchard file required');
-  const journeyOwner=journey.owner,initial=readOriginalDawnCreekOrchardOwner(journeyOwner);
-  if(!initial||!initial.uses(accounts,controller)||initial.origin!==route.origin)
+  const journey=routeAccess;
+  const journeyOwner=journey.owner,observedOwner=readOriginalDawnCreekOrchardOwner(journeyOwner);
+  if(!observedOwner||!observedOwner.uses(accounts,controller)||observedOwner.origin!==route.origin)
     throw Error('Actual existing owner custody required');
+  const initial=observedOwner;
   const transport=chooseOwnedDirectPlayTransport(route,accounts,controller),raw=selected.raw;
   const physicallyRetiredOrigins=new WeakSet<OwnedDirectPlayPeer>();
   let link:LiveLink|null=null,held=false,heldAttempt:DawnCreekOrchardCrossingAction|null=null,
@@ -449,7 +451,7 @@ export function prepareDawnCreekOrchardActor(selected:Selected,
         const stable=()=>current()&&before.current()&&target.current()&&originBody.current();
         const landing:TrustedVisitLanding=Object.freeze({
           actorId:before.ownerId,profileRoom:before.room.id,x:witness.target.x,y:witness.target.y,
-          check(kind){
+          check(kind:Parameters<TrustedVisitLanding['check']>[0]){
             if(!stable())return false;
             if(kind==='empty')return witness.current();
             const p=target.world.physics.bodies.get(before.ownerId);

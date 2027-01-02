@@ -276,7 +276,7 @@ export async function selectSugarOwnLocalFile(mark:SugarOwnLocalOperatorConstruc
         const empty=savePlayerLedgers(db,new Map([[scope.ownerId,{counts:new Map<number,number>(),total:0}]]),now);
         if(empty.saved!==1||empty.rows!==1||empty.skipped||empty.dropped||observePlayerLedger(db,scope.ownerId).kind!=='canonical-empty'||
           !migrateRoomSystems(db,now).applied||!migrateWorldPersistence(db,now).applied||!migrateRoomRuntime(db,now).applied)return fail();
-        for(const [,ddl] of selectedDdl)raw.exec(ddl.replace('CREATE TABLE ','CREATE TABLE main.'));
+        for(const [,ddl] of selectedDdl())raw.exec(ddl.replace('CREATE TABLE ','CREATE TABLE main.'));
         if(raw.run('INSERT INTO main.'+REGIONAL+' VALUES(1,?)',[source.edition]).changes!==1||
           raw.run('INSERT INTO main.'+MARKER+' VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)',
             [source.edition,installation,scope.ownerId,scope.roomId,scope.worldSaveId,scope.saveEpoch,source.bindingDigest,
@@ -388,8 +388,9 @@ export async function selectSugarOwnLocalFile(mark:SugarOwnLocalOperatorConstruc
     if(!a||!j||j.raw!==EMPTY||!ready||working||!current('idle')||world.frame!==0||world.playerCount!==0||room.members.size!==0)return false;
     working=true;
     try{
+      const admitted=()=>world.playerCount===1&&room.members.size===1;
       native.run('admit',()=>within('admit','active',j,a,r=>{if(!work(r)||world.playerCount!==1)return fail();}));
-      return current('idle')&&a.current()&&world.playerCount===1&&room.members.size===1;
+      return current('idle')&&a.current()&&admitted();
     }catch{hold();return false;}finally{working=false;}
   }
   function captureAfterDrain(drain:unknown,proof:()=>boolean):SugarOwnLocalTerminalReceipt|null{

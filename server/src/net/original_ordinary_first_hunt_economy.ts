@@ -200,13 +200,13 @@ export function stageGrowthEcon(ctx:GrowthNativeContext,op:GrowthEconInput):Grow
     if(!next||!tracks(next,after.counts)||!leg.current('active','after')||
       !checkDoses(next,ctx.frame,leg.readDoses('active'))||!sameBag(bag(ctx,'active'),before)||
       !room.current('active','before'))return fail();
-    const nextWord=writeHead(ctx,prior,next);
+    const verifiedNext=next,nextWord=writeHead(ctx,prior,verifiedNext);
     if(ctx.raw.run('UPDATE main.users SET inventory_json=?,hp=?,updated_at=? WHERE id=? AND inventory_json=? AND hp=? AND max_hp=? AND updated_at=?',
       [after.json,savedHp,ctx.nowMs,ctx.ownerId,before.json,before.hp,before.maxHp,before.at]).changes!==1)return fail();
     const committed=Object.freeze({json:after.json,counts:after.counts,total:after.total,at:ctx.nowMs,hp:savedHp,maxHp:before.maxHp});
     let published=false,enteredPublish=false;
     const verify=(phase:Phase)=>head(ctx,phase)?.raw===nextWord&&sameBag(bag(ctx,phase),committed)&&
-      (!ground||ground.after(phase))&&leg.current(phase,'after')&&checkDoses(next,ctx.frame,leg.readDoses(phase))&&
+      (!ground||ground.after(phase))&&leg.current(phase,'after')&&checkDoses(verifiedNext,ctx.frame,leg.readDoses(phase))&&
       room.current(phase,published?'after':'before')&&nativeSame(ctx,phase);
     if(!verify('active'))return fail();
     const publish=()=>{

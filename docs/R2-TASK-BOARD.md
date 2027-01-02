@@ -36,6 +36,21 @@
 
 ## 当前六路认领
 
+2027-01-03 02:17–02:18（UTC+8） 用户批准九区同档统一主线源码并正常 PR 合 main；六路 Dot 原生 GPT-6.2 Sol / XHigh 已承接，基线 `708ad42c`。进行中仅新选版源码，未合、未运行。**所有旧版及他组 19 END 认领保留**，普通入口 0/9，不勾正式验收。
+
+| 原卡 | 执行中 | 独占子项 |
+| --- | --- | --- |
+| WLD-01/03/04/05/06、INT-01 | `nine_world_x_0103` | 新统一版九地真实门脚/陆桥及原船；跨区独立图、占位和退路，不改旧封门 |
+| QUE-03/04/06、ECO-01/02/04/06 | `nine_supply_x_0103` | 晨曦溪湾与河原糖汐真实原批链，独占新业务叶 |
+| WLD-05、QUE-05/06 | `nine_wind_x_0103` | 绯樱→云缆两站真工作信同件去返，独占新业务叶 |
+| WLD-05、QUE-05/06 | `nine_night_x_0103` | 夜窑→潮盐→回页真实地方工、前庭早询、终局原证边界，独占新业务叶 |
+| INT-01/02/03 | `nine_file_x_0103` | 新统一物理档、单写者/真实身体/严格单调访次，独占新契约及 File/actor 叶 |
+| INT-04/05 | `nine_entry_x_0103` | 独立本人显选入口、可信控制/手机动作，独占新入口叶 |
+
+共同约束：访次与剧情检查点、入门接缝及保管原据分开；复用旧源码不借旧档原号，允许分支换序、早回页前庭调查不结案，不能以原锁死访次或仅区名代替。历史同事件证据不足保留 HOLD，不新增伪原令。仅根串行 normal PR，先复审真实源码；不跑测试、不制作美术、不公开/部署、不借 Work/Codex。
+
+### 上一批交件留档
+
 2027-01-01 20:39 批准；20:40–20:41（UTC+8）六路实际承接，初基线 `22983d3b`，Dot 原生 GPT-6.2 Sol / XHigh。本批两个源码包经独立源码复审已合、待验；下表六路均已释放本批认领，不表示其他组空闲。
 
 | 原卡 | 本批交件状态 | 独占子项 |
@@ -83,14 +98,14 @@
 | END-09 | 要裁决的缺口：G22 G33 G36 G45 G50 G62 G63 G65 G66 G68 G69 G71–G74 G76 G77 | 已裁决（拆为 END-12～15） | — | — | — | 01-01 11:32 |
 | END-10 | 真机帧率与触屏、真人多人体验 | 阻塞：这里没有真机和真人玩家 | — | — | — | 12-30 09:22 |
 | END-11 | WS-FND-521 在主干上红（5/11）：`c45a67cf` 给居民面板加了 `setAttribute`，判据的假 DOM 没有这个方法 | 修订静审通过 · 待验 | root-29 / 06f57732、Codex / fix/end04-11-review（基线 `22983d3b`，依 `c7d0d8e3` 交还，bench_review 核原 11 项，补 521 的属性存储与隔离） | tests/WS-FND-521-npc-panel-shell.test.ts（只补假 DOM，断言不动） | 521 回到 11/11；改坏面板实现仍会变红。bench_review 独审 `32d2cfa5` 通过，见[手记属性](END-EXECUTION.md#end-11)，本轮未运行 | 01-02 03:46 |
-| END-12 | G73：炼金拿不到合格结果时明确失败 | 待审（未合入） | root-29 / close/end12-20270101 `9140c036` | server/src/alchemy/assembly.ts、cache.ts、forge_jobs.ts；草案点名及受影响的套件；client/src/ui/alchemy_panel.ts（只加失败提示）；server/src/alchemy/http_llm.ts、server/src/index.ts（只改过时说法与启动提示） | 降级结局不入库、不发货、不扣料，各有改坏会红的判据。实现和判据已写完；换基前 248、249、252、253 通过、改坏实现会变红；换到 5740b70b 时主干加载不了没跑成，b300ff10 之后未重跑（待验）；待独立只读复审 | 01-02 00:00 |
+| END-12 | G73：炼金拿不到合格结果时明确失败 | 修订静审通过 · 待验 | root-29 / close/end12-20270101 `9140c036`、Codex / review/end12-alchemy-1370 | server/src/alchemy/{assembly,forge_jobs,http_llm}.ts、server/src/index.ts、client/src/ui/alchemy_panel.ts、248/249/252/253 | [生产炼金失败处理](WS-06-alchemy.md#生产炼金失败处理)。原作者报告换基前四套通过，换基后未验。bench_review 指出日志写入上游信息，复审 `1ca76c31` 通过。未运行测试，旧缓存与直接构造的模拟单列 | 01-03 02:20 |
 | END-13 | G45：测试框架不等异步回调 | 静审通过 · 待验 | Codex / fix/end13-await-harness | shared/testing/harness.ts、196、460、CR-35 及文档 | [异步汇总](END-EXECUTION.md#end-13)。cross_review、session_review 复核 `41d05a50` 通过，解决父子项顺序与拒绝误判。WS-06 自行串行。本轮未运行测试 | 01-01 20:42 |
 | END-14 | G66 注释订正；G65 补判据（代码已由 a7a99009 修） | 静审通过 · 待验 | root-29 / close/small-20270101 `dc99b72a`，Codex / review/end14-pagination | client/src/ui/rush_readiness.ts 注释、646、906 | [翻页后的物品与提示](WS-12-client-net-wiring.md#翻页后的物品与提示)。原作者报告 151 12/12、646 9/9、906 10/10，三种变异均红。bench_review 复核补第 11 项后的 `c3da712e` 通过，本轮未运行。原报告 143、175 在 e642013e 亦红 | 01-01 15:00 |
 | END-15 | G36：实测重连后主线步数是否还回退 | 待认领 | — | 不改仓库 | 断线重连前后的主线行截图和步数 | 01-01 11:32 |
 | END-16 | 主干起不了服：3 个文件解析失败 | 已合入 · 原修复静审通过 | root-29 / b300ff10 | server/src/bosses/original_ordinary_meadow_bobo_ground.ts、server/src/combat/original_ordinary_growth_ground.ts、server/src/sim/r2_dawn_creek_kiln_archive_native.ts；加载检查撞到的其它加载错误、server/src/net/room.ts（只改一处导入路径） | 开服模块和 play.ts 的直接引用能导入；未开服、未跑套件、原作者交件时未独审；同一代码 tsc 仍有 305 个错误，不在本项内。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-16)，本轮未运行 | 01-02 03:47 |
-| END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。余项已由 Codex 在 `fix/integration-1364-native` 接手，见[总装记录](R2-STEPS-HOST.md#r2-int-02)。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
-| END-18 | 河原首王回滚调用了不存在的 phaseSafeBoboRollback | 待审 | root-29 / close/bobo-rollback-20270102 `5d27a940`（未合入） | server/src/sim/world_sim.ts（只改这一行守卫） | 类型错误 225→224，该名字的报错消失；world_sim.ts、index.ts 能导入。回滚行为未测；待独立只读复审 | 01-02 04:09 |
-| END-19 | 校验读了不存在的字段，走到即失败（maxHp、dropped、风廊收尾、夜班干地判断） | 待审 | root-29 / close/deadcheck-20270102 `19b5905b`（未合入） | server/src/net 下六个读快照 maxHp 的角色模块与 r2_dawn_creek_kiln_archive_night_work.ts、server/src/db/r2_original_wind_shift_order_private_file.ts、server/src/sim/world_sim.ts（只改房间保存校验一行） | 类型错误 225→215，入口与改动文件能导入；套件与实地走查未做 | 01-02 04:36 |
+| END-17 | 主干类型错误 305 个，超过门槛 257 | 已合入 · 原修复静审通过 | root-29 / close/tsc-20270102 | server/src/db/r2_original_dawn_two_waterlines_private_file.ts、server/src/net/r2_original_wind_shift_order_private_actor.ts（其余认领文件已释放） | tsc 305 → 225（门槛 257）；开服模块可导入；套件与运行待验。Codex 续修见[主线选档与保存读口](WS-07-net-persist.md#主线选档与保存读口)，六个入口和同档读回经 cold_review、session_review、cross_review 分段复审，见 `e67d56ed` 与 `4cd2fc66`。叠加 #1371 与炼金候选 `1ca76c31` 的合并树 `npm run typecheck` 退出 0，运行待验。visit_review 已核 `ddb7d1f2`，见[步骤](END-EXECUTION.md#end-17)，本轮未运行 | 01-02 03:47 |
+| END-18 | 河原首王回滚调用了不存在的 phaseSafeBoboRollback | 修订静审通过 · 待验 | root-29 / 5d27a940，Codex / fix/integration-1364-native | world_sim.ts 的首王回滚守卫 | [原工作对象与事务](END-EXECUTION.md#end-18)。保留候选出处，采用 `4cd2fc66` 同时核上下文与原声明。cross_review 复核，未运行 | 01-03 02:19 |
+| END-19 | 校验读了不存在的字段，走到即失败（maxHp、dropped、风廊收尾、夜班干地判断） | 修订静审通过 · 待验 | root-29 / 19b5905b，Codex / fix/integration-1364-native | 六个角色入口、风廊封存、房间运行段数、夜窑干地 | [六入口及终存读口](END-EXECUTION.md#end-19)。对照原候选，采用 `e67d56ed` 与 `4cd2fc66`，保留生命上限与写入段数交叉核对。cold_review、session_review、cross_review 分段复核，未运行 | 01-03 02:19 |
 
 ### 裁决记录（01-01）
 

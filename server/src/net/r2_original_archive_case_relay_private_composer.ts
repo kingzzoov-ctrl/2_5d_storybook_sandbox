@@ -34,18 +34,21 @@ export async function selectArchiveCaseRelayOperatorPrivatePlay(grant:ArchiveCas
   if(!selected)throw Error('Original Archive selected physical file unavailable');
   let service:ReturnType<typeof chooseOriginalArchiveCaseRelayPhoneService>|null=null;
   try{
-    const {file,mode,raw}=selected,f=readOriginalArchiveCaseRelayFile(file);
-    if(!f||!constructing()||f.owner!==owner||f.mode!==mode||f.raw!==raw||
-       f.ownerId!==o.ownerId||f.roomId!==o.roomId||f.worldSaveId!==o.worldSaveId||f.saveEpoch!==o.saveEpoch)
+    const {file,mode,raw}=selected,selectedFile=readOriginalArchiveCaseRelayFile(file);
+    if(!selectedFile||!constructing()||selectedFile.owner!==owner||selectedFile.mode!==mode||selectedFile.raw!==raw||
+       selectedFile.ownerId!==o.ownerId||selectedFile.roomId!==o.roomId||selectedFile.worldSaveId!==o.worldSaveId||selectedFile.saveEpoch!==o.saveEpoch)
       throw Error('Exact Archive file owner and scope did not read back');
-    const world=selected.createWorld();
-    if(!world||!constructing())throw Error('Archive native world construction was not confirmed');
+    const f=selectedFile;
+    const created=selected.createWorld();
+    if(!created||!constructing())throw Error('Archive native world construction was not confirmed');
+    const world=created;
     const clock=Object.freeze({nowMs:()=>Date.now()});
-    const room=selected.attachRoom((db,w)=>new RoomRuntime({
+    const attached=selected.attachRoom((db,w)=>new RoomRuntime({
       roomId:o.roomId,ownerId:o.ownerId,clock,name:'回页发条城·本人案卷',maxPlayers:1,
       host:w,worldSeed:798,spawnOrigin:{x:16.5,y:20.5},
     },db));
-    if(!room||!f.ownsRoom(room,world)||!constructing())throw Error('Actual Archive native Room not selected');
+    if(!attached||!f.ownsRoom(attached,world)||!constructing())throw Error('Actual Archive native Room not selected');
+    const room=attached;
     const actual=()=>auth()&&readOriginalArchiveCaseRelayFile(file)===f&&f.ownsRoom(room,world);
     const transport=chooseOwnedDirectPlayTransport({origin:o.origin,path:phone.pagePath+'/socket'},accounts,controller);
     const actor=prepareArchiveCaseRelayActor(selected,room,world,transport,actual);

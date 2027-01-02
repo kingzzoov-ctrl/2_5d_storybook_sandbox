@@ -258,8 +258,8 @@ type CrossWork=(source:DawnCreekOrchardSugarRoot,target:DawnCreekOrchardSugarRoo
   append:(receipt:DawnCreekOrchardSugarCrossingReceipt)=>boolean,registerSettlement:(settlement:Settlement)=>boolean,
   beginStage:()=>boolean)=>boolean;
 type WorkResult=Readonly<{status:'committed'|'historical';receipt:DcosGameReceipt}>|
-  Readonly<{status:'native-committed'|'not-run'|'unknown'|'absent'}>;
-type State=History&Readonly<{room:RoomRuntime;world:WorldSim;visit:Visit;region:Region;writerGeneration:Visit}>;
+  Readonly<{status:'native-committed'}>|Readonly<{status:'not-run'|'unknown'|'absent'}>;
+type State=History&Native&Readonly<{visit:Visit;region:Region;writerGeneration:Visit}>;
 export type DawnCreekOrchardSugarFileAccess=Scope&Readonly<{
   file:DawnCreekOrchardSugarFile;owner:OriginalDawnCreekOrchardSugarOwner;raw:SqlConnection;db:SqliteDb;
   read():State|null;
@@ -278,9 +278,9 @@ export const readOriginalDawnCreekOrchardSugarFile=(file:DawnCreekOrchardSugarFi
 const no=Object.freeze({status:'not-run'} as const),unknown=Object.freeze({status:'unknown'} as const);
 
 export async function openOriginalDawnCreekOrchardSugarFile(construction:DawnCreekOrchardSugarOperatorConstruction){
-  const selected=readDawnCreekOrchardSugarOperatorConstruction(construction),owner=selected?.owner;
-  if(!owner||!selected)throw Error('Supply-journey operator did not select an actual file');
-  const o=readOriginalDawnCreekOrchardSugarOwner(owner),choice=selected.choice;
+  const selected=readDawnCreekOrchardSugarOperatorConstruction(construction),selectedOwner=selected?.owner;
+  if(!selectedOwner||!selected)throw Error('Supply-journey operator did not select an actual file');
+  const owner=selectedOwner,o=readOriginalDawnCreekOrchardSugarOwner(owner),choice=selected.choice;
   if(!o||!selected.current())throw Error('Supply-journey exact current owner unavailable');
   const prior=choice.mode==='reopen'?choice.previousTerminal:null;
   const s:Scope=Object.freeze({ownerId:o.ownerId,scope:o.scope,bindingDigest:o.bindingDigest,
@@ -827,7 +827,7 @@ export async function openOriginalDawnCreekOrchardSugarFile(construction:DawnCre
       readDcosBusiness(raw,s)?.raw===h.business.raw&&rawFreight(raw,s)===h.freightRaw?result:unknown;
   }
   function capture(proof:DawnCreekOrchardSugarActorDrain):boolean{
-    const a=state(),f=currentFrames(),before=header,drain=()=>readDawnCreekOrchardSugarActorDrain(file,proof);
+    const a=state(),f=currentFrames(),before=header,drain=()=>readDawnCreekOrchardSugarActorDrain(file,proof)!==null;
     if(!a||!f||!before||!rooms||!drain())return false;
     const picked=rooms;
     working=true;
@@ -873,7 +873,7 @@ export async function openOriginalDawnCreekOrchardSugarFile(construction:DawnCre
   }
   function confirmedTerminal(proof:DawnCreekOrchardSugarActorDrain){
     return !working&&!held&&recordedDrain===proof&&!!sealed&&header?.state==='terminal'&&
-      readDawnCreekOrchardSugarActorDrain(file,proof)&&physicalCurrent('idle')&&
+      readDawnCreekOrchardSugarActorDrain(file,proof)!==null&&physicalCurrent('idle')&&
       JSON.stringify(verifiedTerminal(raw,physical,header))===JSON.stringify(sealed);
   }
   const api:DawnCreekOrchardSugarFileAccess=Object.freeze({...s,file,owner,raw,db,read:state,readTurn,runCross,

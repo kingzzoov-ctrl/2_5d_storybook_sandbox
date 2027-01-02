@@ -304,7 +304,7 @@ function readCut(raw:SqlConnection,side:LocalSide,id:string,c?:Chapter):Cut|'emp
   for(let i=0;i<max;i++){
     const cx=i%axis,cy=Math.floor(i/axis),row=rows[i],r=roofs[i],changed=chunks.has(i);
     if(!row||!r||row.chunk_x!==cx||row.chunk_y!==cy||r.chunk_x!==cx||r.chunk_y!==cy||
-       row.version!==(changed?2:1)||!isWhole(row.updated_at)||row.updated_at<born||row.updated_at>state.updated_at||
+       !isWhole(row.version)||row.version!==(changed?2:1)||!isWhole(row.updated_at)||row.updated_at<born||row.updated_at>state.updated_at||
        (!changed&&row.updated_at!==born)||r.updated_at!==born||
        !(row.tiles_blob instanceof Uint8Array)||row.tiles_blob.byteLength!==1024||
        !(r.roofs_blob instanceof Uint8Array)||!equal(r.roofs_blob,ROOFS))return null;

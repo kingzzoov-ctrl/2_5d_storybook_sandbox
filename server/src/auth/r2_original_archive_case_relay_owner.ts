@@ -70,7 +70,7 @@ export function selectOriginalArchiveCaseRelayOwner(value:OriginalArchiveCaseRel
     const grant=accounts.readCharacterCustody(scope,initial.principal);
     if(!grant||grant.scope!==scope||grant.role!=='owner'||grant.entitled!==true||!ownerKey(grant.actorId)||
        !samePrincipal(grant.principal,initial.principal))return null;
-    const bindingDigest=digest(['native-archive-case-relay@1',scope,c.format,c.dawnRoomId,c.creekRoomId,c.orchardRoomId,
+    const bindingDigest=digest(['native-archive-case-relay@1',scope,c.format,c.roomId,c.worldSaveId,c.saveEpoch,
       grant.principal.issuer,grant.principal.audience,grant.principal.subject,grant.binding,grant.actorId]);
     const observeSameSession=(s:LocalAuthSession):LocalAccountObservation|null=>{
       if(s!==session||!isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(controller,accounts))return null;

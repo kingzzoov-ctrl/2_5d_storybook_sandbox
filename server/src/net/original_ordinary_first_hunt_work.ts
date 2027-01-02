@@ -23,7 +23,7 @@ function combatSchema(raw:Parameters<GrowthWork['catalog']>[0]){
   });
 }
 const catalog=(raw:Parameters<GrowthWork['catalog']>[0])=>combatSchema(raw)&&growthEconCatalog(raw);
-export const originalFirstHuntWork:GrowthWork=Object.freeze({
+export const originalFirstHuntWork:GrowthWork=Object.freeze<GrowthWork>({
   catalog,
   install(ctx){
     if(!ctx.current('active')||ctx.mode!=='install')return false;

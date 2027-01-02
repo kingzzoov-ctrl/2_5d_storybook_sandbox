@@ -324,7 +324,7 @@ export function chooseOriginalWindShiftOrderPhoneService(preparation:PreparedOri
           one(req,'sec-fetch-dest')==='script'&&(req.headersDistinct.origin===undefined||one(req,'origin')===origin.origin);
         else{
           const s=controller.localPageSession(req,c,pagePath);
-          allowed=s!==null&&owner.observeSameSession(s)!==null;
+          allowed=s!==null&&o.observeSameSession(s)!==null;
         }
         allowed=allowed&&req.socket===c&&!c.destroyed&&ready();
       }

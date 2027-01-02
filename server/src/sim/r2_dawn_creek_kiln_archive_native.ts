@@ -149,7 +149,7 @@ function currentPhysical(v:ReadRoot,side:Side,raw:SqlConnection){
   const h=installed.get(m.world);
   return h?.side===side&&h.epoch===m.terrainEpochRef&&h.roomId===m.room.id?pinPhysical(m.world,side):null;
 }
-function expectedBase(side:Side,i:number,base:BaseFluid){
+function expectedBase(side:Side,i:number,base:number){
   return side==='archive'||side==='kiln'||side==='dawn'&&i!==aSource&&i!==bSource?BaseFluid.VOID:base;
 }
 function tileAt(p:Physical,x:number,y:number,route:CreekBayRoute|null,stage:NightOwnRackShiftStage='stock',wholeSquare=false){
@@ -371,7 +371,7 @@ export function resumeDawnCreekKilnArchiveTerrain(root:DawnCreekKilnArchiveRoot,
 
 type WaterValues=Readonly<{fluidDigest:string;terrainRevision:1;split:number;homes:number;nursery:number;nestProtected:true}>;
 type WaterPlan=Readonly<{values:WaterValues}>;
-type WaterPlanData=Readonly<{raw:SqlConnection;world:WorldSim;room:RoomRuntime;ownerId:string;epoch:Epoch;frame:number;
+type WaterPlanData=Readonly<{raw:SqlConnection;world:WorldSim;room:RoomRuntime;ownerId:string;epoch:ReadRoom['terrainEpochRef'];frame:number;
   route:CreekBayRoute;before:Cut;bytes:Uint8Array;amounts:Readonly<Int32Array>;values:WaterValues}>;
 const plans=new WeakMap<WaterPlan,WaterPlanData>();
 const staged=new WeakSet<WaterPlan>();
@@ -600,7 +600,7 @@ function seam(p:Physical,id:keyof typeof DCKA_ORIGINAL_SEAMS,route:CreekBayRoute
     const t=tileAt(p,x,y,route,stage);return t?.word===stone&&t.amount===0&&p.physics.isSolidCell(x,y);
   }))return false;
   if('marker' in s){
-    const t=tileAt(p,...s.marker[0],route,stage);if(!t||t.tile.obj!==s.marker[1]||t.amount!==0)return false;
+    const t=tileAt(p,s.marker[0][0],s.marker[0][1],route,stage);if(!t||t.tile.obj!==s.marker[1]||t.amount!==0)return false;
   }
   return true;
 }

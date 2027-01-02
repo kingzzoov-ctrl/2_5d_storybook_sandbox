@@ -23,6 +23,8 @@
 | [END-15](#end-15) | 同一账号断线重连前后的主线步数实测记录 |
 | [END-16](#end-16) | Node 原生加载的语法、导出和直接引用链 |
 | [END-17](#end-17) | 主线类型诊断、真实数据来源及跨模块复查 |
+| [END-18](#end-18) | 首王备料失败时恢复原格、流体和再生队列 |
+| [END-19](#end-19) | 本人生命上限、运行时保存、风廊终存和夜窑干地校验 |
 
 ## END-01
 
@@ -176,6 +178,8 @@
 
 ## END-12
 
+先读[生产炼金失败处理](WS-06-alchemy.md#生产炼金失败处理)。保留 [9140c036](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9140c036) 原实现的成功对照，另查相同单号重试及 HTTP 200 非法候选对日志和玩家回执的影响。
+
 1. 从[炼金装配](../server/src/alchemy/assembly.ts)沿[任务执行](../server/src/alchemy/forge_jobs.ts)、[缓存](../server/src/alchemy/cache.ts)追到[玩家提示](../client/src/ui/alchemy_panel.ts)。对照[降级设计草案](CR-DRAFT-DEGRADE-NO-PERSIST.md)和[当前裁决](R2-TASK-BOARD.md#裁决记录01-01)，先标出合格、无模型、超时、候选均被拒及旧缓存命中各自的扣料点和发货点。
 2. 仅合格结果沿原结算路径入库、扣料和发货。拿不到合格结果时返回明确失败并提示稍后重试。逐路核查占用和预约释放，同一请求重复抵达不能重复扣退。未配模型时保持明确失败，保留合法缓存和固定配方现有语义。遇到无法确认来源的旧数据单列，不能擅自清库。
 3. 集中验收用相同原料分别制造成功、失败、重复、断线重连和冷启动重读。对照原料、成品、缓存、配方库、失败提示与请求回执。故意让失败结果写缓存、发货或扣料时应分别有判据拦住。交逐条前后数值、套件输出和未处理的历史数据范围。
@@ -215,3 +219,15 @@
 1. 固定待审 SHA、Node 和 TypeScript 版本，按[类型检查脚本](../scripts/typecheck.ts)运行 `npm run typecheck`，保存全部诊断、退出码和错误代码分组。出现解析错误先回 [END-16](#end-16)，消除后重查全部文件。记录原提交报告的 305→225 与本次实际读数，不将不同 SHA 的数字相减。
 2. 核对 [83495375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/83495375) 的两处修复。晨曦 [lookupRequest](../server/src/db/r2_original_dawn_two_waterlines_private_file.ts) 只返回已提交回执或空值。风廊[角色](../server/src/net/r2_original_wind_shift_order_private_actor.ts)在世界判空后捕获同一个实例，后续闭包仍核对原房、原身体和当前连接。其余问题按模块认领，先修错误读口，再修类型推断。
 3. 从实际写入者追踪字段、单位和版本。核对未初始化、过期、重复、失败及冷续分支，遇到错误值不得确认成功。保留严格设置、[类型基线](../scripts/typecheck-baseline.json)及原断言。提交前比较最终树与主干，交文件清单、未消除错误、独立复审人和集中验收场景。按现行基线判定，历史门槛不作为新上限。
+
+## END-18
+
+1. 从[首王事务](../server/src/net/original_ordinary_meadow_bobo_store.ts)追到[备料现场](../server/src/sim/world_sim.ts)，记录原物格、版本、脏位、屋顶、流体、观察表、再生队列和持久化页。对照 [5d27a940](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/5d27a940) 与 `4cd2fc66`。后者由[原世界声明](../server/src/net/original_ordinary_bobo_economy_permit.ts)同时核对空闲事务上下文和本次工作对象。
+2. 集中验收在隔离副本中让原格变更后、事务提交前失败。先证明原回执缺失、原记录未变且事务已退出，再逆序撤销。逐项比较第一步的现场与实际库存。成功时只返回未执行，原材料可按原流程重试。
+3. 另查已经提交、回执结果未知、换世界、换工作对象、落盘前像不同、现场后像不同和已发布。任一证据不符都不得覆盖现状。记录失败位置、返回状态、前后格值与队列差异，严禁在不明结果上二次补偿。
+
+## END-19
+
+1. 逐一核 [WEST](../server/src/net/r2_dawn_west_roundtrip_actor.ts)、[河原](../server/src/net/r2_dawn_creek_orchard_actor.ts)、[四区](../server/src/net/r2_dawn_creek_kiln_archive_actor.ts)、[五房](../server/src/net/r2_dawn_creek_orchard_sugar_actor.ts)、[糖汐](../server/src/net/r2_original_sugar_own_local_private_actor.ts)和[回页](../server/src/net/r2_archive_case_relay_actor.ts)。用同一角色的快照核当前生命，用房间玩家记录核上限，分别与世界生命组件对照。首入和冷续各测一次，再分别改错角色、当前值、上限，均须拒绝。
+2. [房间保存](../server/src/db/repo.ts)返回行数、字节和已写段数。与同次导出的实际段数逐一对账，包括无仓库段的版本。玩家保存另查跳过和丢弃。少写一段、错档、错误帧和同槽新增物料不得确认。回读和保存的结果形状分别核对。
+3. [风廊](../server/src/db/r2_original_wind_shift_order_private_file.ts)从本次封存根获取同房同世界的活动视图，检查居民落盘与地形保存前后的有效性。[夜窑](../server/src/net/r2_dawn_creek_kiln_archive_night_work.ts)同时要求流体量为零、种类为 `NONE`。增测失效根、异房、非零流体和有种类零量。交首入、封存、同档重开、错误分支证据。对照 [19b5905b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/19b5905b) 时保留生命上限交叉校验与段数确认。

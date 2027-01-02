@@ -31,11 +31,12 @@ const cutDigest=(cut:OriginalOwn711TerminalCut)=>meadowBoboSha256(JSON.stringify
 const one=(r:IncomingMessage,k:string)=>r.headersDistinct[k]?.length===1?r.headersDistinct[k]![0]:undefined;
 
 export async function selectMeadowBoboOperatorPrivatePlay(selection:MeadowBoboSelection,phone:Phone){
-  const c=consumeMeadowBoboControlSelection(selection);
-  if(!c||!c.current()||phone.format!==MEADOW_BOBO_FORMAT||
+  const selectionView=consumeMeadowBoboControlSelection(selection);
+  if(!selectionView||!selectionView.current()||phone.format!==MEADOW_BOBO_FORMAT||
      /^\/v1\/meadow-bobo\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(phone.pagePath)?.[0]!==phone.pagePath||
      !(phone.browserModule instanceof Uint8Array)||phone.browserModule.length===0||phone.browserModule.length>4*1024*1024)
     throw Error('Actual original meadow-bobo control selection and verified module required');
+  const c=selectionView;
   const script=Buffer.from(phone.browserModule),origin=new URL(c.accounts.origin);
   if(meadowBoboSha256(script)!==phone.browserModuleSha256||origin.protocol!=='https:'||origin.origin!==c.accounts.origin)
     throw Error('Original meadow-bobo phone bytes or authority changed');

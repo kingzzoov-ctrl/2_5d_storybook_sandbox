@@ -150,9 +150,10 @@ export function bindDckaDawnIncumbent(root:DawnCreekKilnArchiveRoot,raw:SqlConne
         raw.run('INSERT INTO main.'+DCKA_DAWN_INCUMBENT_TABLE+' (slot,binding,person_ref) VALUES(1,?,?)',
           [binding(r),personRef]).changes!==1)throw Error('Original Dawn incumbent insert unconfirmed');
     }
-    const accepted=read(r,original);
-    if(!accepted||!historicalOfficeMatches(r,accepted.personRef)||
-       op==='resume'&&seal(accepted)!==r.dawnIncumbentSeal||dawn(root,raw,'active')!==r)return false;
+    const observed=read(r,original);
+    if(!observed||!historicalOfficeMatches(r,observed.personRef)||
+       op==='resume'&&seal(observed)!==r.dawnIncumbentSeal||dawn(root,raw,'active')!==r)return false;
+    const accepted=observed;
     const {grid,fluid,physics}=world,[nx,ny]=SITE.notice.at,cx=nx>>4,cy=ny>>4,chunk=grid.getChunk(cx,cy);
     if(!chunk||SITE.notice.obj!==516||nx!==12||ny!==11)return false;
     const sameGround=()=>world.grid===grid&&world.fluid===fluid&&world.physics===physics;
@@ -211,8 +212,9 @@ export function bindDckaDawnIncumbent(root:DawnCreekKilnArchiveRoot,raw:SqlConne
     if(!ambient()||!board()||world.npcWirePositions()!==null)return false;
     NativeWorld.prototype.attachNpcLive.call(world,live);
     retract=()=>{if(NativeWorld.prototype.captureNpcLiveAttachment.call(world,live,port))NativeWorld.prototype.attachNpcLive.call(world,null);};
-    const attachment=NativeWorld.prototype.captureNpcLiveAttachment.call(world,live,port),presence=bindNativeNpcPresence(live,world,store);
-    if(!attachment||!presence||!board()||!ambient()||live.storeHealth().failing){retract();return false;}
+    const captured=NativeWorld.prototype.captureNpcLiveAttachment.call(world,live,port),presence=bindNativeNpcPresence(live,world,store);
+    if(!captured||!presence||!board()||!ambient()||live.storeHealth().failing){retract();return false;}
+    const attachment=captured;
     warm=null;
     const enrollment=(cut:R)=>{
       const found=read(cut,original);
